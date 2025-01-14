@@ -10,7 +10,9 @@ import kotlin.system.exitProcess
 
 object Lox {
 
+    private val interpreter: Interpreter = Interpreter()
     private var hadError: Boolean = false
+    private var hadRuntimeError: Boolean = false
 
     @Throws(IOException::class)
     @JvmStatic
@@ -32,6 +34,7 @@ object Lox {
 
         // Indicate an error in the exit code.
         if (hadError) exitProcess(65)
+        if (hadRuntimeError) exitProcess(70)
     }
 
     @Throws(IOException::class)
@@ -54,9 +57,9 @@ object Lox {
         val expression = parser.parse()
 
         // Stop if there was a syntax error.
-        if (hadError) return
+        if (hadError || expression == null) return
 
-        println(expression)
+        interpreter.interpret(expression)
     }
 
     fun error(line: Int, message: String) {
@@ -72,13 +75,17 @@ object Lox {
     }
 
     private fun report(
-        line: Int, where: String,
+        line: Int,
+        where: String,
         message: String
     ) {
-        System.err.println(
-            "[line $line] Error$where: $message"
-        )
+        System.err.println("[line $line] Error$where: $message")
         hadError = true
+    }
+
+    fun runtimeError(error: RuntimeError) {
+        System.err.println("${error.message}\n[line ${error.token.line}]")
+        hadRuntimeError = true
     }
 
 }

@@ -24,7 +24,7 @@ class Parser(private val tokens: List<Token>) {
         while (match(TokenType.BANG_EQUAL, TokenType.EQUAL_EQUAL)) {
             val operator: Token = previous()
             val right: Expr = comparison()
-            expr = Expr.Companion.Binary(expr, operator, right)
+            expr = Expr.Binary(expr, operator, right)
         }
 
         return expr
@@ -36,7 +36,7 @@ class Parser(private val tokens: List<Token>) {
         while (match(TokenType.GREATER, TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL)) {
             val operator = previous()
             val right: Expr = term()
-            expr = Expr.Companion.Binary(expr, operator, right)
+            expr = Expr.Binary(expr, operator, right)
         }
 
         return expr
@@ -48,7 +48,7 @@ class Parser(private val tokens: List<Token>) {
         while (match(TokenType.MINUS, TokenType.PLUS)) {
             val operator = previous()
             val right: Expr = factor()
-            expr = Expr.Companion.Binary(expr, operator, right)
+            expr = Expr.Binary(expr, operator, right)
         }
 
         return expr
@@ -60,7 +60,7 @@ class Parser(private val tokens: List<Token>) {
         while (match(TokenType.SLASH, TokenType.STAR)) {
             val operator = previous()
             val right: Expr = unary()
-            expr = Expr.Companion.Binary(expr, operator, right)
+            expr = Expr.Binary(expr, operator, right)
         }
 
         return expr
@@ -70,25 +70,25 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.BANG, TokenType.MINUS)) {
             val operator = previous()
             val right = unary()
-            return Expr.Companion.Unary(operator, right)
+            return Expr.Unary(operator, right)
         }
 
         return primary()
     }
 
     private fun primary(): Expr {
-        if (match(TokenType.FALSE)) return Expr.Companion.Literal(false)
-        if (match(TokenType.TRUE)) return Expr.Companion.Literal(true)
-        if (match(TokenType.NIL)) return Expr.Companion.Literal(null)
+        if (match(TokenType.FALSE)) return Expr.Literal(false)
+        if (match(TokenType.TRUE)) return Expr.Literal(true)
+        if (match(TokenType.NIL)) return Expr.Literal(null)
 
         if (match(TokenType.NUMBER, TokenType.STRING)) {
-            return Expr.Companion.Literal(previous().literal)
+            return Expr.Literal(previous().literal)
         }
 
         if (match(TokenType.LEFT_PAREN)) {
             val expr = expression()
             consume(TokenType.RIGHT_PAREN, "Expect ')' after expression.")
-            return Expr.Companion.Grouping(expr)
+            return Expr.Grouping(expr)
         }
 
         throw error(peek(), "Expect expression.")

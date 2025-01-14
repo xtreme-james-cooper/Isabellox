@@ -18,45 +18,43 @@ abstract class Expr {
 
     abstract fun <R> accept(visitor: Visitor<R>): R
 
-    companion object {
-        class Binary (val left: Expr, val operator: Token, val right: Expr) : Expr() {
-            override fun <R> accept(visitor: Visitor<R>): R {
-                return visitor.visitBinaryExpr(this)
-            }
-
-            override fun toString(): String {
-                return "Binary($left, $operator, $right)"
-            }
+    class Binary (val left: Expr, val operator: Token, val right: Expr) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitBinaryExpr(this)
         }
 
-        class Grouping(val expression: Expr) : Expr() {
-            override fun <R> accept(visitor: Visitor<R>): R {
-                return visitor.visitGroupingExpr(this)
-            }
+        override fun toString(): String {
+            return "Binary($left, $operator, $right)"
+        }
+    }
 
-            override fun toString(): String {
-                return "Grouping($expression)"
-            }
+    class Grouping(val expression: Expr) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitGroupingExpr(this)
         }
 
-        class Literal(val value: Any?) : Expr() {
-            override fun <R> accept(visitor: Visitor<R>): R {
-                return visitor.visitLiteralExpr(this)
-            }
+        override fun toString(): String {
+            return "Grouping($expression)"
+        }
+    }
 
-            override fun toString(): String {
-                return "Literal($value)"
-            }
+    class Literal(val value: Any?) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitLiteralExpr(this)
         }
 
-        class Unary(val operator: Token, val right: Expr) : Expr() {
-            override fun <R> accept(visitor: Visitor<R>): R {
-                return visitor.visitUnaryExpr(this)
-            }
+        override fun toString(): String {
+            return "Literal($value)"
+        }
+    }
 
-            override fun toString(): String {
-                return "Unary($operator, $right)"
-            }
+    class Unary(val operator: Token, val right: Expr) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitUnaryExpr(this)
+        }
+
+        override fun toString(): String {
+            return "Unary($operator, $right)"
         }
     }
 }
