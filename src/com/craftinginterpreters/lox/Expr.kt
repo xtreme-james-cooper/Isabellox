@@ -1,0 +1,62 @@
+package com.craftinginterpreters.lox
+
+abstract class Expr {
+    interface Visitor<R> {
+//        fun visitAssignExpr(expr: Assign): R
+        fun visitBinaryExpr(expr: Binary): R
+//        fun visitCallExpr(expr: Call): R
+//        fun visitGetExpr(expr: Get): R
+        fun visitGroupingExpr(expr: Grouping): R
+        fun visitLiteralExpr(expr: Literal): R
+//        fun visitLogicalExpr(expr: Logical): R
+//        fun visitSetExpr(expr: Set): R
+//        fun visitSuperExpr(expr: Super): R
+//        fun visitThisExpr(expr: This): R
+        fun visitUnaryExpr(expr: Unary): R
+//        fun visitVariableExpr(expr: Variable): R
+    }
+
+    abstract fun <R> accept(visitor: Visitor<R>): R
+
+    companion object {
+        class Binary (val left: Expr, val operator: Token, val right: Expr) : Expr() {
+            override fun <R> accept(visitor: Visitor<R>): R {
+                return visitor.visitBinaryExpr(this)
+            }
+
+            override fun toString(): String {
+                return "Binary($left, $operator, $right)"
+            }
+        }
+
+        class Grouping(val expression: Expr) : Expr() {
+            override fun <R> accept(visitor: Visitor<R>): R {
+                return visitor.visitGroupingExpr(this)
+            }
+
+            override fun toString(): String {
+                return "Grouping($expression)"
+            }
+        }
+
+        class Literal(val value: Any?) : Expr() {
+            override fun <R> accept(visitor: Visitor<R>): R {
+                return visitor.visitLiteralExpr(this)
+            }
+
+            override fun toString(): String {
+                return "Literal($value)"
+            }
+        }
+
+        class Unary(val operator: Token, val right: Expr) : Expr() {
+            override fun <R> accept(visitor: Visitor<R>): R {
+                return visitor.visitUnaryExpr(this)
+            }
+
+            override fun toString(): String {
+                return "Unary($operator, $right)"
+            }
+        }
+    }
+}

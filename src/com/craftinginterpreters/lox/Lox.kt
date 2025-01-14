@@ -50,15 +50,25 @@ object Lox {
     private fun run(source: String) {
         val scanner = Scanner(source)
         val tokens: List<Token> = scanner.scanTokens()
+        val parser = Parser(tokens)
+        val expression = parser.parse()
 
-        // For now, just print the tokens.
-        for (token in tokens) {
-            println(token)
-        }
+        // Stop if there was a syntax error.
+        if (hadError) return
+
+        println(expression)
     }
 
     fun error(line: Int, message: String) {
         report(line, "", message)
+    }
+
+    fun error(token: Token, message: String?) {
+        if (token.type == TokenType.EOF) {
+            report(token.line, " at end", message!!)
+        } else {
+            report(token.line, " at '" + token.lexeme + "'", message!!)
+        }
     }
 
     private fun report(
