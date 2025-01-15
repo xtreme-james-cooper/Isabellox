@@ -3,7 +3,7 @@ package com.craftinginterpreters.lox
 class Token(
     val type: TokenType,
     val lexeme: String,
-    val literal: Any?,
+    val literal: Value,
     val line: Int
 ) {
 

@@ -1,51 +1,98 @@
 package com.craftinginterpreters.lox
 
-class Interpreter : Expr.Visitor<Any?> {
+import com.craftinginterpreters.lox.Lox.runtimeError
 
-    fun interpret(expression: Expr) {
+class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
+    private var environment = Environment()
+
+    fun interpret(statements: List<Stmt>) {
         try {
-            val value = evaluate(expression)
-            println(stringify(value))
+            for (statement in statements) {
+                execute(statement)
+            }
         } catch (error: RuntimeError) {
-            Lox.runtimeError(error)
+            runtimeError(error)
         }
     }
 
-    private fun evaluate(expr: Expr): Any? {
+    private fun execute(stmt: Stmt) {
+        stmt.accept(this)
+    }
+
+    override fun visitExpressionStmt(stmt: Stmt.Expression) {
+        evaluate(stmt.expression)
+    }
+
+    override fun visitPrintStmt(stmt: Stmt.Print) {
+        val value = evaluate(stmt.expression)
+        println(stringify(value))
+    }
+
+    override fun visitBlockStmt(stmt: Stmt.Block) {
+        executeBlock(stmt.statements, Environment(environment))
+    }
+
+    override fun visitVarStmt(stmt: Stmt.Var) {
+        var value: Value = Value.NILV
+        if (stmt.initializer != null) {
+            value = evaluate(stmt.initializer)
+        }
+
+        environment.define(stmt.name.lexeme, value)
+    }
+
+    private fun executeBlock(
+        statements: List<Stmt>,
+        environment: Environment
+    ) {
+        val previous = this.environment
+        try {
+            this.environment = environment
+
+            for (statement in statements) {
+                execute(statement)
+            }
+        } finally {
+            this.environment = previous
+        }
+    }
+
+
+    private fun evaluate(expr: Expr): Value {
         return expr.accept(this)
     }
 
-    override fun visitLiteralExpr(expr: Expr.Literal): Any? {
+    override fun visitLiteralExpr(expr: Expr.Literal): Value {
         return expr.value
     }
 
-    override fun visitGroupingExpr(expr: Expr.Grouping): Any? {
+    override fun visitGroupingExpr(expr: Expr.Grouping): Value {
         return evaluate(expr.expression)
     }
 
-    override fun visitUnaryExpr(expr: Expr.Unary): Any? {
+    override fun visitUnaryExpr(expr: Expr.Unary): Value {
         val right = evaluate(expr.right)
 
         return when (expr.operator.type) {
             TokenType.MINUS -> {
                 checkNumberOperand(expr.operator, right)
-                -(right as Double)
+                Value.NUMBER(-(right as Value.NUMBER).value)
             }
-            TokenType.BANG -> !isTruthy(right)
-            else -> null // Unreachable.
+            TokenType.BANG -> Value.BOOLEAN(!isTruthy(right))
+            else -> Value.NILV // Unreachable.
         }
     }
 
-    override fun visitBinaryExpr(expr: Expr.Binary): Any? {
+    override fun visitBinaryExpr(expr: Expr.Binary): Value {
         val left = evaluate(expr.left)
         val right = evaluate(expr.right)
 
         return when (expr.operator.type) {
             TokenType.PLUS ->
-                if (left is Double && right is Double) {
-                    left + right
-                } else if (left is String && right is String) {
-                    left + right
+                if (left is Value.NUMBER && right is Value.NUMBER) {
+                    Value.NUMBER(left.value + right.value)
+                } else if (left is Value.STRING && right is Value.STRING) {
+                    Value.STRING(left.value + right.value)
                 } else {
                     throw RuntimeError(
                         expr.operator,
@@ -54,67 +101,80 @@ class Interpreter : Expr.Visitor<Any?> {
                 }
             TokenType.MINUS -> {
                 checkNumberOperands(expr.operator, left, right)
-                left as Double - right as Double
+                Value.NUMBER((left as Value.NUMBER).value - (right as Value.NUMBER).value)
             }
             TokenType.SLASH -> {
                 checkNumberOperands(expr.operator, left, right)
-                left as Double / right as Double
+                Value.NUMBER((left as Value.NUMBER).value / (right as Value.NUMBER).value)
             }
             TokenType.STAR -> {
                 checkNumberOperands(expr.operator, left, right)
-                left as Double * right as Double
+                Value.NUMBER((left as Value.NUMBER).value * (right as Value.NUMBER).value)
             }
             TokenType.GREATER -> {
                 checkNumberOperands(expr.operator, left, right)
-                left as Double > right as Double
+                Value.BOOLEAN((left as Value.NUMBER).value > (right as Value.NUMBER).value)
             }
             TokenType.GREATER_EQUAL -> {
                 checkNumberOperands(expr.operator, left, right)
-                left as Double >= right as Double
+                Value.BOOLEAN((left as Value.NUMBER).value >= (right as Value.NUMBER).value)
             }
             TokenType.LESS -> {
                 checkNumberOperands(expr.operator, left, right)
-                right as Double > left as Double
+                Value.BOOLEAN((right as Value.NUMBER).value > (left as Value.NUMBER).value)
             }
-            TokenType.LESS_EQUAL -> left as Double <= right as Double
-            TokenType.BANG_EQUAL -> !isEqual(left, right)
-            TokenType.EQUAL_EQUAL -> isEqual(left, right)
-            else -> null // Unreachable.
+            TokenType.LESS_EQUAL -> {
+                checkNumberOperands(expr.operator, left, right)
+                Value.BOOLEAN((left as Value.NUMBER).value <= (right as Value.NUMBER).value)
+            }
+            TokenType.BANG_EQUAL -> Value.BOOLEAN(!isEqual(left, right))
+            TokenType.EQUAL_EQUAL -> Value.BOOLEAN(isEqual(left, right))
+            else -> Value.NILV // Unreachable.
         }
     }
 
-    private fun isTruthy(obj: Any?): Boolean {
-        if (obj == null) return false
-        if (obj is Boolean) return obj
+    override fun visitVariableExpr(expr: Expr.Variable): Value {
+        return environment.get(expr.name)
+    }
+
+    override fun visitAssignExpr(expr: Expr.Assign): Value {
+        val value = evaluate(expr.value)
+        environment.assign(expr.name, value)
+        return value
+    }
+
+    private fun isTruthy(obj: Value): Boolean {
+        if (obj == Value.NILV) return false
+        if (obj is Value.BOOLEAN) return obj.value
         return true
     }
 
-    private fun isEqual(a: Any?, b: Any?): Boolean {
-        if (a == null && b == null) return true
-        if (a == null) return false
+    private fun isEqual(a: Value, b: Value): Boolean {
+        if (a == Value.NILV && b == Value.NILV) return true
+        if (a == Value.NILV) return false
 
         return a == b
     }
 
-    private fun checkNumberOperand(operator: Token, operand: Any?) {
-        if (operand is Double) return
+    private fun checkNumberOperand(operator: Token, operand: Value) {
+        if (operand is Value.NUMBER) return
         throw RuntimeError(operator, "Operand must be a number.")
     }
 
     private fun checkNumberOperands(
         operator: Token,
-        left: Any?,
-        right: Any?
+        left: Value,
+        right: Value
     ) {
-        if (left is Double && right is Double) return
+        if (left is Value.NUMBER && right is Value.NUMBER) return
 
         throw RuntimeError(operator, "Operands must be numbers.")
     }
 
-    private fun stringify(obj: Any?): String {
-        if (obj == null) return "nil"
+    private fun stringify(obj: Value): String {
+        if (obj == Value.NILV) return "nil"
 
-        if (obj is Double) {
+        if (obj is Value.NUMBER) {
             var text = obj.toString()
             if (text.endsWith(".0")) {
                 text = text.substring(0, text.length - 2)

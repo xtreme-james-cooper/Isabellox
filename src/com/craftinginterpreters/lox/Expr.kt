@@ -2,7 +2,7 @@ package com.craftinginterpreters.lox
 
 abstract class Expr {
     interface Visitor<R> {
-//        fun visitAssignExpr(expr: Assign): R
+        fun visitAssignExpr(expr: Assign): R
         fun visitBinaryExpr(expr: Binary): R
 //        fun visitCallExpr(expr: Call): R
 //        fun visitGetExpr(expr: Get): R
@@ -13,10 +13,16 @@ abstract class Expr {
 //        fun visitSuperExpr(expr: Super): R
 //        fun visitThisExpr(expr: This): R
         fun visitUnaryExpr(expr: Unary): R
-//        fun visitVariableExpr(expr: Variable): R
+        fun visitVariableExpr(expr: Variable): R
     }
 
     abstract fun <R> accept(visitor: Visitor<R>): R
+
+    class Assign(val name: Token, val value: Expr) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitAssignExpr(this)
+        }
+    }
 
     class Binary (val left: Expr, val operator: Token, val right: Expr) : Expr() {
         override fun <R> accept(visitor: Visitor<R>): R {
@@ -38,7 +44,7 @@ abstract class Expr {
         }
     }
 
-    class Literal(val value: Any?) : Expr() {
+    class Literal(val value: Value) : Expr() {
         override fun <R> accept(visitor: Visitor<R>): R {
             return visitor.visitLiteralExpr(this)
         }
@@ -57,4 +63,11 @@ abstract class Expr {
             return "Unary($operator, $right)"
         }
     }
+
+    class Variable(val name: Token) : Expr() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitVariableExpr(this)
+        }
+    }
+
 }
