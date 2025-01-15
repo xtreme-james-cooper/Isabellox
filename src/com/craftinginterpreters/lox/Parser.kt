@@ -1,7 +1,6 @@
 package com.craftinginterpreters.lox
 
-import com.craftinginterpreters.lox.Expr.Assign
-
+import java.util.*
 
 class Parser(private val tokens: List<Token>) {
     private class ParseError : RuntimeException()
@@ -46,6 +45,9 @@ class Parser(private val tokens: List<Token>) {
     private fun statement(): Stmt {
         if (match(TokenType.PRINT)) return printStatement()
         if (match(TokenType.LEFT_BRACE)) return Stmt.Block(block())
+        if (match(TokenType.IF)) return ifStatement()
+        if (match(TokenType.WHILE)) return whileStatement()
+        if (match(TokenType.FOR)) return forStatement()
 
         return expressionStatement()
     }
@@ -76,12 +78,73 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.Expression(expr)
     }
 
+    private fun ifStatement(): Stmt {
+        consume(TokenType.LEFT_PAREN, "Expect '(' after 'if'.")
+        val condition = expression()
+        consume(TokenType.RIGHT_PAREN, "Expect ')' after if condition.")
+
+        val thenBranch = statement()
+        var elseBranch: Optional<Stmt> = Optional.empty()
+        if (match(TokenType.ELSE)) {
+            elseBranch = Optional.of(statement())
+        }
+
+        return Stmt.If(condition, thenBranch, elseBranch)
+    }
+
+    private fun whileStatement(): Stmt {
+        consume(TokenType.LEFT_PAREN, "Expect '(' after 'while'.")
+        val condition = expression()
+        consume(TokenType.RIGHT_PAREN, "Expect ')' after condition.")
+        val body = statement()
+
+        return Stmt.While(condition, body)
+    }
+
+    private fun forStatement(): Stmt {
+        consume(TokenType.LEFT_PAREN, "Expect '(' after 'for'.")
+
+        var initializer: Stmt? = null
+        if (match(TokenType.VAR)) {
+            initializer = varDeclaration()
+        } else if (!match(TokenType.SEMICOLON)) {
+            initializer = expressionStatement()
+        }
+
+        var condition: Expr? = null
+        if (!check(TokenType.SEMICOLON)) {
+            condition = expression()
+        }
+        consume(TokenType.SEMICOLON, "Expect ';' after loop condition.")
+
+        var increment: Expr? = null
+        if (!check(TokenType.RIGHT_PAREN)) {
+            increment = expression()
+        }
+        consume(TokenType.RIGHT_PAREN, "Expect ')' after for clauses.")
+
+        var body = statement()
+
+        if (increment != null) {
+            body = Stmt.Block(listOf(body, Stmt.Expression(increment)))
+        }
+
+        if (condition == null) condition = Expr.Literal(Value.BOOLEAN(true))
+        body = Stmt.While(condition, body)
+
+        if (initializer != null) {
+            body = Stmt.Block(listOf(initializer, body))
+        }
+
+        return body
+    }
+
     private fun expression(): Expr {
         return assignment()
     }
 
     private fun assignment(): Expr {
-        val expr = equality()
+        val expr: Expr = or()
 
         if (match(TokenType.EQUAL)) {
             val equals = previous()
@@ -89,10 +152,34 @@ class Parser(private val tokens: List<Token>) {
 
             if (expr is Expr.Variable) {
                 val name = expr.name
-                return Assign(name, value)
+                return Expr.Assign(name, value)
             }
 
             error(equals, "Invalid assignment target.")
+        }
+
+        return expr
+    }
+
+    private fun or(): Expr {
+        var expr: Expr = and()
+
+        while (match(TokenType.OR)) {
+            val operator = previous()
+            val right: Expr = and()
+            expr = Expr.Logical(expr, operator, right)
+        }
+
+        return expr
+    }
+
+    private fun and(): Expr {
+        var expr = equality()
+
+        while (match(TokenType.AND)) {
+            val operator = previous()
+            val right = equality()
+            expr = Expr.Logical(expr, operator, right)
         }
 
         return expr

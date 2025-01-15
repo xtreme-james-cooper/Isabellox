@@ -57,6 +57,19 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
     }
 
+    override fun visitIfStmt(stmt: Stmt.If) {
+        if (isTruthy(evaluate(stmt.condition))) {
+            execute(stmt.thenBranch)
+        } else if (stmt.elseBranch.isPresent) {
+            execute(stmt.elseBranch.get())
+        }
+    }
+
+    override fun visitWhileStmt(stmt: Stmt.While) {
+        while (isTruthy(evaluate(stmt.condition))) {
+            execute(stmt.body)
+        }
+    }
 
     private fun evaluate(expr: Expr): Value {
         return expr.accept(this)
@@ -141,6 +154,18 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         val value = evaluate(expr.value)
         environment.assign(expr.name, value)
         return value
+    }
+
+    override fun visitLogicalExpr(expr: Expr.Logical): Value {
+        val left: Value = evaluate(expr.left)
+
+        if (expr.operator.type == TokenType.OR) {
+            if (isTruthy(left)) return left
+        } else {
+            if (!isTruthy(left)) return left
+        }
+
+        return evaluate(expr.right)
     }
 
     private fun isTruthy(obj: Value): Boolean {
