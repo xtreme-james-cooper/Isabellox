@@ -1,6 +1,8 @@
 package com.craftinginterpreters.lox
 
+import com.craftinginterpreters.lox.Stmt.Return
 import java.util.*
+
 
 class Parser(private val tokens: List<Token>) {
     private class ParseError : RuntimeException()
@@ -22,6 +24,7 @@ class Parser(private val tokens: List<Token>) {
     private fun declaration(): Stmt? {
         try {
             if (match(TokenType.VAR)) return varDeclaration()
+            if (match(TokenType.FUN)) return function("function")
 
             return statement()
         } catch (error: ParseError) {
@@ -42,12 +45,36 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.Var(name, initializer)
     }
 
+    private fun function(kind: String): Stmt.Function {
+        val name = consume(TokenType.IDENTIFIER, "Expect $kind name.")
+
+        consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
+        val parameters: MutableList<Token> = ArrayList()
+        if (!check(TokenType.RIGHT_PAREN)) {
+            do {
+                if (parameters.size >= 255) {
+                    error(peek(), "Can't have more than 255 parameters.")
+                }
+
+                parameters.add(
+                    consume(TokenType.IDENTIFIER, "Expect parameter name.")
+                )
+            } while (match(TokenType.COMMA))
+        }
+        consume(TokenType.RIGHT_PAREN, "Expect ')' after parameters.")
+
+        consume(TokenType.LEFT_BRACE, "Expect '{' before $kind body.")
+        val body = block()
+        return Stmt.Function(name, parameters, body)
+    }
+
     private fun statement(): Stmt {
         if (match(TokenType.PRINT)) return printStatement()
         if (match(TokenType.LEFT_BRACE)) return Stmt.Block(block())
         if (match(TokenType.IF)) return ifStatement()
         if (match(TokenType.WHILE)) return whileStatement()
         if (match(TokenType.FOR)) return forStatement()
+        if (match(TokenType.RETURN)) return returnStatement()
 
         return expressionStatement()
     }
@@ -138,6 +165,18 @@ class Parser(private val tokens: List<Token>) {
 
         return body
     }
+
+    private fun returnStatement(): Stmt {
+        val keyword = previous()
+        var value: Optional<Expr> = Optional.empty()
+        if (!check(TokenType.SEMICOLON)) {
+            value = Optional.of(expression())
+        }
+
+        consume(TokenType.SEMICOLON, "Expect ';' after return value.")
+        return Return(keyword, value)
+    }
+
 
     private fun expression(): Expr {
         return assignment()
@@ -240,13 +279,43 @@ class Parser(private val tokens: List<Token>) {
             return Expr.Unary(operator, right)
         }
 
-        return primary()
+        return call()
+    }
+
+    private fun call(): Expr {
+        var expr = primary()
+
+        while (true) {
+            if (match(TokenType.LEFT_PAREN)) {
+                expr = finishCall(expr)
+            } else {
+                break
+            }
+        }
+
+        return expr
+    }
+
+    private fun finishCall(callee: Expr): Expr {
+        val arguments: MutableList<Expr> = ArrayList()
+        if (!check(TokenType.RIGHT_PAREN)) {
+            do {
+                if (arguments.size >= 255) {
+                    error(peek(), "Can't have more than 255 arguments.")
+                }
+                arguments.add(expression())
+            } while (match(TokenType.COMMA))
+        }
+
+        val paren = consume(TokenType.RIGHT_PAREN, "Expect ')' after arguments.")
+
+        return Expr.Call(callee, paren, arguments)
     }
 
     private fun primary(): Expr {
         if (match(TokenType.FALSE)) return Expr.Literal(Value.BOOLEAN(false))
         if (match(TokenType.TRUE)) return Expr.Literal(Value.BOOLEAN(true))
-        if (match(TokenType.NIL)) return Expr.Literal(Value.NILV)
+        if (match(TokenType.NIL)) return Expr.Literal(Value.NIL)
 
         if (match(TokenType.NUMBER, TokenType.STRING)) {
             return Expr.Literal(previous().literal)

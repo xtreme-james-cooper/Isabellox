@@ -3,7 +3,14 @@ package com.craftinginterpreters.lox
 import com.craftinginterpreters.lox.Lox.runtimeError
 
 class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
-    private var environment = Environment()
+    private val globals: Environment = Environment()
+    private var environment = globals
+
+    init {
+        globals.define("clock", Value.FUNCTION(0, "<native fn>") { _, _ ->
+            Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
+        })
+    }
 
     fun interpret(statements: List<Stmt>) {
         try {
@@ -33,7 +40,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     override fun visitVarStmt(stmt: Stmt.Var) {
-        var value: Value = Value.NILV
+        var value: Value = Value.NIL
         if (stmt.initializer != null) {
             value = evaluate(stmt.initializer)
         }
@@ -71,6 +78,37 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
     }
 
+    override fun visitFunctionStmt(stmt: Stmt.Function) {
+        val function = makeFunction(stmt, environment)
+        environment.define(stmt.name.lexeme, function)
+    }
+
+    override fun visitReturnStmt(stmt: Stmt.Return) {
+        var value: Value = Value.NIL
+        if (stmt.value.isPresent) value = evaluate(stmt.value.get())
+
+        throw Return(value)
+    }
+
+    private fun makeFunction(declaration: Stmt.Function, closure: Environment): Value {
+        return Value.FUNCTION(
+            declaration.params.size,
+            "<fn ${declaration.name.lexeme}>",
+        ) { interpreter, arguments ->
+            val environment = Environment(closure)
+            for (i in 0..<declaration.params.size) {
+                environment.define(declaration.params[i].lexeme, arguments[i])
+            }
+
+            try {
+                interpreter.executeBlock(declaration.body, environment)
+            } catch (returnValue: Return) {
+                return@FUNCTION returnValue.value
+            }
+            return@FUNCTION Value.NIL
+        }
+    }
+
     private fun evaluate(expr: Expr): Value {
         return expr.accept(this)
     }
@@ -92,7 +130,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
                 Value.NUMBER(-(right as Value.NUMBER).value)
             }
             TokenType.BANG -> Value.BOOLEAN(!isTruthy(right))
-            else -> Value.NILV // Unreachable.
+            else -> Value.NIL // Unreachable.
         }
     }
 
@@ -142,7 +180,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
             }
             TokenType.BANG_EQUAL -> Value.BOOLEAN(!isEqual(left, right))
             TokenType.EQUAL_EQUAL -> Value.BOOLEAN(isEqual(left, right))
-            else -> Value.NILV // Unreachable.
+            else -> Value.NIL // Unreachable.
         }
     }
 
@@ -168,15 +206,34 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return evaluate(expr.right)
     }
 
+    override fun visitCallExpr(expr: Expr.Call): Value {
+        val callee: Value = evaluate(expr.callee)
+
+        val arguments: MutableList<Value> = ArrayList()
+        for (argument in expr.arguments) {
+            arguments.add(evaluate(argument))
+        }
+
+        if (callee !is LoxCallable) {
+            throw RuntimeError(expr.paren, "Can only call functions and classes.")
+        }
+
+        if (arguments.size != callee.arity) {
+            throw RuntimeError(expr.paren, "Expected ${callee.arity} arguments but got ${arguments.size}.")
+        }
+        return callee.call(this, arguments)
+    }
+
+
     private fun isTruthy(obj: Value): Boolean {
-        if (obj == Value.NILV) return false
+        if (obj == Value.NIL) return false
         if (obj is Value.BOOLEAN) return obj.value
         return true
     }
 
     private fun isEqual(a: Value, b: Value): Boolean {
-        if (a == Value.NILV && b == Value.NILV) return true
-        if (a == Value.NILV) return false
+        if (a == Value.NIL && b == Value.NIL) return true
+        if (a == Value.NIL) return false
 
         return a == b
     }
@@ -197,7 +254,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     private fun stringify(obj: Value): String {
-        if (obj == Value.NILV) return "nil"
+        if (obj == Value.NIL) return "nil"
 
         if (obj is Value.NUMBER) {
             var text = obj.toString()

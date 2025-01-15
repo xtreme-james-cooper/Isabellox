@@ -7,10 +7,10 @@ abstract class Stmt {
         fun visitBlockStmt(stmt: Block): R
 //        fun visitClassStmt(stmt: Class): R
         fun visitExpressionStmt(stmt: Expression): R
-//        fun visitFunctionStmt(stmt: Function): R
+        fun visitFunctionStmt(stmt: Function): R
         fun visitIfStmt(stmt: If): R
         fun visitPrintStmt(stmt: Print): R
-//        fun visitReturnStmt(stmt: Return): R
+        fun visitReturnStmt(stmt: Return): R
         fun visitVarStmt(stmt: Var): R
         fun visitWhileStmt(stmt: While): R
     }
@@ -29,6 +29,12 @@ abstract class Stmt {
         }
     }
 
+    class Function(val name: Token, val params: List<Token>, val body: List<Stmt>) : Stmt() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitFunctionStmt(this)
+        }
+    }
+
     class If(val condition: Expr, val thenBranch: Stmt, val elseBranch: Optional<Stmt>) : Stmt() {
         override fun <R> accept(visitor: Visitor<R>): R {
             return visitor.visitIfStmt(this)
@@ -39,6 +45,12 @@ abstract class Stmt {
     class Print(val expression: Expr) : Stmt() {
         override fun <R> accept(visitor: Visitor<R>): R {
             return visitor.visitPrintStmt(this)
+        }
+    }
+
+    class Return(val keyword: Token, val value: Optional<Expr>) : Stmt() {
+        override fun <R> accept(visitor: Visitor<R>): R {
+            return visitor.visitReturnStmt(this)
         }
     }
 
