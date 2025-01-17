@@ -16,6 +16,19 @@ class Environment(private val enclosing: Environment? = null) {
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
     }
 
+    fun getAt(distance: Int, name: String): Value {
+        return ancestor(distance).values[name]!!
+    }
+
+    private fun ancestor(distance: Int): Environment {
+        var environment: Environment = this
+        for (i in 0..<distance) {
+            environment = environment.enclosing!!
+        }
+
+        return environment
+    }
+
     fun assign(name: Token, value: Value) {
         if (values.containsKey(name.lexeme)) {
             values[name.lexeme] = value
@@ -28,6 +41,10 @@ class Environment(private val enclosing: Environment? = null) {
         }
 
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
+    }
+
+    fun assignAt(distance: Int, name: Token, value: Value) {
+        ancestor(distance).values[name.lexeme] = value
     }
 
 }

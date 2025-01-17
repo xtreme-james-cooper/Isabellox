@@ -2,8 +2,10 @@ package com.craftinginterpreters.lox
 
 import com.craftinginterpreters.lox.Lox.runtimeError
 
+
 class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     private val globals: Environment = Environment()
+    private val locals: MutableMap<Expr, Int> = HashMap()
     private var environment = globals
 
     init {
@@ -185,12 +187,19 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     override fun visitVariableExpr(expr: Expr.Variable): Value {
-        return environment.get(expr.name)
+        return lookUpVariable(expr.name, expr)
     }
 
     override fun visitAssignExpr(expr: Expr.Assign): Value {
         val value = evaluate(expr.value)
-        environment.assign(expr.name, value)
+
+        val distance = locals[expr]
+        if (distance != null) {
+            environment.assignAt(distance, expr.name, value)
+        } else {
+            globals.assign(expr.name, value)
+        }
+
         return value
     }
 
@@ -223,7 +232,6 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
         return callee.call(this, arguments)
     }
-
 
     private fun isTruthy(obj: Value): Boolean {
         if (obj == Value.NIL) return false
@@ -265,6 +273,20 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
 
         return obj.toString()
+    }
+
+    private fun lookUpVariable(name: Token, expr: Expr): Value {
+        val distance = locals[expr]
+        return if (distance != null) {
+            environment.getAt(distance, name.lexeme)
+        } else {
+            globals.get(name)
+        }
+    }
+
+
+    fun resolve(expr: Expr, depth: Int) {
+        locals[expr] = depth
     }
 
 }
