@@ -1,6 +1,6 @@
 package com.craftinginterpreters.lox
 
-class Environment(private val enclosing: Environment? = null) {
+class Environment(val enclosing: Environment? = null) {
     private val values: MutableMap<String, Value> = HashMap()
 
     fun define(name: String, value: Value) {

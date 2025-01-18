@@ -1,6 +1,9 @@
 package com.craftinginterpreters.lox
 
 import com.craftinginterpreters.lox.Lox.runtimeError
+import java.util.*
+import kotlin.collections.ArrayList
+import kotlin.collections.HashMap
 
 class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     private val globals: Environment = Environment()
@@ -52,7 +55,22 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     override fun visitClassStmt(stmt: Stmt.Class) {
+        var superclass: Optional<Value.CLASS> = Optional.empty()
+        if (stmt.superclass != null) {
+            val classv = evaluate(stmt.superclass)
+            if (classv is Value.CLASS) {
+                superclass = Optional.of(classv)
+            } else {
+                throw RuntimeError(stmt.superclass.name, "Superclass must be a class.")
+            }
+        }
+
         environment.define(stmt.name.lexeme, Value.NIL)
+
+        if (superclass.isPresent) {
+            environment = Environment(environment)
+            environment.define("super", superclass.get())
+        }
 
         val methods: MutableMap<String, Value.FUNCTION> = HashMap()
         for (method in stmt.methods) {
@@ -60,7 +78,11 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
             methods[method.name.lexeme] = function
         }
 
-        val klass = Value.CLASS(stmt.name.lexeme, methods)
+        val klass = Value.CLASS(stmt.name.lexeme, superclass, methods)
+
+        if (superclass.isPresent) {
+            environment = environment.enclosing!!
+        }
         environment.assign(stmt.name, klass)
     }
 
@@ -271,6 +293,16 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
 
     override fun visitThisExpr(expr: Expr.This): Value {
         return lookUpVariable(expr.keyword, expr)
+    }
+
+    override fun visitSuperExpr(expr: Expr.Super): Value {
+        val distance = locals[expr]!!
+        val superclass = environment.getAt(distance, "super") as Value.CLASS
+        val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
+
+        val method = superclass.findMethod(expr.method.lexeme) ?:
+            throw RuntimeError(expr.method, "Undefined property '${expr.method.lexeme}'.")
+        return method.bind(obj)
     }
 
     private fun isTruthy(obj: Value): Boolean {

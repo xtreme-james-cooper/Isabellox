@@ -1,5 +1,7 @@
 package com.craftinginterpreters.lox
 
+import java.util.Optional
+
 sealed class Value {
     data class BOOLEAN(val value: Boolean): Value()
     data class NUMBER(val value: Double): Value()
@@ -22,7 +24,11 @@ sealed class Value {
             return FUNCTION(arity, name, environment, isInitializer, callp)
         }
     }
-    data class CLASS(val name: String, val methods: Map<String, FUNCTION>) : Value(), LoxCallable {
+    data class CLASS(
+        val name: String,
+        val superclass : Optional<CLASS>,
+        val methods: Map<String, FUNCTION>
+    ) : Value(), LoxCallable {
         override fun toString(): String = name
 
         override val call : (Interpreter, List<Value>) -> Value = { interpreter, arguments ->
@@ -39,6 +45,10 @@ sealed class Value {
         fun findMethod(name: String): FUNCTION? {
             if (methods.containsKey(name)) {
                 return methods[name]
+            }
+
+            if (superclass.isPresent) {
+                return superclass.get().findMethod(name)
             }
 
             return null
