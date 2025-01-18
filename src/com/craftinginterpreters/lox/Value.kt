@@ -8,8 +8,61 @@ sealed class Value {
     data class FUNCTION(
         override val arity: Int,
         private val name: String,
-        override val call: (interpreter: Interpreter, arguments: List<Value>) -> Value
+        private val closure: Environment,
+        private val isInitializer: Boolean,
+        private val callp: (Environment) -> (interpreter: Interpreter, arguments: List<Value>) -> Value
     ): Value(), LoxCallable {
         override fun toString(): String = name
+
+        override val call: (interpreter: Interpreter, arguments: List<Value>) -> Value = callp(closure)
+
+        fun bind(instance: INSTANCE): FUNCTION {
+            val environment = Environment(closure)
+            environment.define("this", instance)
+            return FUNCTION(arity, name, environment, isInitializer, callp)
+        }
     }
+    data class CLASS(val name: String, val methods: Map<String, FUNCTION>) : Value(), LoxCallable {
+        override fun toString(): String = name
+
+        override val call : (Interpreter, List<Value>) -> Value = { interpreter, arguments ->
+            val instance = INSTANCE(this)
+
+            val initializer: FUNCTION? = findMethod("init")
+            initializer?.bind(instance)?.call?.invoke(interpreter, arguments)
+
+            instance
+        }
+
+        override val arity: Int = findMethod("init")?.arity ?: 0
+
+        fun findMethod(name: String): FUNCTION? {
+            if (methods.containsKey(name)) {
+                return methods[name]
+            }
+
+            return null
+        }
+
+    }
+    data class INSTANCE(private val klass: CLASS): Value() {
+
+        private val fields: MutableMap<String, Value> = HashMap()
+
+        fun get(name: Token): Value {
+            if (fields[name.lexeme] != null) return fields[name.lexeme]!!
+
+            val method = klass.findMethod(name.lexeme)
+            if (method != null) return method.bind(this)
+
+            throw RuntimeError(name, "Undefined property '${name.lexeme}'.")
+        }
+
+        fun set(name: Token, value: Value) {
+            fields[name.lexeme] = value
+        }
+
+        override fun toString(): String = klass.name + " instance"
+    }
+
 }

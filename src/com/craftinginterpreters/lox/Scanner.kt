@@ -16,7 +16,7 @@ class Scanner(private val source: String) {
             scanToken()
         }
 
-        tokens.add(Token(TokenType.EOF, "", Value.NILV, line))
+        tokens.add(Token(TokenType.EOF, "", Value.NIL, line))
         return tokens
     }
 
@@ -157,7 +157,7 @@ class Scanner(private val source: String) {
     }
 
     private fun addToken(type: TokenType) {
-        addToken(type, Value.NILV)
+        addToken(type, Value.NIL)
     }
 
     private fun addToken(type: TokenType, literal: Value) {

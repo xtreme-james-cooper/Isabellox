@@ -1,8 +1,6 @@
 package com.craftinginterpreters.lox
 
-import com.craftinginterpreters.lox.Stmt.Return
 import java.util.*
-
 
 class Parser(private val tokens: List<Token>) {
     private class ParseError : RuntimeException()
@@ -75,6 +73,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.WHILE)) return whileStatement()
         if (match(TokenType.FOR)) return forStatement()
         if (match(TokenType.RETURN)) return returnStatement()
+        if (match(TokenType.CLASS)) return classDeclaration()
 
         return expressionStatement()
     }
@@ -174,9 +173,22 @@ class Parser(private val tokens: List<Token>) {
         }
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
-        return Return(keyword, value)
+        return Stmt.Return(keyword, value)
     }
 
+    private fun classDeclaration(): Stmt {
+        val name = consume(TokenType.IDENTIFIER, "Expect class name.")
+        consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
+
+        val methods: MutableList<Stmt.Function> = ArrayList()
+        while (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
+            methods.add(function("method"))
+        }
+
+        consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
+
+        return Stmt.Class(name, methods)
+    }
 
     private fun expression(): Expr {
         return assignment()
@@ -192,6 +204,8 @@ class Parser(private val tokens: List<Token>) {
             if (expr is Expr.Variable) {
                 val name = expr.name
                 return Expr.Assign(name, value)
+            } else if (expr is Expr.Get) {
+                return Expr.Set(expr.obj, expr.name, value)
             }
 
             error(equals, "Invalid assignment target.")
@@ -288,6 +302,9 @@ class Parser(private val tokens: List<Token>) {
         while (true) {
             if (match(TokenType.LEFT_PAREN)) {
                 expr = finishCall(expr)
+            } else if (match(TokenType.DOT)) {
+                val name = consume(TokenType.IDENTIFIER, "Expect property name after '.'.")
+                expr = Expr.Get(expr, name)
             } else {
                 break
             }
@@ -316,6 +333,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.FALSE)) return Expr.Literal(Value.BOOLEAN(false))
         if (match(TokenType.TRUE)) return Expr.Literal(Value.BOOLEAN(true))
         if (match(TokenType.NIL)) return Expr.Literal(Value.NIL)
+        if (match(TokenType.THIS)) return Expr.This(previous())
 
         if (match(TokenType.NUMBER, TokenType.STRING)) {
             return Expr.Literal(previous().literal)

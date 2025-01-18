@@ -2,15 +2,16 @@ package com.craftinginterpreters.lox
 
 import com.craftinginterpreters.lox.Lox.runtimeError
 
-
 class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     private val globals: Environment = Environment()
     private val locals: MutableMap<Expr, Int> = HashMap()
     private var environment = globals
 
     init {
-        globals.define("clock", Value.FUNCTION(0, "<native fn>") { _, _ ->
-            Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
+        globals.define("clock", Value.FUNCTION(0, "<native fn>", environment, false) { _ ->
+            { _, _ ->
+                Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
+            }
         })
     }
 
@@ -50,6 +51,19 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         environment.define(stmt.name.lexeme, value)
     }
 
+    override fun visitClassStmt(stmt: Stmt.Class) {
+        environment.define(stmt.name.lexeme, Value.NIL)
+
+        val methods: MutableMap<String, Value.FUNCTION> = HashMap()
+        for (method in stmt.methods) {
+            val function: Value.FUNCTION = makeFunction(method, environment, method.name.lexeme == "init")
+            methods[method.name.lexeme] = function
+        }
+
+        val klass = Value.CLASS(stmt.name.lexeme, methods)
+        environment.assign(stmt.name, klass)
+    }
+
     private fun executeBlock(
         statements: List<Stmt>,
         environment: Environment
@@ -81,7 +95,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     override fun visitFunctionStmt(stmt: Stmt.Function) {
-        val function = makeFunction(stmt, environment)
+        val function = makeFunction(stmt, environment, false)
         environment.define(stmt.name.lexeme, function)
     }
 
@@ -92,23 +106,27 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         throw Return(value)
     }
 
-    private fun makeFunction(declaration: Stmt.Function, closure: Environment): Value {
+    private fun makeFunction(declaration: Stmt.Function, closure: Environment, isInitializer: Boolean): Value.FUNCTION {
         return Value.FUNCTION(
             declaration.params.size,
             "<fn ${declaration.name.lexeme}>",
-        ) { interpreter, arguments ->
-            val environment = Environment(closure)
+            closure,
+            isInitializer
+        ) { closure2 -> { interpreter, arguments ->
+            val environment = Environment(closure2)
             for (i in 0..<declaration.params.size) {
                 environment.define(declaration.params[i].lexeme, arguments[i])
             }
 
             try {
                 interpreter.executeBlock(declaration.body, environment)
+                if (isInitializer) closure2.getAt(0, "this")
+                else Value.NIL
             } catch (returnValue: Return) {
-                return@FUNCTION returnValue.value
+                if (isInitializer) closure2.getAt(0, "this")
+                else returnValue.value
             }
-            return@FUNCTION Value.NIL
-        }
+        }}
     }
 
     private fun evaluate(expr: Expr): Value {
@@ -231,6 +249,28 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
             throw RuntimeError(expr.paren, "Expected ${callee.arity} arguments but got ${arguments.size}.")
         }
         return callee.call(this, arguments)
+    }
+
+    override fun visitGetExpr(expr: Expr.Get): Value {
+        val obj: Value = evaluate(expr.obj)
+        if (obj is Value.INSTANCE) {
+            return obj.get(expr.name)
+        }
+
+        throw RuntimeError(expr.name, "Only instances have properties.")
+    }
+
+    override fun visitSetExpr(expr: Expr.Set): Value {
+        val obj: Value = evaluate(expr.obj)
+        if (obj !is Value.INSTANCE) throw RuntimeError(expr.name, "Only instances have fields.")
+
+        val value: Value = evaluate(expr.value)
+        obj.set(expr.name, value)
+        return value
+    }
+
+    override fun visitThisExpr(expr: Expr.This): Value {
+        return lookUpVariable(expr.keyword, expr)
     }
 
     private fun isTruthy(obj: Value): Boolean {

@@ -7,11 +7,19 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
 
     private enum class FunctionType {
         NONE,
-        FUNCTION
+        FUNCTION,
+        INITIALIZER,
+        METHOD
+    }
+
+    private enum class ClassType {
+        NONE,
+        CLASS
     }
 
     private val scopes = Stack<MutableMap<String, Boolean>>()
     private var currentFunction: FunctionType = FunctionType.NONE
+    private var currentClass = ClassType.NONE
 
     internal fun resolve(statements: List<Stmt>) {
         for (statement in statements) {
@@ -63,12 +71,40 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
             error(stmt.keyword, "Can't return from top-level code.")
         }
 
-        if (stmt.value.isPresent) resolve(stmt.value.get())
+        if (stmt.value.isPresent) {
+            if (currentFunction == FunctionType.INITIALIZER) {
+                error(stmt.keyword, "Can't return a value from an initializer.")
+            }
+
+            resolve(stmt.value.get())
+        }
     }
 
     override fun visitWhileStmt(stmt: Stmt.While) {
         resolve(stmt.condition)
         resolve(stmt.body)
+    }
+
+    override fun visitClassStmt(stmt: Stmt.Class) {
+        val enclosingClass = currentClass
+        currentClass = ClassType.CLASS
+
+        declare(stmt.name)
+        define(stmt.name)
+
+        beginScope()
+        scopes.peek()["this"] = true
+
+        for (method in stmt.methods) {
+            var declaration = FunctionType.METHOD
+            if (method.name.lexeme == "init") {
+                declaration = FunctionType.INITIALIZER
+            }
+            resolveFunction(method, declaration)
+        }
+
+        endScope()
+        currentClass = enclosingClass
     }
 
     private fun resolveFunction(function: Stmt.Function, type: FunctionType) {
@@ -129,6 +165,24 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
 
     override fun visitUnaryExpr(expr: Expr.Unary) {
         resolve(expr.right)
+    }
+
+    override fun visitGetExpr(expr: Expr.Get) {
+        resolve(expr.obj)
+    }
+
+    override fun visitSetExpr(expr: Expr.Set) {
+        resolve(expr.value)
+        resolve(expr.obj)
+    }
+
+    override fun visitThisExpr(expr: Expr.This) {
+        if (currentClass == ClassType.NONE) {
+            error(expr.keyword, "Can't use 'this' outside of a class.")
+            return
+        }
+
+        resolveLocal(expr, expr.keyword)
     }
 
     private fun beginScope() {
