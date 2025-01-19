@@ -38,7 +38,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
 
     override fun visitPrintStmt(stmt: Stmt.Print) {
         val value = evaluate(stmt.expression)
-        println(stringify(value))
+        println(value.toString())
     }
 
     override fun visitBlockStmt(stmt: Stmt.Block) {
@@ -81,7 +81,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         val klass = Value.CLASS(stmt.name.lexeme, superclass, methods)
 
         if (superclass.isPresent) {
-            environment = environment.enclosing!!
+            environment = environment.enclosing.get()
         }
         environment.assign(stmt.name, klass)
     }
@@ -220,8 +220,8 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
                 checkNumberOperands(expr.operator, left, right)
                 Value.BOOLEAN((left as Value.NUMBER).value <= (right as Value.NUMBER).value)
             }
-            TokenType.BANG_EQUAL -> Value.BOOLEAN(!isEqual(left, right))
-            TokenType.EQUAL_EQUAL -> Value.BOOLEAN(isEqual(left, right))
+            TokenType.BANG_EQUAL -> Value.BOOLEAN(left != right)
+            TokenType.EQUAL_EQUAL -> Value.BOOLEAN(left == right)
             else -> Value.NIL // Unreachable.
         }
     }
@@ -311,13 +311,6 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return true
     }
 
-    private fun isEqual(a: Value, b: Value): Boolean {
-        if (a == Value.NIL && b == Value.NIL) return true
-        if (a == Value.NIL) return false
-
-        return a == b
-    }
-
     private fun checkNumberOperand(operator: Token, operand: Value) {
         if (operand is Value.NUMBER) return
         throw RuntimeError(operator, "Operand must be a number.")
@@ -333,20 +326,6 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         throw RuntimeError(operator, "Operands must be numbers.")
     }
 
-    private fun stringify(obj: Value): String {
-        if (obj == Value.NIL) return "nil"
-
-        if (obj is Value.NUMBER) {
-            var text = obj.toString()
-            if (text.endsWith(".0")) {
-                text = text.substring(0, text.length - 2)
-            }
-            return text
-        }
-
-        return obj.toString()
-    }
-
     private fun lookUpVariable(name: Token, expr: Expr): Value {
         val distance = locals[expr]
         return if (distance != null) {
@@ -355,7 +334,6 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
             globals.get(name)
         }
     }
-
 
     fun resolve(expr: Expr, depth: Int) {
         locals[expr] = depth

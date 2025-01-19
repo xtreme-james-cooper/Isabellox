@@ -7,12 +7,21 @@ sealed class Value {
         override fun toString(): String = value.toString()
     }
     data class NUMBER(val value: Double): Value() {
-        override fun toString(): String = value.toString()
+        override fun toString(): String {
+            val text = value.toString()
+            return if (text.endsWith(".0")) {
+                text.substring(0, text.length - 2)
+            } else {
+                text
+            }
+        }
     }
     data class STRING(val value: String): Value() {
         override fun toString(): String = value
     }
-    data object NIL: Value()
+    data object NIL: Value() {
+        override fun toString(): String = "nil"
+    }
     data class FUNCTION(
         override val arity: Int,
         private val name: String,

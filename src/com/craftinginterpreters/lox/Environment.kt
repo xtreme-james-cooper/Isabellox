@@ -1,7 +1,11 @@
 package com.craftinginterpreters.lox
 
-class Environment(val enclosing: Environment? = null) {
+import java.util.Optional
+
+class Environment(val enclosing: Optional<Environment> = Optional.empty()) {
     private val values: MutableMap<String, Value> = HashMap()
+
+    constructor(enclosing: Environment) : this(Optional.of(enclosing))
 
     fun define(name: String, value: Value) {
         values[name] = value
@@ -11,7 +15,7 @@ class Environment(val enclosing: Environment? = null) {
         val value = values[name.lexeme]
         if (value != null) return value
 
-        if (enclosing != null) return enclosing.get(name)
+        if (enclosing.isPresent) return enclosing.get().get(name)
 
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
     }
@@ -23,7 +27,7 @@ class Environment(val enclosing: Environment? = null) {
     private fun ancestor(distance: Int): Environment {
         var environment: Environment = this
         for (i in 0..<distance) {
-            environment = environment.enclosing!!
+            environment = environment.enclosing.get()
         }
 
         return environment
@@ -35,8 +39,8 @@ class Environment(val enclosing: Environment? = null) {
             return
         }
 
-        if (enclosing != null) {
-            enclosing.assign(name, value)
+        if (enclosing.isPresent) {
+            enclosing.get().assign(name, value)
             return
         }
 
