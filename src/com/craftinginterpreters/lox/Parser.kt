@@ -23,6 +23,7 @@ class Parser(private val tokens: List<Token>) {
         try {
             if (match(TokenType.VAR)) return varDeclaration()
             if (match(TokenType.FUN)) return function("function")
+            if (match(TokenType.CLASS)) return classDeclaration()
 
             return statement()
         } catch (error: ParseError) {
@@ -66,6 +67,27 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.Function(name, parameters, body)
     }
 
+    private fun classDeclaration(): Stmt {
+        val name = consume(TokenType.IDENTIFIER, "Expect class name.")
+
+        var superclass: Expr.Variable? = null
+        if (match(TokenType.LESS)) {
+            consume(TokenType.IDENTIFIER, "Expect superclass name.")
+            superclass = Expr.Variable(previous())
+        }
+
+        consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
+
+        val methods: MutableList<Stmt.Function> = ArrayList()
+        while (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
+            methods.add(function("method"))
+        }
+
+        consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
+
+        return Stmt.Class(name, superclass, methods)
+    }
+
     private fun statement(): Stmt {
         if (match(TokenType.PRINT)) return printStatement()
         if (match(TokenType.LEFT_BRACE)) return Stmt.Block(block())
@@ -73,7 +95,6 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.WHILE)) return whileStatement()
         if (match(TokenType.FOR)) return forStatement()
         if (match(TokenType.RETURN)) return returnStatement()
-        if (match(TokenType.CLASS)) return classDeclaration()
 
         return expressionStatement()
     }
@@ -174,27 +195,6 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
         return Stmt.Return(keyword, value)
-    }
-
-    private fun classDeclaration(): Stmt {
-        val name = consume(TokenType.IDENTIFIER, "Expect class name.")
-
-        var superclass: Expr.Variable? = null
-        if (match(TokenType.LESS)) {
-            consume(TokenType.IDENTIFIER, "Expect superclass name.")
-            superclass = Expr.Variable(previous())
-        }
-
-        consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
-
-        val methods: MutableList<Stmt.Function> = ArrayList()
-        while (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
-            methods.add(function("method"))
-        }
-
-        consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
-
-        return Stmt.Class(name, superclass, methods)
     }
 
     private fun expression(): Expr {

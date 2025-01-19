@@ -3,9 +3,15 @@ package com.craftinginterpreters.lox
 import java.util.Optional
 
 sealed class Value {
-    data class BOOLEAN(val value: Boolean): Value()
-    data class NUMBER(val value: Double): Value()
-    data class STRING(val value: String): Value()
+    data class BOOLEAN(val value: Boolean): Value() {
+        override fun toString(): String = value.toString()
+    }
+    data class NUMBER(val value: Double): Value() {
+        override fun toString(): String = value.toString()
+    }
+    data class STRING(val value: String): Value() {
+        override fun toString(): String = value
+    }
     data object NIL: Value()
     data class FUNCTION(
         override val arity: Int,
