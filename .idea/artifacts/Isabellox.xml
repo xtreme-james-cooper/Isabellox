@@ -1,0 +1,10 @@
+<component name="ArtifactManager">
+  <artifact type="javafx" name="Isabellox">
+    <output-path>$PROJECT_DIR$/out/artifacts/Isabellox</output-path>
+    <root id="root">
+      <element id="archive" name="Isabellox.jar">
+        <element id="module-output" name="Isabellox" />
+      </element>
+    </root>
+  </artifact>
+</component>
