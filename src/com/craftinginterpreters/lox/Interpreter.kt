@@ -47,8 +47,8 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
 
     override fun visitVarStmt(stmt: Stmt.Var) {
         var value: Value = Value.NIL
-        if (stmt.initializer != null) {
-            value = evaluate(stmt.initializer)
+        if (stmt.initializer.isPresent) {
+            value = evaluate(stmt.initializer.get())
         }
 
         environment.define(stmt.name.lexeme, value)
@@ -56,12 +56,12 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
 
     override fun visitClassStmt(stmt: Stmt.Class) {
         var superclass: Optional<Value.CLASS> = Optional.empty()
-        if (stmt.superclass != null) {
-            val classv = evaluate(stmt.superclass)
+        if (stmt.superclass.isPresent) {
+            val classv = evaluate(stmt.superclass.get())
             if (classv is Value.CLASS) {
                 superclass = Optional.of(classv)
             } else {
-                throw RuntimeError(stmt.superclass.name, "Superclass must be a class.")
+                throw RuntimeError(stmt.superclass.get().name, "Superclass must be a class.")
             }
         }
 

@@ -25,7 +25,7 @@ abstract class Stmt {
 
     class Class(
         val name: Token,
-        val superclass: Expr.Variable?,
+        val superclass: Optional<Expr.Variable>,
         val methods: List<Function>
     ) : Stmt() {
         override fun <R> accept(visitor: Visitor<R>): R {
@@ -63,7 +63,7 @@ abstract class Stmt {
         }
     }
 
-    class Var(val name: Token, val initializer: Expr?) : Stmt() {
+    class Var(val name: Token, val initializer: Optional<Expr>) : Stmt() {
         override fun <R> accept(visitor: Visitor<R>): R {
             return visitor.visitVarStmt(this)
         }

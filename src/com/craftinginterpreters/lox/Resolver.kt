@@ -40,8 +40,8 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
 
     override fun visitVarStmt(stmt: Stmt.Var) {
         declare(stmt.name)
-        if (stmt.initializer != null) {
-            resolve(stmt.initializer)
+        if (stmt.initializer.isPresent) {
+            resolve(stmt.initializer.get())
         }
         define(stmt.name)
     }
@@ -93,16 +93,16 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
         declare(stmt.name)
         define(stmt.name)
 
-        if (stmt.superclass != null && stmt.name.lexeme == stmt.superclass.name.lexeme) {
-            error(stmt.superclass.name, "A class can't inherit from itself.")
+        if (stmt.superclass.isPresent && stmt.name.lexeme == stmt.superclass.get().name.lexeme) {
+            error(stmt.superclass.get().name, "A class can't inherit from itself.")
         }
 
-        if (stmt.superclass != null) {
+        if (stmt.superclass.isPresent) {
             currentClass = ClassType.SUBCLASS
-            resolve(stmt.superclass)
+            resolve(stmt.superclass.get())
         }
 
-        if (stmt.superclass != null) {
+        if (stmt.superclass.isPresent) {
             beginScope()
             scopes.peek()["super"] = true
         }
@@ -119,7 +119,7 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
         }
 
         endScope()
-        if (stmt.superclass != null) endScope()
+        if (stmt.superclass.isPresent) endScope()
         currentClass = enclosingClass
     }
 

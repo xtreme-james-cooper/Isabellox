@@ -36,15 +36,11 @@ class Environment(val enclosing: Optional<Environment> = Optional.empty()) {
     fun assign(name: Token, value: Value) {
         if (values.containsKey(name.lexeme)) {
             values[name.lexeme] = value
-            return
-        }
-
-        if (enclosing.isPresent) {
+        } else if (enclosing.isPresent) {
             enclosing.get().assign(name, value)
-            return
-        }
-
-        throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
+        } else {
+            throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
+            }
     }
 
     fun assignAt(distance: Int, name: Token, value: Value) {

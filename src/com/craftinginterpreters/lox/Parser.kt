@@ -35,9 +35,9 @@ class Parser(private val tokens: List<Token>) {
     private fun varDeclaration(): Stmt {
         val name = consume(TokenType.IDENTIFIER, "Expect variable name.")
 
-        var initializer: Expr? = null
+        var initializer: Optional<Expr> = Optional.empty()
         if (match(TokenType.EQUAL)) {
-            initializer = expression()
+            initializer = Optional.of(expression())
         }
 
         consume(TokenType.SEMICOLON, "Expect ';' after variable declaration.")
@@ -70,10 +70,10 @@ class Parser(private val tokens: List<Token>) {
     private fun classDeclaration(): Stmt {
         val name = consume(TokenType.IDENTIFIER, "Expect class name.")
 
-        var superclass: Expr.Variable? = null
+        var superclass: Optional<Expr.Variable> = Optional.empty()
         if (match(TokenType.LESS)) {
             consume(TokenType.IDENTIFIER, "Expect superclass name.")
-            superclass = Expr.Variable(previous())
+            superclass = Optional.of(Expr.Variable(previous()))
         }
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
