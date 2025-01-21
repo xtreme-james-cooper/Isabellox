@@ -22,33 +22,15 @@ class Resolver(private val interpreter: Interpreter) {
     private var currentFunction: FunctionType = FunctionType.NONE
     private var currentClass = ClassType.NONE
 
-    fun resolve(statements: List<Stmt>) = statements.forEach { resolve(it) }
-
     private fun resolve(stmt: Stmt) {
         when (stmt) {
             is Stmt.If -> visitIfStmt(stmt)
             is Stmt.While -> visitWhileStmt(stmt)
             is Stmt.Block -> withNewScope { resolve(stmt.statements) }
             is Stmt.Expression -> resolve(stmt.expression)
-            is Stmt.Class -> visitClassStmt(stmt)
-            is Stmt.Var -> visitVarStmt(stmt)
-            is Stmt.Function -> visitFunctionStmt(stmt)
             is Stmt.Print -> resolve(stmt.expression)
             is Stmt.Return -> visitReturnStmt(stmt)
         }
-    }
-
-    private fun visitVarStmt(stmt: Stmt.Var) {
-        declare(stmt.name)
-        stmt.initializer.map { resolve(it) }
-        define(stmt.name)
-    }
-
-    private fun visitFunctionStmt(stmt: Stmt.Function) {
-        declare(stmt.name)
-        define(stmt.name)
-
-        resolveFunction(stmt, FunctionType.FUNCTION)
     }
 
     private fun visitIfStmt(stmt: Stmt.If) {
@@ -72,7 +54,7 @@ class Resolver(private val interpreter: Interpreter) {
         resolve(stmt.body)
     }
 
-    private fun visitClassStmt(stmt: Stmt.Class) {
+    private fun visitClassStmt(stmt: Decl.Class) {
         val enclosingClass = currentClass
         currentClass = ClassType.CLASS
 
@@ -110,7 +92,7 @@ class Resolver(private val interpreter: Interpreter) {
         currentClass = enclosingClass
     }
 
-    private fun resolveFunction(function: Stmt.Function, type: FunctionType) {
+    private fun resolveFunction(function: Decl.Function, type: FunctionType) {
         val enclosingFunction: FunctionType = currentFunction
         currentFunction = type
 
@@ -122,6 +104,30 @@ class Resolver(private val interpreter: Interpreter) {
             resolve(function.body)
         }
         currentFunction = enclosingFunction
+    }
+
+    fun resolve(statements: List<Decl>) = statements.forEach { resolve(it) }
+
+    private fun resolve(decl: Decl) {
+        when (decl) {
+            is Decl.Class -> visitClassStmt(decl)
+            is Decl.Var -> visitVarStmt(decl)
+            is Decl.Function -> visitFunctionStmt(decl)
+            is Decl.Statement -> resolve(decl.stmt)
+        }
+    }
+
+    private fun visitVarStmt(stmt: Decl.Var) {
+        declare(stmt.name)
+        stmt.initializer.map { resolve(it) }
+        define(stmt.name)
+    }
+
+    private fun visitFunctionStmt(stmt: Decl.Function) {
+        declare(stmt.name)
+        define(stmt.name)
+
+        resolveFunction(stmt, FunctionType.FUNCTION)
     }
 
     private fun resolve(expr: Expr) {

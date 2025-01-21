@@ -19,7 +19,7 @@ class Interpreter {
         })
     }
 
-    fun interpret(statements: List<Stmt>) {
+    fun interpret(statements: List<Decl>) {
         try {
             statements.forEach { execute(it) }
         } catch (error: RuntimeError) {
@@ -32,21 +32,78 @@ class Interpreter {
             is Stmt.Expression -> evaluate(stmt.expression)
             is Stmt.Print -> println(evaluate(stmt.expression).toString())
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
-            is Stmt.Var -> visitVarStmt(stmt)
-            is Stmt.Class -> visitClassStmt(stmt)
             is Stmt.If -> visitIfStmt(stmt)
             is Stmt.While -> visitWhileStmt(stmt)
-            is Stmt.Function -> environment.define(stmt.name.lexeme, makeFunction(stmt, environment, false))
             is Stmt.Return -> throw Return(stmt.value.map { evaluate(it) }.getOrDefault(Value.NIL))
         }
     }
 
-    private fun visitVarStmt(stmt: Stmt.Var) {
+    private fun executeBlock(
+        statements: List<Decl>,
+        environment: Environment
+    ) {
+        val previous = this.environment
+        try {
+            this.environment = environment
+
+            statements.forEach { execute(it) }
+        } finally {
+            this.environment = previous
+        }
+    }
+
+    private fun visitIfStmt(stmt: Stmt.If) {
+        if (isTruthy(evaluate(stmt.condition))) {
+            execute(stmt.thenBranch)
+        } else if (stmt.elseBranch.isPresent) {
+            execute(stmt.elseBranch.get())
+        }
+    }
+
+    private fun visitWhileStmt(stmt: Stmt.While) {
+        while (isTruthy(evaluate(stmt.condition))) {
+            execute(stmt.body)
+        }
+    }
+
+    private fun makeFunction(declaration: Decl.Function, closure: Environment, isInitializer: Boolean): Value.FUNCTION {
+        return Value.FUNCTION(
+            declaration.params.size,
+            "<fn ${declaration.name.lexeme}>",
+            closure,
+            isInitializer
+        ) { closure2 -> { interpreter, arguments ->
+            val environment = Environment(closure2)
+            for (i in 0..<declaration.params.size) {
+                environment.define(declaration.params[i].lexeme, arguments[i])
+            }
+
+            try {
+                interpreter.executeBlock(declaration.body, environment)
+                if (isInitializer) closure2.getAt(0, "this")
+                else Value.NIL
+            } catch (returnValue: Return) {
+                if (isInitializer) closure2.getAt(0, "this")
+                else returnValue.value
+            }
+        }}
+    }
+
+    private fun execute(decl: Decl) {
+        when (decl) {
+            is Decl.Var -> visitVarStmt(decl)
+            is Decl.Class -> visitClassStmt(decl)
+            is Decl.Function -> environment.define(decl.name.lexeme, makeFunction(decl, environment, false))
+            is Decl.Statement -> execute(decl.stmt)
+        }
+    }
+
+    private fun visitVarStmt(stmt: Decl.Var) {
         val value = stmt.initializer.map { evaluate(it) }.getOrDefault(Value.NIL)
         environment.define(stmt.name.lexeme, value)
     }
 
-    private fun visitClassStmt(stmt: Stmt.Class) {
+    private fun visitClassStmt(stmt: Decl.Class) {
         var superclass: Optional<Value.CLASS> = Optional.empty()
         if (stmt.superclass.isPresent) {
             val classv = evaluate(stmt.superclass.get())
@@ -76,57 +133,6 @@ class Interpreter {
             environment = environment.enclosing.get()
         }
         environment.assign(stmt.name, klass)
-    }
-
-    private fun executeBlock(
-        statements: List<Stmt>,
-        environment: Environment
-    ) {
-        val previous = this.environment
-        try {
-            this.environment = environment
-
-            statements.forEach { execute(it) }
-        } finally {
-            this.environment = previous
-        }
-    }
-
-    private fun visitIfStmt(stmt: Stmt.If) {
-        if (isTruthy(evaluate(stmt.condition))) {
-            execute(stmt.thenBranch)
-        } else if (stmt.elseBranch.isPresent) {
-            execute(stmt.elseBranch.get())
-        }
-    }
-
-    private fun visitWhileStmt(stmt: Stmt.While) {
-        while (isTruthy(evaluate(stmt.condition))) {
-            execute(stmt.body)
-        }
-    }
-
-    private fun makeFunction(declaration: Stmt.Function, closure: Environment, isInitializer: Boolean): Value.FUNCTION {
-        return Value.FUNCTION(
-            declaration.params.size,
-            "<fn ${declaration.name.lexeme}>",
-            closure,
-            isInitializer
-        ) { closure2 -> { interpreter, arguments ->
-            val environment = Environment(closure2)
-            for (i in 0..<declaration.params.size) {
-                environment.define(declaration.params[i].lexeme, arguments[i])
-            }
-
-            try {
-                interpreter.executeBlock(declaration.body, environment)
-                if (isInitializer) closure2.getAt(0, "this")
-                else Value.NIL
-            } catch (returnValue: Return) {
-                if (isInitializer) closure2.getAt(0, "this")
-                else returnValue.value
-            }
-        }}
     }
 
     private fun evaluate(expr: Expr): Value {

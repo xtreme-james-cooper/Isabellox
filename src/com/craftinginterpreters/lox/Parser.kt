@@ -7,8 +7,8 @@ class Parser(private val tokens: List<Token>) {
 
     private var current = 0
 
-    fun parse(): List<Stmt> {
-        val statements: MutableList<Stmt> = ArrayList()
+    fun parse(): List<Decl> {
+        val statements: MutableList<Decl> = ArrayList()
         while (!isAtEnd()) {
             val decl = declaration()
             if (decl != null) {
@@ -19,20 +19,20 @@ class Parser(private val tokens: List<Token>) {
         return statements
     }
 
-    private fun declaration(): Stmt? {
+    private fun declaration(): Decl? {
         try {
             if (match(TokenType.VAR)) return varDeclaration()
             if (match(TokenType.FUN)) return function("function")
             if (match(TokenType.CLASS)) return classDeclaration()
 
-            return statement()
+            return Decl.Statement(statement())
         } catch (error: ParseError) {
             synchronize()
             return null
         }
     }
 
-    private fun varDeclaration(): Stmt {
+    private fun varDeclaration(): Decl {
         val name = consume(TokenType.IDENTIFIER, "Expect variable name.")
 
         var initializer: Optional<Expr> = Optional.empty()
@@ -41,10 +41,10 @@ class Parser(private val tokens: List<Token>) {
         }
 
         consume(TokenType.SEMICOLON, "Expect ';' after variable declaration.")
-        return Stmt.Var(name, initializer)
+        return Decl.Var(name, initializer)
     }
 
-    private fun function(kind: String): Stmt.Function {
+    private fun function(kind: String): Decl.Function {
         val name = consume(TokenType.IDENTIFIER, "Expect $kind name.")
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
@@ -64,10 +64,10 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before $kind body.")
         val body = block()
-        return Stmt.Function(name, parameters, body)
+        return Decl.Function(name, parameters, body)
     }
 
-    private fun classDeclaration(): Stmt {
+    private fun classDeclaration(): Decl {
         val name = consume(TokenType.IDENTIFIER, "Expect class name.")
 
         var superclass: Optional<Expr.Variable> = Optional.empty()
@@ -78,14 +78,14 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
 
-        val methods: MutableList<Stmt.Function> = ArrayList()
+        val methods: MutableList<Decl.Function> = ArrayList()
         while (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
             methods.add(function("method"))
         }
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
 
-        return Stmt.Class(name, superclass, methods)
+        return Decl.Class(name, superclass, methods)
     }
 
     private fun statement(): Stmt {
@@ -105,8 +105,8 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.Print(value)
     }
 
-    private fun block(): List<Stmt> {
-        val statements: MutableList<Stmt> = ArrayList()
+    private fun block(): List<Decl> {
+        val statements: MutableList<Decl> = ArrayList()
 
         while (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
             val decl = declaration()
@@ -151,11 +151,11 @@ class Parser(private val tokens: List<Token>) {
     private fun forStatement(): Stmt {
         consume(TokenType.LEFT_PAREN, "Expect '(' after 'for'.")
 
-        var initializer: Stmt? = null
+        var initializer: Decl? = null
         if (match(TokenType.VAR)) {
             initializer = varDeclaration()
         } else if (!match(TokenType.SEMICOLON)) {
-            initializer = expressionStatement()
+            initializer = Decl.Statement(expressionStatement())
         }
 
         var condition: Expr? = null
@@ -173,14 +173,14 @@ class Parser(private val tokens: List<Token>) {
         var body = statement()
 
         if (increment != null) {
-            body = Stmt.Block(listOf(body, Stmt.Expression(increment)))
+            body = Stmt.Block(listOf(Decl.Statement(body), Decl.Statement(Stmt.Expression(increment))))
         }
 
         if (condition == null) condition = Expr.Literal(Value.BOOLEAN(true))
         body = Stmt.While(condition, body)
 
         if (initializer != null) {
-            body = Stmt.Block(listOf(initializer, body))
+            body = Stmt.Block(listOf(initializer, Decl.Statement(body)))
         }
 
         return body
