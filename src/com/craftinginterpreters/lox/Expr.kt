@@ -1,112 +1,24 @@
 package com.craftinginterpreters.lox
 
-abstract class Expr {
-    interface Visitor<R> {
-        fun visitAssignExpr(expr: Assign): R
-        fun visitBinaryExpr(expr: Binary): R
-        fun visitCallExpr(expr: Call): R
-        fun visitGetExpr(expr: Get): R
-        fun visitGroupingExpr(expr: Grouping): R
-        fun visitLiteralExpr(expr: Literal): R
-        fun visitLogicalExpr(expr: Logical): R
-        fun visitSetExpr(expr: Set): R
-        fun visitSuperExpr(expr: Super): R
-        fun visitThisExpr(expr: This): R
-        fun visitUnaryExpr(expr: Unary): R
-        fun visitVariableExpr(expr: Variable): R
-    }
-
-    abstract fun <R> accept(visitor: Visitor<R>): R
-
-    class Assign(val name: Token, val value: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitAssignExpr(this)
-        }
-    }
-
+sealed class Expr {
+    class Assign(val name: Token, val value: Expr) : Expr()
     class Binary (val left: Expr, val operator: Token, val right: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitBinaryExpr(this)
-        }
-
-        override fun toString(): String {
-            return "Binary($left, $operator, $right)"
-        }
+        override fun toString(): String = "Binary($left, $operator, $right)"
     }
-
-    class Call(val callee: Expr, val paren: Token, val arguments: List<Expr>) :
-        Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitCallExpr(this)
-        }
-    }
-
-    class Get(val obj: Expr, val name: Token) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitGetExpr(this)
-        }
-    }
-
+    class Call(val callee: Expr, val paren: Token, val arguments: List<Expr>) : Expr()
+    class Get(val obj: Expr, val name: Token) : Expr()
     class Grouping(val expression: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitGroupingExpr(this)
-        }
-
-        override fun toString(): String {
-            return "Grouping($expression)"
-        }
+        override fun toString(): String = "Grouping($expression)"
     }
-
     class Literal(val value: Value) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitLiteralExpr(this)
-        }
-
-        override fun toString(): String {
-            return "Literal($value)"
-        }
+        override fun toString(): String = "Literal($value)"
     }
-
-    class Logical(val left: Expr, val operator: Token, val right: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitLogicalExpr(this)
-        }
-    }
-
-    class Set(val obj: Expr, val name: Token, val value: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitSetExpr(this)
-        }
-    }
-
-    class Super(val keyword: Token, val method: Token) :
-        Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitSuperExpr(this)
-        }
-    }
-
-
-    class This(val keyword: Token) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitThisExpr(this)
-        }
-    }
-
+    class Logical(val left: Expr, val operator: Token, val right: Expr) : Expr()
+    class Set(val obj: Expr, val name: Token, val value: Expr) : Expr()
+    class Super(val keyword: Token, val method: Token) : Expr()
+    class This(val keyword: Token) : Expr()
     class Unary(val operator: Token, val right: Expr) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitUnaryExpr(this)
-        }
-
-        override fun toString(): String {
-            return "Unary($operator, $right)"
-        }
+        override fun toString(): String = "Unary($operator, $right)"
     }
-
-    class Variable(val name: Token) : Expr() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitVariableExpr(this)
-        }
-    }
-
+    class Variable(val name: Token) : Expr()
 }

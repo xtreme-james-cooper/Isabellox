@@ -2,77 +2,14 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
-abstract class Stmt {
-    interface Visitor<R> {
-        fun visitBlockStmt(stmt: Block): R
-        fun visitClassStmt(stmt: Class): R
-        fun visitExpressionStmt(stmt: Expression): R
-        fun visitFunctionStmt(stmt: Function): R
-        fun visitIfStmt(stmt: If): R
-        fun visitPrintStmt(stmt: Print): R
-        fun visitReturnStmt(stmt: Return): R
-        fun visitVarStmt(stmt: Var): R
-        fun visitWhileStmt(stmt: While): R
-    }
-
-    abstract fun <R> accept(visitor: Visitor<R>): R
-
-    class Block (val statements: List<Stmt>) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitBlockStmt(this)
-        }
-    }
-
-    class Class(
-        val name: Token,
-        val superclass: Optional<Expr.Variable>,
-        val methods: List<Function>
-    ) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitClassStmt(this)
-        }
-    }
-
-    class Expression(val expression: Expr) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitExpressionStmt(this)
-        }
-    }
-
-    class Function(val name: Token, val params: List<Token>, val body: List<Stmt>) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitFunctionStmt(this)
-        }
-    }
-
-    class If(val condition: Expr, val thenBranch: Stmt, val elseBranch: Optional<Stmt>) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitIfStmt(this)
-        }
-    }
-
-    class Print(val expression: Expr) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitPrintStmt(this)
-        }
-    }
-
-    class Return(val keyword: Token, val value: Optional<Expr>) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitReturnStmt(this)
-        }
-    }
-
-    class Var(val name: Token, val initializer: Optional<Expr>) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitVarStmt(this)
-        }
-    }
-
-    class While(val condition: Expr, val body: Stmt) : Stmt() {
-        override fun <R> accept(visitor: Visitor<R>): R {
-            return visitor.visitWhileStmt(this)
-        }
-    }
-
+sealed class Stmt {
+    class Block (val statements: List<Stmt>) : Stmt()
+    class Class(val name: Token, val superclass: Optional<Expr.Variable>, val methods: List<Function>) : Stmt()
+    class Expression(val expression: Expr) : Stmt()
+    class Function(val name: Token, val params: List<Token>, val body: List<Stmt>) : Stmt()
+    class If(val condition: Expr, val thenBranch: Stmt, val elseBranch: Optional<Stmt>) : Stmt()
+    class Print(val expression: Expr) : Stmt()
+    class Return(val keyword: Token, val value: Optional<Expr>) : Stmt()
+    class Var(val name: Token, val initializer: Optional<Expr>) : Stmt()
+    class While(val condition: Expr, val body: Stmt) : Stmt()
 }

@@ -3,7 +3,7 @@ package com.craftinginterpreters.lox
 import com.craftinginterpreters.lox.Lox.error
 import java.util.*
 
-class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.Visitor<Unit> {
+class Resolver(private val interpreter: Interpreter) {
 
     private enum class FunctionType {
         NONE,
@@ -22,71 +22,57 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
     private var currentFunction: FunctionType = FunctionType.NONE
     private var currentClass = ClassType.NONE
 
-    internal fun resolve(statements: List<Stmt>) {
-        for (statement in statements) {
-            resolve(statement)
-        }
-    }
+    fun resolve(statements: List<Stmt>) = statements.forEach { resolve(it) }
 
     private fun resolve(stmt: Stmt) {
-        stmt.accept(this)
-    }
-
-    override fun visitBlockStmt(stmt: Stmt.Block) {
-        beginScope()
-        resolve(stmt.statements)
-        endScope()
-    }
-
-    override fun visitVarStmt(stmt: Stmt.Var) {
-        declare(stmt.name)
-        if (stmt.initializer.isPresent) {
-            resolve(stmt.initializer.get())
+        when (stmt) {
+            is Stmt.If -> visitIfStmt(stmt)
+            is Stmt.While -> visitWhileStmt(stmt)
+            is Stmt.Block -> withNewScope { resolve(stmt.statements) }
+            is Stmt.Expression -> resolve(stmt.expression)
+            is Stmt.Class -> visitClassStmt(stmt)
+            is Stmt.Var -> visitVarStmt(stmt)
+            is Stmt.Function -> visitFunctionStmt(stmt)
+            is Stmt.Print -> resolve(stmt.expression)
+            is Stmt.Return -> visitReturnStmt(stmt)
         }
+    }
+
+    private fun visitVarStmt(stmt: Stmt.Var) {
+        declare(stmt.name)
+        stmt.initializer.map { resolve(it) }
         define(stmt.name)
     }
 
-    override fun visitFunctionStmt(stmt: Stmt.Function) {
+    private fun visitFunctionStmt(stmt: Stmt.Function) {
         declare(stmt.name)
         define(stmt.name)
 
         resolveFunction(stmt, FunctionType.FUNCTION)
     }
 
-    override fun visitExpressionStmt(stmt: Stmt.Expression) {
-        resolve(stmt.expression)
-    }
-
-    override fun visitIfStmt(stmt: Stmt.If) {
+    private fun visitIfStmt(stmt: Stmt.If) {
         resolve(stmt.condition)
         resolve(stmt.thenBranch)
-        if (stmt.elseBranch.isPresent) resolve(stmt.elseBranch.get())
+        stmt.elseBranch.map { resolve(it) }
     }
 
-    override fun visitPrintStmt(stmt: Stmt.Print) {
-        resolve(stmt.expression)
-    }
-
-    override fun visitReturnStmt(stmt: Stmt.Return) {
+    private fun visitReturnStmt(stmt: Stmt.Return) {
         if (currentFunction == FunctionType.NONE) {
             error(stmt.keyword, "Can't return from top-level code.")
+        } else if (currentFunction == FunctionType.INITIALIZER && stmt.value.isPresent) {
+            error(stmt.keyword, "Can't return a value from an initializer.")
         }
 
-        if (stmt.value.isPresent) {
-            if (currentFunction == FunctionType.INITIALIZER) {
-                error(stmt.keyword, "Can't return a value from an initializer.")
-            }
-
-            resolve(stmt.value.get())
-        }
+        stmt.value.map { resolve(it) }
     }
 
-    override fun visitWhileStmt(stmt: Stmt.While) {
+    private fun visitWhileStmt(stmt: Stmt.While) {
         resolve(stmt.condition)
         resolve(stmt.body)
     }
 
-    override fun visitClassStmt(stmt: Stmt.Class) {
+    private fun visitClassStmt(stmt: Stmt.Class) {
         val enclosingClass = currentClass
         currentClass = ClassType.CLASS
 
@@ -107,18 +93,19 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
             scopes.peek()["super"] = true
         }
 
-        beginScope()
-        scopes.peek()["this"] = true
+        withNewScope {
+            scopes.peek()["this"] = true
 
-        for (method in stmt.methods) {
-            var declaration = FunctionType.METHOD
-            if (method.name.lexeme == "init") {
-                declaration = FunctionType.INITIALIZER
+            stmt.methods.forEach {
+                val declaration = if (it.name.lexeme == "init") {
+                    FunctionType.INITIALIZER
+                } else {
+                    FunctionType.METHOD
+                }
+                resolveFunction(it, declaration)
             }
-            resolveFunction(method, declaration)
         }
 
-        endScope()
         if (stmt.superclass.isPresent) endScope()
         currentClass = enclosingClass
     }
@@ -127,21 +114,34 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
         val enclosingFunction: FunctionType = currentFunction
         currentFunction = type
 
-        beginScope()
-        for (param in function.params) {
-            declare(param)
-            define(param)
+        withNewScope {
+            for (param in function.params) {
+                declare(param)
+                define(param)
+            }
+            resolve(function.body)
         }
-        resolve(function.body)
-        endScope()
         currentFunction = enclosingFunction
     }
 
     private fun resolve(expr: Expr) {
-        expr.accept(this)
+        when (expr) {
+            is Expr.Variable -> visitVariableExpr(expr)
+            is Expr.Get -> resolve(expr.obj)
+            is Expr.Set -> visitSetExpr(expr)
+            is Expr.This -> visitThisExpr(expr)
+            is Expr.Super -> visitSuperExpr(expr)
+            is Expr.Assign -> visitAssignExpr(expr)
+            is Expr.Binary -> visitBinaryExpr(expr)
+            is Expr.Call -> visitCallExpr(expr)
+            is Expr.Grouping -> resolve(expr.expression)
+            is Expr.Literal -> {}
+            is Expr.Logical -> visitLogicalExpr(expr)
+            is Expr.Unary -> resolve(expr.right)
+        }
     }
 
-    override fun visitVariableExpr(expr: Expr.Variable) {
+    private fun visitVariableExpr(expr: Expr.Variable) {
         if (!scopes.isEmpty() && scopes.peek()[expr.name.lexeme] == false) {
             error(expr.name, "Can't read local variable in its own initializer.")
         }
@@ -149,65 +149,52 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
         resolveLocal(expr, expr.name)
     }
 
-    override fun visitAssignExpr(expr: Expr.Assign) {
+    private fun visitAssignExpr(expr: Expr.Assign) {
         resolve(expr.value)
         resolveLocal(expr, expr.name)
     }
 
-    override fun visitBinaryExpr(expr: Expr.Binary) {
+    private fun visitBinaryExpr(expr: Expr.Binary) {
         resolve(expr.left)
         resolve(expr.right)
     }
 
-    override fun visitCallExpr(expr: Expr.Call) {
+    private fun visitCallExpr(expr: Expr.Call) {
         resolve(expr.callee)
-
-        for (argument in expr.arguments) {
-            resolve(argument)
-        }
+        expr.arguments.map { resolve(it) }
     }
 
-    override fun visitGroupingExpr(expr: Expr.Grouping) {
-        resolve(expr.expression)
-    }
-
-    override fun visitLiteralExpr(expr: Expr.Literal) {
-    }
-
-    override fun visitLogicalExpr(expr: Expr.Logical) {
+    private fun visitLogicalExpr(expr: Expr.Logical) {
         resolve(expr.left)
         resolve(expr.right)
     }
 
-    override fun visitUnaryExpr(expr: Expr.Unary) {
-        resolve(expr.right)
-    }
-
-    override fun visitGetExpr(expr: Expr.Get) {
-        resolve(expr.obj)
-    }
-
-    override fun visitSetExpr(expr: Expr.Set) {
+    private fun visitSetExpr(expr: Expr.Set) {
         resolve(expr.value)
         resolve(expr.obj)
     }
 
-    override fun visitThisExpr(expr: Expr.This) {
+    private fun visitThisExpr(expr: Expr.This) {
         if (currentClass == ClassType.NONE) {
             error(expr.keyword, "Can't use 'this' outside of a class.")
-            return
+        } else {
+            resolveLocal(expr, expr.keyword)
         }
-
-        resolveLocal(expr, expr.keyword)
     }
 
-    override fun visitSuperExpr(expr: Expr.Super) {
+    private fun visitSuperExpr(expr: Expr.Super) {
         if (currentClass == ClassType.NONE) {
             error(expr.keyword, "Can't use 'super' outside of a class.")
         } else if (currentClass != ClassType.SUBCLASS) {
             error(expr.keyword, "Can't use 'super' in a class with no superclass.")
         }
         resolveLocal(expr, expr.keyword)
+    }
+
+    private fun withNewScope(action: () -> Unit) {
+        scopes.push(HashMap<String, Boolean>())
+        action()
+        scopes.pop()
     }
 
     private fun beginScope() {
@@ -229,8 +216,7 @@ class Resolver(private val interpreter: Interpreter) : Expr.Visitor<Unit>, Stmt.
     }
 
     private fun define(name: Token) {
-        if (scopes.isEmpty()) return
-        scopes.peek()[name.lexeme] = true
+        if (!scopes.isEmpty()) scopes.peek()[name.lexeme] = true
     }
 
     private fun resolveLocal(expr: Expr, name: Token) {

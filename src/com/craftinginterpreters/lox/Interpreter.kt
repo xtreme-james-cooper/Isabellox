@@ -4,8 +4,9 @@ import com.craftinginterpreters.lox.Lox.runtimeError
 import java.util.*
 import kotlin.collections.ArrayList
 import kotlin.collections.HashMap
+import kotlin.jvm.optionals.getOrDefault
 
-class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
+class Interpreter {
     private val globals: Environment = Environment()
     private val locals: MutableMap<Expr, Int> = HashMap()
     private var environment = globals
@@ -20,41 +21,32 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
 
     fun interpret(statements: List<Stmt>) {
         try {
-            for (statement in statements) {
-                execute(statement)
-            }
+            statements.forEach { execute(it) }
         } catch (error: RuntimeError) {
             runtimeError(error)
         }
     }
 
     private fun execute(stmt: Stmt) {
-        stmt.accept(this)
-    }
-
-    override fun visitExpressionStmt(stmt: Stmt.Expression) {
-        evaluate(stmt.expression)
-    }
-
-    override fun visitPrintStmt(stmt: Stmt.Print) {
-        val value = evaluate(stmt.expression)
-        println(value.toString())
-    }
-
-    override fun visitBlockStmt(stmt: Stmt.Block) {
-        executeBlock(stmt.statements, Environment(environment))
-    }
-
-    override fun visitVarStmt(stmt: Stmt.Var) {
-        var value: Value = Value.NIL
-        if (stmt.initializer.isPresent) {
-            value = evaluate(stmt.initializer.get())
+        when (stmt) {
+            is Stmt.Expression -> evaluate(stmt.expression)
+            is Stmt.Print -> println(evaluate(stmt.expression).toString())
+            is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
+            is Stmt.Var -> visitVarStmt(stmt)
+            is Stmt.Class -> visitClassStmt(stmt)
+            is Stmt.If -> visitIfStmt(stmt)
+            is Stmt.While -> visitWhileStmt(stmt)
+            is Stmt.Function -> environment.define(stmt.name.lexeme, makeFunction(stmt, environment, false))
+            is Stmt.Return -> throw Return(stmt.value.map { evaluate(it) }.getOrDefault(Value.NIL))
         }
+    }
 
+    private fun visitVarStmt(stmt: Stmt.Var) {
+        val value = stmt.initializer.map { evaluate(it) }.getOrDefault(Value.NIL)
         environment.define(stmt.name.lexeme, value)
     }
 
-    override fun visitClassStmt(stmt: Stmt.Class) {
+    private fun visitClassStmt(stmt: Stmt.Class) {
         var superclass: Optional<Value.CLASS> = Optional.empty()
         if (stmt.superclass.isPresent) {
             val classv = evaluate(stmt.superclass.get())
@@ -94,15 +86,13 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         try {
             this.environment = environment
 
-            for (statement in statements) {
-                execute(statement)
-            }
+            statements.forEach { execute(it) }
         } finally {
             this.environment = previous
         }
     }
 
-    override fun visitIfStmt(stmt: Stmt.If) {
+    private fun visitIfStmt(stmt: Stmt.If) {
         if (isTruthy(evaluate(stmt.condition))) {
             execute(stmt.thenBranch)
         } else if (stmt.elseBranch.isPresent) {
@@ -110,22 +100,10 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
     }
 
-    override fun visitWhileStmt(stmt: Stmt.While) {
+    private fun visitWhileStmt(stmt: Stmt.While) {
         while (isTruthy(evaluate(stmt.condition))) {
             execute(stmt.body)
         }
-    }
-
-    override fun visitFunctionStmt(stmt: Stmt.Function) {
-        val function = makeFunction(stmt, environment, false)
-        environment.define(stmt.name.lexeme, function)
-    }
-
-    override fun visitReturnStmt(stmt: Stmt.Return) {
-        var value: Value = Value.NIL
-        if (stmt.value.isPresent) value = evaluate(stmt.value.get())
-
-        throw Return(value)
     }
 
     private fun makeFunction(declaration: Stmt.Function, closure: Environment, isInitializer: Boolean): Value.FUNCTION {
@@ -152,18 +130,23 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
     }
 
     private fun evaluate(expr: Expr): Value {
-        return expr.accept(this)
+        return when (expr) {
+            is Expr.Literal -> expr.value
+            is Expr.Grouping -> evaluate(expr.expression)
+            is Expr.Unary -> visitUnaryExpr(expr)
+            is Expr.Binary -> visitBinaryExpr(expr)
+            is Expr.Variable -> lookUpVariable(expr.name, expr)
+            is Expr.Assign -> visitAssignExpr(expr)
+            is Expr.Logical -> visitLogicalExpr(expr)
+            is Expr.Call -> visitCallExpr(expr)
+            is Expr.Get -> visitGetExpr(expr)
+            is Expr.Set -> visitSetExpr(expr)
+            is Expr.This -> lookUpVariable(expr.keyword, expr)
+            is Expr.Super -> visitSuperExpr(expr)
+        }
     }
 
-    override fun visitLiteralExpr(expr: Expr.Literal): Value {
-        return expr.value
-    }
-
-    override fun visitGroupingExpr(expr: Expr.Grouping): Value {
-        return evaluate(expr.expression)
-    }
-
-    override fun visitUnaryExpr(expr: Expr.Unary): Value {
+    private fun visitUnaryExpr(expr: Expr.Unary): Value {
         val right = evaluate(expr.right)
 
         return when (expr.operator.type) {
@@ -176,7 +159,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
     }
 
-    override fun visitBinaryExpr(expr: Expr.Binary): Value {
+    private fun visitBinaryExpr(expr: Expr.Binary): Value {
         val left = evaluate(expr.left)
         val right = evaluate(expr.right)
 
@@ -226,11 +209,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         }
     }
 
-    override fun visitVariableExpr(expr: Expr.Variable): Value {
-        return lookUpVariable(expr.name, expr)
-    }
-
-    override fun visitAssignExpr(expr: Expr.Assign): Value {
+    private fun visitAssignExpr(expr: Expr.Assign): Value {
         val value = evaluate(expr.value)
 
         val distance = locals[expr]
@@ -243,7 +222,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return value
     }
 
-    override fun visitLogicalExpr(expr: Expr.Logical): Value {
+    private fun visitLogicalExpr(expr: Expr.Logical): Value {
         val left: Value = evaluate(expr.left)
 
         if (expr.operator.type == TokenType.OR) {
@@ -255,7 +234,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return evaluate(expr.right)
     }
 
-    override fun visitCallExpr(expr: Expr.Call): Value {
+    private fun visitCallExpr(expr: Expr.Call): Value {
         val callee: Value = evaluate(expr.callee)
 
         val arguments: MutableList<Value> = ArrayList()
@@ -273,17 +252,17 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return callee.call(this, arguments)
     }
 
-    override fun visitGetExpr(expr: Expr.Get): Value {
-        val obj: Value = evaluate(expr.obj)
+    private fun visitGetExpr(expr: Expr.Get): Value {
+        val obj = evaluate(expr.obj)
         if (obj is Value.INSTANCE) {
             return obj.get(expr.name)
+        } else {
+            throw RuntimeError(expr.name, "Only instances have properties.")
         }
-
-        throw RuntimeError(expr.name, "Only instances have properties.")
     }
 
-    override fun visitSetExpr(expr: Expr.Set): Value {
-        val obj: Value = evaluate(expr.obj)
+    private fun visitSetExpr(expr: Expr.Set): Value {
+        val obj = evaluate(expr.obj)
         if (obj !is Value.INSTANCE) throw RuntimeError(expr.name, "Only instances have fields.")
 
         val value: Value = evaluate(expr.value)
@@ -291,11 +270,7 @@ class Interpreter : Expr.Visitor<Value>, Stmt.Visitor<Unit> {
         return value
     }
 
-    override fun visitThisExpr(expr: Expr.This): Value {
-        return lookUpVariable(expr.keyword, expr)
-    }
-
-    override fun visitSuperExpr(expr: Expr.Super): Value {
+    private fun visitSuperExpr(expr: Expr.Super): Value {
         val distance = locals[expr]!!
         val superclass = environment.getAt(distance, "super") as Value.CLASS
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
