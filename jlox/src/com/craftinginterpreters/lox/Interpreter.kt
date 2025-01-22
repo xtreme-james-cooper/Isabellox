@@ -9,10 +9,9 @@ import kotlin.jvm.optionals.getOrDefault
 class Interpreter {
     private val globals: Environment = Environment()
     private val locals: MutableMap<Expr, Int> = HashMap()
-    private var environment = globals
 
     init {
-        globals.define("clock", Value.FUNCTION(0, "<native fn>", environment, false) { _ ->
+        globals.define("clock", Value.FUNCTION(0, "<native fn>", globals, false) { _ ->
             { _, _ ->
                 Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
             }
@@ -21,48 +20,38 @@ class Interpreter {
 
     fun interpret(statements: List<Decl>) {
         try {
-            statements.forEach { execute(it) }
+            statements.forEach { execute(it, globals) }
         } catch (error: RuntimeError) {
             runtimeError(error)
         }
     }
 
-    private fun execute(stmt: Stmt) {
+    private fun execute(stmt: Stmt, environment: Environment) {
         when (stmt) {
-            is Stmt.Expression -> evaluate(stmt.expression)
-            is Stmt.Print -> println(evaluate(stmt.expression).toString())
+            is Stmt.Expression -> evaluate(stmt.expression, environment)
+            is Stmt.Print -> println(evaluate(stmt.expression, environment).toString())
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
-            is Stmt.If -> visitIfStmt(stmt)
-            is Stmt.While -> visitWhileStmt(stmt)
-            is Stmt.Return -> throw Return(stmt.value.map { evaluate(it) }.getOrDefault(Value.NIL))
+            is Stmt.If -> visitIfStmt(stmt, environment)
+            is Stmt.While -> visitWhileStmt(stmt, environment)
+            is Stmt.Return -> throw Return(stmt.value.map { evaluate(it, environment) }.getOrDefault(Value.NIL))
         }
     }
 
-    private fun executeBlock(
-        statements: List<Decl>,
-        environment: Environment
-    ) {
-        val previous = this.environment
-        try {
-            this.environment = environment
-
-            statements.forEach { execute(it) }
-        } finally {
-            this.environment = previous
-        }
+    private fun executeBlock(statements: List<Decl>, environment: Environment) {
+        statements.forEach { execute(it, environment) }
     }
 
-    private fun visitIfStmt(stmt: Stmt.If) {
-        if (isTruthy(evaluate(stmt.condition))) {
-            execute(stmt.thenBranch)
+    private fun visitIfStmt(stmt: Stmt.If, environment: Environment) {
+        if (isTruthy(evaluate(stmt.condition, environment))) {
+            execute(stmt.thenBranch, environment)
         } else if (stmt.elseBranch.isPresent) {
-            execute(stmt.elseBranch.get())
+            execute(stmt.elseBranch.get(), environment)
         }
     }
 
-    private fun visitWhileStmt(stmt: Stmt.While) {
-        while (isTruthy(evaluate(stmt.condition))) {
-            execute(stmt.body)
+    private fun visitWhileStmt(stmt: Stmt.While, environment: Environment) {
+        while (isTruthy(evaluate(stmt.condition, environment))) {
+            execute(stmt.body, environment)
         }
     }
 
@@ -89,24 +78,24 @@ class Interpreter {
         }}
     }
 
-    private fun execute(decl: Decl) {
+    private fun execute(decl: Decl, environment: Environment) {
         when (decl) {
-            is Decl.Var -> visitVarStmt(decl)
-            is Decl.Class -> visitClassStmt(decl)
+            is Decl.Var -> visitVarStmt(decl, environment)
+            is Decl.Class -> visitClassStmt(decl, environment)
             is Decl.Function -> environment.define(decl.name.lexeme, makeFunction(decl, environment, false))
-            is Decl.Statement -> execute(decl.stmt)
+            is Decl.Statement -> execute(decl.stmt, environment)
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var) {
-        val value = stmt.initializer.map { evaluate(it) }.getOrDefault(Value.NIL)
+    private fun visitVarStmt(stmt: Decl.Var, environment: Environment) {
+        val value = stmt.initializer.map { evaluate(it, environment) }.getOrDefault(Value.NIL)
         environment.define(stmt.name.lexeme, value)
     }
 
-    private fun visitClassStmt(stmt: Decl.Class) {
+    private fun visitClassStmt(stmt: Decl.Class, environment: Environment) {
         var superclass: Optional<Value.CLASS> = Optional.empty()
         if (stmt.superclass.isPresent) {
-            val classv = evaluate(stmt.superclass.get())
+            val classv = evaluate(stmt.superclass.get(), environment)
             if (classv is Value.CLASS) {
                 superclass = Optional.of(classv)
             } else {
@@ -116,44 +105,38 @@ class Interpreter {
 
         environment.define(stmt.name.lexeme, Value.NIL)
 
-        if (superclass.isPresent) {
-            environment = Environment(environment)
-            environment.define("super", superclass.get())
-        }
+        val environment2 = superclass.map { environment.extend("super", it) }.getOrDefault(environment)
 
         val methods: MutableMap<String, Value.FUNCTION> = HashMap()
         for (method in stmt.methods) {
-            val function: Value.FUNCTION = makeFunction(method, environment, method.name.lexeme == "init")
+            val function: Value.FUNCTION = makeFunction(method, environment2, method.name.lexeme == "init")
             methods[method.name.lexeme] = function
         }
 
         val klass = Value.CLASS(stmt.name.lexeme, superclass, methods)
 
-        if (superclass.isPresent) {
-            environment = environment.enclosing.get()
-        }
         environment.assign(stmt.name, klass)
     }
 
-    private fun evaluate(expr: Expr): Value {
+    private fun evaluate(expr: Expr, environment: Environment): Value {
         return when (expr) {
             is Expr.Literal -> expr.value
-            is Expr.Grouping -> evaluate(expr.expression)
-            is Expr.Unary -> visitUnaryExpr(expr)
-            is Expr.Binary -> visitBinaryExpr(expr)
-            is Expr.Variable -> lookUpVariable(expr.name, expr)
-            is Expr.Assign -> visitAssignExpr(expr)
-            is Expr.Logical -> visitLogicalExpr(expr)
-            is Expr.Call -> visitCallExpr(expr)
-            is Expr.Get -> visitGetExpr(expr)
-            is Expr.Set -> visitSetExpr(expr)
-            is Expr.This -> lookUpVariable(expr.keyword, expr)
-            is Expr.Super -> visitSuperExpr(expr)
+            is Expr.Grouping -> evaluate(expr.expression, environment)
+            is Expr.Unary -> visitUnaryExpr(expr, environment)
+            is Expr.Binary -> visitBinaryExpr(expr, environment)
+            is Expr.Variable -> lookUpVariable(expr.name, expr, environment)
+            is Expr.Assign -> visitAssignExpr(expr, environment)
+            is Expr.Logical -> visitLogicalExpr(expr, environment)
+            is Expr.Call -> visitCallExpr(expr, environment)
+            is Expr.Get -> visitGetExpr(expr, environment)
+            is Expr.Set -> visitSetExpr(expr, environment)
+            is Expr.This -> lookUpVariable(expr.keyword, expr, environment)
+            is Expr.Super -> visitSuperExpr(expr, environment)
         }
     }
 
-    private fun visitUnaryExpr(expr: Expr.Unary): Value {
-        val right = evaluate(expr.right)
+    private fun visitUnaryExpr(expr: Expr.Unary, environment: Environment): Value {
+        val right = evaluate(expr.right, environment)
 
         return when (expr.operator.type) {
             TokenType.MINUS -> {
@@ -165,9 +148,9 @@ class Interpreter {
         }
     }
 
-    private fun visitBinaryExpr(expr: Expr.Binary): Value {
-        val left = evaluate(expr.left)
-        val right = evaluate(expr.right)
+    private fun visitBinaryExpr(expr: Expr.Binary, environment: Environment): Value {
+        val left = evaluate(expr.left, environment)
+        val right = evaluate(expr.right, environment)
 
         return when (expr.operator.type) {
             TokenType.PLUS ->
@@ -215,8 +198,8 @@ class Interpreter {
         }
     }
 
-    private fun visitAssignExpr(expr: Expr.Assign): Value {
-        val value = evaluate(expr.value)
+    private fun visitAssignExpr(expr: Expr.Assign, environment: Environment): Value {
+        val value = evaluate(expr.value, environment)
 
         val distance = locals[expr]
         if (distance != null) {
@@ -228,8 +211,8 @@ class Interpreter {
         return value
     }
 
-    private fun visitLogicalExpr(expr: Expr.Logical): Value {
-        val left: Value = evaluate(expr.left)
+    private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Value {
+        val left: Value = evaluate(expr.left, environment)
 
         if (expr.operator.type == TokenType.OR) {
             if (isTruthy(left)) return left
@@ -237,15 +220,15 @@ class Interpreter {
             if (!isTruthy(left)) return left
         }
 
-        return evaluate(expr.right)
+        return evaluate(expr.right, environment)
     }
 
-    private fun visitCallExpr(expr: Expr.Call): Value {
-        val callee: Value = evaluate(expr.callee)
+    private fun visitCallExpr(expr: Expr.Call, environment: Environment): Value {
+        val callee: Value = evaluate(expr.callee, environment)
 
         val arguments: MutableList<Value> = ArrayList()
         for (argument in expr.arguments) {
-            arguments.add(evaluate(argument))
+            arguments.add(evaluate(argument, environment))
         }
 
         if (callee !is LoxCallable) {
@@ -258,8 +241,8 @@ class Interpreter {
         return callee.call(this, arguments)
     }
 
-    private fun visitGetExpr(expr: Expr.Get): Value {
-        val obj = evaluate(expr.obj)
+    private fun visitGetExpr(expr: Expr.Get, environment: Environment): Value {
+        val obj = evaluate(expr.obj, environment)
         if (obj is Value.INSTANCE) {
             return obj.get(expr.name)
         } else {
@@ -267,16 +250,16 @@ class Interpreter {
         }
     }
 
-    private fun visitSetExpr(expr: Expr.Set): Value {
-        val obj = evaluate(expr.obj)
+    private fun visitSetExpr(expr: Expr.Set, environment: Environment): Value {
+        val obj = evaluate(expr.obj, environment)
         if (obj !is Value.INSTANCE) throw RuntimeError(expr.name, "Only instances have fields.")
 
-        val value: Value = evaluate(expr.value)
+        val value: Value = evaluate(expr.value, environment)
         obj.set(expr.name, value)
         return value
     }
 
-    private fun visitSuperExpr(expr: Expr.Super): Value {
+    private fun visitSuperExpr(expr: Expr.Super, environment: Environment): Value {
         val distance = locals[expr]!!
         val superclass = environment.getAt(distance, "super") as Value.CLASS
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
@@ -307,7 +290,7 @@ class Interpreter {
         throw RuntimeError(operator, "Operands must be numbers.")
     }
 
-    private fun lookUpVariable(name: Token, expr: Expr): Value {
+    private fun lookUpVariable(name: Token, expr: Expr, environment: Environment): Value {
         val distance = locals[expr]
         return if (distance != null) {
             environment.getAt(distance, name.lexeme)

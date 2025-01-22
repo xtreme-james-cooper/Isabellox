@@ -2,36 +2,28 @@ package com.craftinginterpreters.lox
 
 import java.util.Optional
 
-class Environment(val enclosing: Optional<Environment> = Optional.empty()) {
+class Environment(
+    val enclosing: Optional<Environment> = Optional.empty(),
     private val values: MutableMap<String, Value> = HashMap()
-
+) {
     constructor(enclosing: Environment) : this(Optional.of(enclosing))
 
     fun define(name: String, value: Value) {
         values[name] = value
     }
 
-    fun get(name: Token): Value {
-        val value = values[name.lexeme]
-        if (value != null) return value
+    fun extend(name: String, value: Value): Environment =
+        Environment(Optional.of(this), mutableMapOf(Pair(name, value)))
 
-        if (enclosing.isPresent) return enclosing.get().get(name)
+    fun get(name: Token): Value =
+        values[name.lexeme] ?:
+            enclosing.map { it.get(name) }
+                .orElseThrow { RuntimeError(name, "Undefined variable '" + name.lexeme + "'.") }
 
-        throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
-    }
+    fun getAt(distance: Int, name: String): Value = ancestor(distance).values[name]!!
 
-    fun getAt(distance: Int, name: String): Value {
-        return ancestor(distance).values[name]!!
-    }
-
-    private fun ancestor(distance: Int): Environment {
-        var environment: Environment = this
-        for (i in 0..<distance) {
-            environment = environment.enclosing.get()
-        }
-
-        return environment
-    }
+    private fun ancestor(distance: Int): Environment =
+        if (distance == 0) this else enclosing.get().ancestor(distance - 1)
 
     fun assign(name: Token, value: Value) {
         if (values.containsKey(name.lexeme)) {
@@ -40,7 +32,7 @@ class Environment(val enclosing: Optional<Environment> = Optional.empty()) {
             enclosing.get().assign(name, value)
         } else {
             throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
-            }
+        }
     }
 
     fun assignAt(distance: Int, name: Token, value: Value) {

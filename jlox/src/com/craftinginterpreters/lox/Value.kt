@@ -33,11 +33,8 @@ sealed class Value {
 
         override val call: (interpreter: Interpreter, arguments: List<Value>) -> Value = callp(closure)
 
-        fun bind(instance: INSTANCE): FUNCTION {
-            val environment = Environment(closure)
-            environment.define("this", instance)
-            return FUNCTION(arity, name, environment, isInitializer, callp)
-        }
+        fun bind(instance: INSTANCE): FUNCTION =
+            FUNCTION(arity, name, closure.extend("this", instance), isInitializer, callp)
     }
     data class CLASS(
         val name: String,
