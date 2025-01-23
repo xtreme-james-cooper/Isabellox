@@ -36,7 +36,7 @@ class Resolver(private val interpreter: Interpreter) {
     private fun visitIfStmt(stmt: Stmt.If) {
         resolve(stmt.condition)
         resolve(stmt.thenBranch)
-        stmt.elseBranch.map { resolve(it) }
+        resolve(stmt.elseBranch)
     }
 
     private fun visitReturnStmt(stmt: Stmt.Return) {

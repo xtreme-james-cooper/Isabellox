@@ -44,8 +44,8 @@ class Interpreter {
     private fun visitIfStmt(stmt: Stmt.If, environment: Environment) {
         if (isTruthy(evaluate(stmt.condition, environment))) {
             execute(stmt.thenBranch, environment)
-        } else if (stmt.elseBranch.isPresent) {
-            execute(stmt.elseBranch.get(), environment)
+        } else {
+            execute(stmt.elseBranch, environment)
         }
     }
 

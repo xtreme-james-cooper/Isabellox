@@ -132,7 +132,7 @@ class Parser(private val tokens: List<Token>) {
         consume(TokenType.RIGHT_PAREN, "Expect ')' after if condition.")
 
         val thenBranch = statement()
-        val elseBranch = if (match(TokenType.ELSE)) Optional.of(statement()) else Optional.empty()
+        val elseBranch = if (match(TokenType.ELSE)) statement() else Stmt.Block(listOf())
 
         return Stmt.If(condition, thenBranch, elseBranch)
     }
