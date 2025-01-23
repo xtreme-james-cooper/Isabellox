@@ -58,10 +58,10 @@ class Resolver(private val interpreter: Interpreter) {
         val enclosingClass = currentClass
         currentClass = ClassType.CLASS
 
-        declare(stmt.name)
+        declare(stmt.name, stmt.line)
         define(stmt.name)
 
-        if (stmt.superclass.isPresent && stmt.name.lexeme == stmt.superclass.get().name.lexeme) {
+        if (stmt.superclass.isPresent && stmt.name == stmt.superclass.get().name.lexeme) {
             error(stmt.superclass.get().name, "A class can't inherit from itself.")
         }
 
@@ -79,7 +79,7 @@ class Resolver(private val interpreter: Interpreter) {
             scopes.peek()["this"] = true
 
             stmt.methods.forEach {
-                val declaration = if (it.name.lexeme == "init") {
+                val declaration = if (it.name == "init") {
                     FunctionType.INITIALIZER
                 } else {
                     FunctionType.METHOD
@@ -118,13 +118,13 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitVarStmt(stmt: Decl.Var) {
-        declare(stmt.name)
-        stmt.initializer.map { resolve(it) }
+        declare(stmt.name, stmt.line)
+        resolve(stmt.initializer)
         define(stmt.name)
     }
 
     private fun visitFunctionStmt(stmt: Decl.Function) {
-        declare(stmt.name)
+        declare(stmt.name, stmt.line)
         define(stmt.name)
 
         resolveFunction(stmt, FunctionType.FUNCTION)
@@ -211,19 +211,21 @@ class Resolver(private val interpreter: Interpreter) {
         scopes.pop()
     }
 
-    private fun declare(name: Token) {
+    private fun declare(name: Token) = declare(name.lexeme, name.line)
+
+    private fun declare(name: String, line: Int) {
         if (scopes.isEmpty()) return
 
         val scope: MutableMap<String, Boolean> = scopes.peek()
-        if (scope.containsKey(name.lexeme)) {
-            error(name, "Already a variable with this name in this scope.")
+        if (scope.containsKey(name)) {
+            error("'${name}'", line, "Already a variable with this name in this scope.")
         }
-        scope[name.lexeme] = false
+        scope[name] = false
     }
 
-    private fun define(name: Token) {
-        if (!scopes.isEmpty()) scopes.peek()[name.lexeme] = true
-    }
+    private fun define(name: Token) = define(name.lexeme)
+
+    private fun define(name: String) = if (!scopes.isEmpty()) scopes.peek()[name] = true else Unit
 
     private fun resolveLocal(expr: Expr, name: Token) {
         for (i in scopes.indices.reversed()) {

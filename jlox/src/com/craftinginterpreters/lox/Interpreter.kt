@@ -58,7 +58,7 @@ class Interpreter {
     private fun makeFunction(declaration: Decl.Function, closure: Environment, isInitializer: Boolean): Value.FUNCTION {
         return Value.FUNCTION(
             declaration.params.size,
-            "<fn ${declaration.name.lexeme}>",
+            "<fn ${declaration.name}>",
             closure,
             isInitializer
         ) { closure2 -> { interpreter, arguments ->
@@ -82,15 +82,13 @@ class Interpreter {
         when (decl) {
             is Decl.Var -> visitVarStmt(decl, environment)
             is Decl.Class -> visitClassStmt(decl, environment)
-            is Decl.Function -> environment.define(decl.name.lexeme, makeFunction(decl, environment, false))
+            is Decl.Function -> environment.define(decl.name, makeFunction(decl, environment, false))
             is Decl.Statement -> execute(decl.stmt, environment)
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var, environment: Environment) {
-        val value = stmt.initializer.map { evaluate(it, environment) }.getOrDefault(Value.NIL)
-        environment.define(stmt.name.lexeme, value)
-    }
+    private fun visitVarStmt(stmt: Decl.Var, environment: Environment) =
+        environment.define(stmt.name, evaluate(stmt.initializer, environment))
 
     private fun visitClassStmt(stmt: Decl.Class, environment: Environment) {
         val superclass: Optional<Value.CLASS> =
@@ -99,21 +97,25 @@ class Interpreter {
                 if (classv is Value.CLASS) {
                     classv
                 } else {
-                    throw RuntimeError(superclass.name, "Superclass must be a class.")
+                    throw RuntimeError(
+                        superclass.name.lexeme,
+                        superclass.name.line,
+                        "Superclass must be a class."
+                    )
                 }
             }
 
-        environment.define(stmt.name.lexeme, Value.NIL)
+        environment.define(stmt.name, Value.NIL)
 
         val environment2 = superclass.map { environment.extend("super", it) }.getOrDefault(environment)
 
         val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
-            Pair(method.name.lexeme, makeFunction(method, environment2, method.name.lexeme == "init"))
+            Pair(method.name, makeFunction(method, environment2, method.name == "init"))
         }
 
-        val klass = Value.CLASS(stmt.name.lexeme, superclass, methods)
+        val klass = Value.CLASS(stmt.name, superclass, methods)
 
-        environment.assign(stmt.name, klass)
+        environment.assign(stmt.name, stmt.line, klass)
     }
 
     private fun evaluate(expr: Expr, environment: Environment): Value {
@@ -158,7 +160,8 @@ class Interpreter {
                     Value.STRING(left.value + right.value)
                 } else {
                     throw RuntimeError(
-                        expr.operator,
+                        expr.operator.lexeme,
+                        expr.operator.line,
                         "Operands must be two numbers or two strings."
                     )
                 }
@@ -203,7 +206,7 @@ class Interpreter {
         if (distance != null) {
             environment.assignAt(distance, expr.name, value)
         } else {
-            globals.assign(expr.name, value)
+            globals.assign(expr.name.lexeme, expr.name.line, value)
         }
 
         return value
@@ -230,11 +233,15 @@ class Interpreter {
         }
 
         if (callee !is LoxCallable) {
-            throw RuntimeError(expr.paren, "Can only call functions and classes.")
+            throw RuntimeError(expr.paren.lexeme, expr.paren.line, "Can only call functions and classes.")
         }
 
         if (arguments.size != callee.arity) {
-            throw RuntimeError(expr.paren, "Expected ${callee.arity} arguments but got ${arguments.size}.")
+            throw RuntimeError(
+                expr.paren.lexeme,
+                expr.paren.line,
+                "Expected ${callee.arity} arguments but got ${arguments.size}."
+            )
         }
         return callee.call(this, arguments)
     }
@@ -244,13 +251,14 @@ class Interpreter {
         if (obj is Value.INSTANCE) {
             return obj.get(expr.name)
         } else {
-            throw RuntimeError(expr.name, "Only instances have properties.")
+            throw RuntimeError(expr.name.lexeme, expr.name.line, "Only instances have properties.")
         }
     }
 
     private fun visitSetExpr(expr: Expr.Set, environment: Environment): Value {
         val obj = evaluate(expr.obj, environment)
-        if (obj !is Value.INSTANCE) throw RuntimeError(expr.name, "Only instances have fields.")
+        if (obj !is Value.INSTANCE)
+            throw RuntimeError(expr.name.lexeme, expr.name.line, "Only instances have fields.")
 
         val value: Value = evaluate(expr.value, environment)
         obj.set(expr.name, value)
@@ -263,7 +271,11 @@ class Interpreter {
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
 
         val method = superclass.findMethod(expr.method.lexeme) ?:
-            throw RuntimeError(expr.method, "Undefined property '${expr.method.lexeme}'.")
+            throw RuntimeError(
+                expr.method.lexeme,
+                expr.method.line,
+                "Undefined property '${expr.method.lexeme}'."
+            )
         return method.bind(obj)
     }
 
@@ -271,11 +283,13 @@ class Interpreter {
         obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
 
     private fun checkNumberOperand(operator: Token, operand: Value) =
-        if (operand !is Value.NUMBER) throw RuntimeError(operator, "Operand must be a number.") else Unit
+        if (operand !is Value.NUMBER)
+            throw RuntimeError(operator.lexeme, operator.line, "Operand must be a number.")
+        else Unit
 
     private fun checkNumberOperands(operator: Token, left: Value, right: Value) =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
-            throw RuntimeError(operator, "Operands must be numbers.")
+            throw RuntimeError(operator.lexeme, operator.line, "Operands must be numbers.")
         else Unit
 
     private fun lookUpVariable(name: Token, expr: Expr, environment: Environment): Value {

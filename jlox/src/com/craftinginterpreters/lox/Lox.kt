@@ -73,12 +73,11 @@ object Lox {
     }
 
     fun error(token: Token, message: String) {
-        if (token.type == TokenType.EOF) {
-            report(token.line, " at end", message)
-        } else {
-            report(token.line, " at '" + token.lexeme + "'", message)
-        }
+        val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.lexeme}'"
+        error(lexeme, token.line, message)
     }
+
+    fun error(lexeme: String, line: Int, message: String) = report(line, " at $lexeme", message)
 
     private fun report(
         line: Int,
@@ -90,7 +89,7 @@ object Lox {
     }
 
     fun runtimeError(error: RuntimeError) {
-        System.err.println("${error.message}\n[line ${error.token.line}]")
+        System.err.println("${error.message}\n[line ${error.line}]")
         hadRuntimeError = true
     }
 

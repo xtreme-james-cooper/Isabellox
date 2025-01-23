@@ -34,10 +34,10 @@ class Parser(private val tokens: List<Token>) {
 
     private fun varDeclaration(): Decl {
         val name = consume(TokenType.IDENTIFIER, "Expect variable name.")
-        val initializer = if (match(TokenType.EQUAL)) Optional.of(expression()) else Optional.empty()
+        val initializer = if (match(TokenType.EQUAL)) expression() else Expr.Literal(Value.NIL)
 
         consume(TokenType.SEMICOLON, "Expect ';' after variable declaration.")
-        return Decl.Var(name, initializer)
+        return Decl.Var(name.lexeme, name.line, initializer)
     }
 
     private fun function(kind: String): Decl.Function {
@@ -49,7 +49,7 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before $kind body.")
         val body = block()
-        return Decl.Function(name, params, body)
+        return Decl.Function(name.lexeme, name.line, params, body)
     }
 
     private fun parameters(params: MutableList<Token>): List<Token> {
@@ -76,7 +76,7 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
 
-        return Decl.Class(name, superclass, methods)
+        return Decl.Class(name.lexeme, name.line, superclass, methods)
     }
 
     private fun methods(meths: MutableList<Decl.Function>): List<Decl.Function> {
