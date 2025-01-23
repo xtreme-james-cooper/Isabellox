@@ -61,8 +61,12 @@ class Resolver(private val interpreter: Interpreter) {
         declare(stmt.name, stmt.line)
         define(stmt.name)
 
-        if (stmt.superclass.isPresent && stmt.name == stmt.superclass.get().name.lexeme) {
-            error(stmt.superclass.get().name, "A class can't inherit from itself.")
+        if (stmt.superclass.isPresent && stmt.name == stmt.superclass.get().name) {
+            error(
+                "'${stmt.superclass.get().name}'",
+                stmt.superclass.get().line,
+                "A class can't inherit from itself."
+            )
         }
 
         if (stmt.superclass.isPresent) {
@@ -148,8 +152,8 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitVariableExpr(expr: Expr.Variable) {
-        if (!scopes.isEmpty() && scopes.peek()[expr.name.lexeme] == false) {
-            error(expr.name, "Can't read local variable in its own initializer.")
+        if (!scopes.isEmpty() && scopes.peek()[expr.name] == false) {
+            error("'${expr.name}'", expr.line, "Can't read local variable in its own initializer.")
         }
 
         resolveLocal(expr, expr.name)
@@ -184,7 +188,7 @@ class Resolver(private val interpreter: Interpreter) {
         if (currentClass == ClassType.NONE) {
             error(expr.keyword, "Can't use 'this' outside of a class.")
         } else {
-            resolveLocal(expr, expr.keyword)
+            resolveLocal(expr, expr.keyword.lexeme)
         }
     }
 
@@ -194,7 +198,7 @@ class Resolver(private val interpreter: Interpreter) {
         } else if (currentClass != ClassType.SUBCLASS) {
             error(expr.keyword, "Can't use 'super' in a class with no superclass.")
         }
-        resolveLocal(expr, expr.keyword)
+        resolveLocal(expr, expr.keyword.lexeme)
     }
 
     private fun withNewScope(action: () -> Unit) {
@@ -227,9 +231,9 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun define(name: String) = if (!scopes.isEmpty()) scopes.peek()[name] = true else Unit
 
-    private fun resolveLocal(expr: Expr, name: Token) {
+    private fun resolveLocal(expr: Expr, name: String) {
         for (i in scopes.indices.reversed()) {
-            if (scopes[i].containsKey(name.lexeme)) {
+            if (scopes[i].containsKey(name)) {
                 interpreter.resolve(expr, scopes.size - 1 - i)
                 return
             }

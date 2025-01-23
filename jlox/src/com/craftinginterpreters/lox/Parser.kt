@@ -67,7 +67,7 @@ class Parser(private val tokens: List<Token>) {
         var superclass: Optional<Expr.Variable> = Optional.empty()
         if (match(TokenType.LESS)) {
             consume(TokenType.IDENTIFIER, "Expect superclass name.")
-            superclass = Optional.of(Expr.Variable(previous()))
+            superclass = Optional.of(Expr.Variable(previous().lexeme, previous().line))
         }
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
@@ -204,8 +204,7 @@ class Parser(private val tokens: List<Token>) {
             val value = assignment()
 
             if (expr is Expr.Variable) {
-                val name = expr.name
-                return Expr.Assign(name, value)
+                return Expr.Assign(expr.name, expr.line, value)
             } else if (expr is Expr.Get) {
                 return Expr.Set(expr.obj, expr.name, value)
             }
@@ -349,7 +348,7 @@ class Parser(private val tokens: List<Token>) {
             Expr.Literal(previous().literal)
 
         else if (match(TokenType.IDENTIFIER))
-            Expr.Variable(previous())
+            Expr.Variable(previous().lexeme, previous().line)
 
         else if (match(TokenType.LEFT_PAREN)) {
             val expr = expression()

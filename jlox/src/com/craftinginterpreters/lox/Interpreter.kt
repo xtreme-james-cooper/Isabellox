@@ -97,11 +97,7 @@ class Interpreter {
                 if (classv is Value.CLASS) {
                     classv
                 } else {
-                    throw RuntimeError(
-                        superclass.name.lexeme,
-                        superclass.name.line,
-                        "Superclass must be a class."
-                    )
+                    throw RuntimeError(superclass.name, superclass.line, "Superclass must be a class.")
                 }
             }
 
@@ -124,13 +120,13 @@ class Interpreter {
             is Expr.Grouping -> evaluate(expr.expression, environment)
             is Expr.Unary -> visitUnaryExpr(expr, environment)
             is Expr.Binary -> visitBinaryExpr(expr, environment)
-            is Expr.Variable -> lookUpVariable(expr.name, expr, environment)
+            is Expr.Variable -> lookUpVariable(expr.name, expr.line, expr, environment)
             is Expr.Assign -> visitAssignExpr(expr, environment)
             is Expr.Logical -> visitLogicalExpr(expr, environment)
             is Expr.Call -> visitCallExpr(expr, environment)
             is Expr.Get -> visitGetExpr(expr, environment)
             is Expr.Set -> visitSetExpr(expr, environment)
-            is Expr.This -> lookUpVariable(expr.keyword, expr, environment)
+            is Expr.This -> lookUpVariable(expr.keyword.lexeme, expr.keyword.line, expr, environment)
             is Expr.Super -> visitSuperExpr(expr, environment)
         }
     }
@@ -206,7 +202,7 @@ class Interpreter {
         if (distance != null) {
             environment.assignAt(distance, expr.name, value)
         } else {
-            globals.assign(expr.name.lexeme, expr.name.line, value)
+            globals.assign(expr.name, expr.line, value)
         }
 
         return value
@@ -292,12 +288,12 @@ class Interpreter {
             throw RuntimeError(operator.lexeme, operator.line, "Operands must be numbers.")
         else Unit
 
-    private fun lookUpVariable(name: Token, expr: Expr, environment: Environment): Value {
+    private fun lookUpVariable(name: String, line: Int, expr: Expr, environment: Environment): Value {
         val distance = locals[expr]
         return if (distance != null) {
-            environment.getAt(distance, name.lexeme)
+            environment.getAt(distance, name)
         } else {
-            globals.get(name)
+            globals.get(name, line)
         }
     }
 

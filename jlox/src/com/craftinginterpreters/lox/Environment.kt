@@ -15,12 +15,10 @@ class Environment(
     fun extend(name: String, value: Value): Environment =
         Environment(Optional.of(this), mutableMapOf(Pair(name, value)))
 
-    fun get(name: Token): Value =
-        values[name.lexeme] ?:
-            enclosing.map { it.get(name) }
-                .orElseThrow {
-                    RuntimeError(name.lexeme, name.line, "Undefined variable '" + name.lexeme + "'.")
-                }
+    fun get(name: String, line: Int): Value =
+        values[name] ?:
+            enclosing.map { it.get(name, line) }
+                .orElseThrow { RuntimeError(name, line, "Undefined variable '$name'.") }
 
     fun getAt(distance: Int, name: String): Value = ancestor(distance).values[name]!!
 
@@ -36,8 +34,8 @@ class Environment(
         }
     }
 
-    fun assignAt(distance: Int, name: Token, value: Value) {
-        ancestor(distance).values[name.lexeme] = value
+    fun assignAt(distance: Int, name: String, value: Value) {
+        ancestor(distance).values[name] = value
     }
 
 }
