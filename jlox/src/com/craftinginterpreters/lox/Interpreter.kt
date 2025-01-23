@@ -93,24 +93,22 @@ class Interpreter {
     }
 
     private fun visitClassStmt(stmt: Decl.Class, environment: Environment) {
-        var superclass: Optional<Value.CLASS> = Optional.empty()
-        if (stmt.superclass.isPresent) {
-            val classv = evaluate(stmt.superclass.get(), environment)
-            if (classv is Value.CLASS) {
-                superclass = Optional.of(classv)
-            } else {
-                throw RuntimeError(stmt.superclass.get().name, "Superclass must be a class.")
+        val superclass: Optional<Value.CLASS> =
+            stmt.superclass.map { superclass ->
+                val classv = evaluate(superclass, environment)
+                if (classv is Value.CLASS) {
+                    classv
+                } else {
+                    throw RuntimeError(superclass.name, "Superclass must be a class.")
+                }
             }
-        }
 
         environment.define(stmt.name.lexeme, Value.NIL)
 
         val environment2 = superclass.map { environment.extend("super", it) }.getOrDefault(environment)
 
-        val methods: MutableMap<String, Value.FUNCTION> = HashMap()
-        for (method in stmt.methods) {
-            val function: Value.FUNCTION = makeFunction(method, environment2, method.name.lexeme == "init")
-            methods[method.name.lexeme] = function
+        val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
+            Pair(method.name.lexeme, makeFunction(method, environment2, method.name.lexeme == "init"))
         }
 
         val klass = Value.CLASS(stmt.name.lexeme, superclass, methods)
@@ -269,26 +267,16 @@ class Interpreter {
         return method.bind(obj)
     }
 
-    private fun isTruthy(obj: Value): Boolean {
-        if (obj == Value.NIL) return false
-        if (obj is Value.BOOLEAN) return obj.value
-        return true
-    }
+    private fun isTruthy(obj: Value): Boolean =
+        obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
 
-    private fun checkNumberOperand(operator: Token, operand: Value) {
-        if (operand is Value.NUMBER) return
-        throw RuntimeError(operator, "Operand must be a number.")
-    }
+    private fun checkNumberOperand(operator: Token, operand: Value) =
+        if (operand !is Value.NUMBER) throw RuntimeError(operator, "Operand must be a number.") else Unit
 
-    private fun checkNumberOperands(
-        operator: Token,
-        left: Value,
-        right: Value
-    ) {
-        if (left is Value.NUMBER && right is Value.NUMBER) return
-
-        throw RuntimeError(operator, "Operands must be numbers.")
-    }
+    private fun checkNumberOperands(operator: Token, left: Value, right: Value) =
+        if (left !is Value.NUMBER || right !is Value.NUMBER)
+            throw RuntimeError(operator, "Operands must be numbers.")
+        else Unit
 
     private fun lookUpVariable(name: Token, expr: Expr, environment: Environment): Value {
         val distance = locals[expr]

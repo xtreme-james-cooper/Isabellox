@@ -3,7 +3,7 @@ package com.craftinginterpreters.lox
 import java.util.Optional
 
 class Environment(
-    val enclosing: Optional<Environment> = Optional.empty(),
+    private val enclosing: Optional<Environment> = Optional.empty(),
     private val values: MutableMap<String, Value> = HashMap()
 ) {
     constructor(enclosing: Environment) : this(Optional.of(enclosing))
@@ -28,10 +28,9 @@ class Environment(
     fun assign(name: Token, value: Value) {
         if (values.containsKey(name.lexeme)) {
             values[name.lexeme] = value
-        } else if (enclosing.isPresent) {
-            enclosing.get().assign(name, value)
         } else {
-            throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.")
+            enclosing.map { it.assign(name, value) }
+                .orElseThrow { throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.") }
         }
     }
 
