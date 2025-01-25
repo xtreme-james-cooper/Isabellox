@@ -252,7 +252,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.BANG_EQUAL, TokenType.EQUAL_EQUAL)) {
             val operator: Token = previous()
             val right: Expr = comparison()
-            equalityp(Expr.Binary(expr, operator, right))
+            equalityp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
@@ -266,7 +266,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.GREATER, TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL)) {
             val operator = previous()
             val right: Expr = term()
-            comparisonp(Expr.Binary(expr, operator, right))
+            comparisonp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
@@ -280,7 +280,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.MINUS, TokenType.PLUS)) {
             val operator = previous()
             val right: Expr = factor()
-            termp(Expr.Binary(expr, operator, right))
+            termp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
@@ -294,10 +294,26 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.SLASH, TokenType.STAR)) {
             val operator = previous()
             val right: Expr = unary()
-            factorp(Expr.Binary(expr, operator, right))
+            factorp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
+
+    private fun tokenToBinop(operator: Token): Binop {
+        return when (operator.type) {
+            TokenType.MINUS -> Binop.Minus
+            TokenType.PLUS -> Binop.Plus
+            TokenType.SLASH -> Binop.Div
+            TokenType.STAR -> Binop.Times
+            TokenType.BANG_EQUAL -> Binop.Neq
+            TokenType.EQUAL_EQUAL -> Binop.Eq
+            TokenType.GREATER -> Binop.GT
+            TokenType.GREATER_EQUAL -> Binop.GTE
+            TokenType.LESS -> Binop.LT
+            TokenType.LESS_EQUAL -> Binop.LTE
+            else -> Binop.Eq //Impossible
+        }
+    }
 
     private fun unary(): Expr =
         if (match(TokenType.BANG, TokenType.MINUS)) {

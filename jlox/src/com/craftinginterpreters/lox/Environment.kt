@@ -18,7 +18,7 @@ class Environment(
     fun get(name: String, line: Int): Value =
         values[name] ?:
             enclosing.map { it.get(name, line) }
-                .orElseThrow { RuntimeError(name, line, "Undefined variable '$name'.") }
+                .orElseThrow { RuntimeError(line, "Undefined variable '$name'.") }
 
     fun getAt(distance: Int, name: String): Value = ancestor(distance).values[name]!!
 
@@ -30,7 +30,7 @@ class Environment(
             values[name] = value
         } else {
             enclosing.map { it.assign(name, line, value) }
-                .orElseThrow { throw RuntimeError(name, line, "Undefined variable '$name'.") }
+                .orElseThrow { throw RuntimeError(line, "Undefined variable '$name'.") }
         }
     }
 

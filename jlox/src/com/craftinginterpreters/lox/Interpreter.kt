@@ -97,7 +97,7 @@ class Interpreter {
                 if (classv is Value.CLASS) {
                     classv
                 } else {
-                    throw RuntimeError(superclass.name, superclass.line, "Superclass must be a class.")
+                    throw RuntimeError(superclass.line, "Superclass must be a class.")
                 }
             }
 
@@ -148,50 +148,45 @@ class Interpreter {
         val left = evaluate(expr.left, environment)
         val right = evaluate(expr.right, environment)
 
-        return when (expr.operator.type) {
-            TokenType.PLUS ->
+        return when (expr.operator) {
+            Binop.Plus ->
                 if (left is Value.NUMBER && right is Value.NUMBER) {
                     Value.NUMBER(left.value + right.value)
                 } else if (left is Value.STRING && right is Value.STRING) {
                     Value.STRING(left.value + right.value)
                 } else {
-                    throw RuntimeError(
-                        expr.operator.lexeme,
-                        expr.operator.line,
-                        "Operands must be two numbers or two strings."
-                    )
+                    throw RuntimeError(expr.line, "Operands must be two numbers or two strings.")
                 }
-            TokenType.MINUS -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.Minus -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.NUMBER((left as Value.NUMBER).value - (right as Value.NUMBER).value)
             }
-            TokenType.SLASH -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.Div -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.NUMBER((left as Value.NUMBER).value / (right as Value.NUMBER).value)
             }
-            TokenType.STAR -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.Times -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.NUMBER((left as Value.NUMBER).value * (right as Value.NUMBER).value)
             }
-            TokenType.GREATER -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.GT -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.BOOLEAN((left as Value.NUMBER).value > (right as Value.NUMBER).value)
             }
-            TokenType.GREATER_EQUAL -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.GTE -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.BOOLEAN((left as Value.NUMBER).value >= (right as Value.NUMBER).value)
             }
-            TokenType.LESS -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.LT -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.BOOLEAN((right as Value.NUMBER).value > (left as Value.NUMBER).value)
             }
-            TokenType.LESS_EQUAL -> {
-                checkNumberOperands(expr.operator, left, right)
+            Binop.LTE -> {
+                checkNumberOperands(expr.line, left, right)
                 Value.BOOLEAN((left as Value.NUMBER).value <= (right as Value.NUMBER).value)
             }
-            TokenType.BANG_EQUAL -> Value.BOOLEAN(left != right)
-            TokenType.EQUAL_EQUAL -> Value.BOOLEAN(left == right)
-            else -> Value.NIL // Unreachable.
+            Binop.Neq -> Value.BOOLEAN(left != right)
+            Binop.Eq -> Value.BOOLEAN(left == right)
         }
     }
 
@@ -229,12 +224,11 @@ class Interpreter {
         }
 
         if (callee !is LoxCallable) {
-            throw RuntimeError(expr.paren.lexeme, expr.paren.line, "Can only call functions and classes.")
+            throw RuntimeError(expr.paren.line, "Can only call functions and classes.")
         }
 
         if (arguments.size != callee.arity) {
             throw RuntimeError(
-                expr.paren.lexeme,
                 expr.paren.line,
                 "Expected ${callee.arity} arguments but got ${arguments.size}."
             )
@@ -247,14 +241,14 @@ class Interpreter {
         if (obj is Value.INSTANCE) {
             return obj.get(expr.name)
         } else {
-            throw RuntimeError(expr.name.lexeme, expr.name.line, "Only instances have properties.")
+            throw RuntimeError(expr.name.line, "Only instances have properties.")
         }
     }
 
     private fun visitSetExpr(expr: Expr.Set, environment: Environment): Value {
         val obj = evaluate(expr.obj, environment)
         if (obj !is Value.INSTANCE)
-            throw RuntimeError(expr.name.lexeme, expr.name.line, "Only instances have fields.")
+            throw RuntimeError(expr.name.line, "Only instances have fields.")
 
         val value: Value = evaluate(expr.value, environment)
         obj.set(expr.name, value)
@@ -267,11 +261,7 @@ class Interpreter {
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
 
         val method = superclass.findMethod(expr.method.lexeme) ?:
-            throw RuntimeError(
-                expr.method.lexeme,
-                expr.method.line,
-                "Undefined property '${expr.method.lexeme}'."
-            )
+            throw RuntimeError(expr.method.line, "Undefined property '${expr.method.lexeme}'.")
         return method.bind(obj)
     }
 
@@ -280,12 +270,12 @@ class Interpreter {
 
     private fun checkNumberOperand(operator: Token, operand: Value) =
         if (operand !is Value.NUMBER)
-            throw RuntimeError(operator.lexeme, operator.line, "Operand must be a number.")
+            throw RuntimeError(operator.line, "Operand must be a number.")
         else Unit
 
-    private fun checkNumberOperands(operator: Token, left: Value, right: Value) =
+    private fun checkNumberOperands(line: Int, left: Value, right: Value) =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
-            throw RuntimeError(operator.lexeme, operator.line, "Operands must be numbers.")
+            throw RuntimeError(line, "Operands must be numbers.")
         else Unit
 
     private fun lookUpVariable(name: String, line: Int, expr: Expr, environment: Environment): Value {
