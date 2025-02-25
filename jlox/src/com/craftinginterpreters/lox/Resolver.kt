@@ -62,10 +62,10 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitClassStmt(stmt: Decl.Class, context: Context) {
-        declare(stmt.name, stmt.line, context)
-        define(stmt.name, context)
+        declare(stmt.name, context)
+        define(stmt.name.name, context)
 
-        if (stmt.superclass.isPresent && stmt.name == stmt.superclass.get().name) {
+        if (stmt.superclass.isPresent && stmt.name.name == stmt.superclass.get().name) {
             error(
                 "'${stmt.superclass.get().name}'",
                 stmt.superclass.get().line,
@@ -90,7 +90,7 @@ class Resolver(private val interpreter: Interpreter) {
 
                 stmt.methods.forEach {
                     val declaration = 
-                        if (it.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
+                        if (it.name.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
                     resolveFunction(it, enclosedContext.withFunction(declaration))
                 }
             })
@@ -123,14 +123,14 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitVarStmt(stmt: Decl.Var, context: Context) {
-        declare(stmt.name, stmt.line, context)
+        declare(stmt.name, context)
         resolve(stmt.initializer, context)
-        define(stmt.name, context)
+        define(stmt.name.name, context)
     }
 
     private fun visitFunctionStmt(stmt: Decl.Function, context: Context) {
-        declare(stmt.name, stmt.line, context)
-        define(stmt.name, context)
+        declare(stmt.name, context)
+        define(stmt.name.name, context)
 
         resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
     }
@@ -162,7 +162,7 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitAssignExpr(expr: Expr.Assign, context: Context) {
         resolve(expr.value, context)
-        resolveLocal(expr, expr.name, context)
+        resolveLocal(expr, expr.name.name, context)
     }
 
     private fun visitBinaryExpr(expr: Expr.Binary, context: Context) {
@@ -224,6 +224,8 @@ class Resolver(private val interpreter: Interpreter) {
         }
         scope[name] = false
     }
+
+    private fun declare(name: Name, context: Context) = declare(name.name, name.line, context)
 
     private fun define(name: String, context: Context) = 
         if (!context.scopes.isEmpty()) context.scopes.peek()[name] = true else Unit

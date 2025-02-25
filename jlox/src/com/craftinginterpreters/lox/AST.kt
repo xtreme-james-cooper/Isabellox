@@ -2,20 +2,20 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
+class Name(val name: String, val line: Int)
+
 sealed class Decl {
     data class Class(
-        val name: String,
-        val line: Int,
+        val name: Name,
         val superclass: Optional<Expr.Variable>,
         val methods: List<Function>
     ) : Decl()
     data class Function(
-        val name: String, 
-        val line: Int, 
+        val name: Name, 
         val params: List<Expr.Variable>, 
         val body: List<Decl>
     ) : Decl()
-    data class Var(val name: String, val line: Int, val initializer: Expr) : Decl()
+    data class Var(val name: Name, val initializer: Expr) : Decl()
     data class Statement(val stmt: Stmt) : Decl()
 }
 
@@ -29,15 +29,15 @@ sealed class Stmt {
 }
 
 sealed class Expr {
-    data class Assign(val name: String, val line: Int, val value: Expr) : Expr()
+    data class Assign(val name: Name, val value: Expr) : Expr()
     data class Binary (val left: Expr, val operator: Binop, val line: Int, val right: Expr) : Expr()
     data class Call(val callee: Expr, val line: Int, val arguments: List<Expr>) : Expr()
-    data class Get(val obj: Expr, val name: String, val line: Int) : Expr()
+    data class Get(val obj: Expr, val name: Name) : Expr()
     data class Grouping(val expression: Expr) : Expr()
     data class Literal(val value: Value) : Expr()
     data class Logical(val left: Expr, val operator: LogicalOp, val right: Expr) : Expr()
-    data class Set(val obj: Expr, val name: String, val line: Int, val value: Expr) : Expr()
-    data class Super(val line: Int, val method: String, val methodLine: Int) : Expr()
+    data class Set(val obj: Expr, val name: Name, val value: Expr) : Expr()
+    data class Super(val line: Int, val method: Name) : Expr()
     data class This(val line: Int) : Expr()
     data class Unary(val operator: Unop, val line: Int, val right: Expr) : Expr()
     class Variable(val name: String, val line: Int) : Expr()

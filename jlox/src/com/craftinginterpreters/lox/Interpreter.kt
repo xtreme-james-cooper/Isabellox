@@ -79,7 +79,7 @@ class Interpreter {
     ): Value.FUNCTION {
         return Value.FUNCTION(
             declaration.params.size,
-            "<fn ${declaration.name}>",
+            "<fn ${declaration.name.name}>",
             closure,
             isInitializer
         ) { closure2, interpreter, arguments ->
@@ -100,7 +100,7 @@ class Interpreter {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> Optional.empty() }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> Optional.empty() }
             is Decl.Function -> {
-                environment.define(decl.name, makeFunction(decl, environment, false))
+                environment.define(decl.name.name, makeFunction(decl, environment, false))
                 Result.Return(Optional.empty())
             }
             is Decl.Statement -> execute(decl.stmt, environment)
@@ -108,7 +108,7 @@ class Interpreter {
     }
 
     private fun visitVarStmt(stmt: Decl.Var, environment: Environment): Result<Unit> =
-        evaluate(stmt.initializer, environment).map { environment.define(stmt.name, it) }
+        evaluate(stmt.initializer, environment).map { environment.define(stmt.name.name, it) }
 
     private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> =
         stmt.superclass
@@ -122,18 +122,21 @@ class Interpreter {
             }
             .these()
             .flatMap { superclass ->
-                environment.define(stmt.name, Value.NIL)
+                environment.define(stmt.name.name, Value.NIL)
 
                 val environment2 = 
                     superclass.map { environment.extend("super", it) }.getOrDefault(environment)
 
                 val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
-                    Pair(method.name, makeFunction(method, environment2, method.name == "init"))
+                    Pair(
+                        method.name.name, 
+                        makeFunction(method, environment2, method.name.name == "init")
+                    )
                 }
 
-                val klass = Value.CLASS(stmt.name, superclass, methods)
+                val klass = Value.CLASS(stmt.name.name, superclass, methods)
 
-                environment.assign(stmt.name, stmt.line, klass)
+                environment.assign(stmt.name.name, stmt.name.line, klass)
             }
 
     private fun evaluate(expr: Expr, environment: Environment): Result<Value> {
@@ -213,10 +216,10 @@ class Interpreter {
         evaluate(expr.value, environment).flatMap { value -> 
             val distance = locals[expr]
             if (distance != null) {
-                environment.assignAt(distance, expr.name, value)
+                environment.assignAt(distance, expr.name.name, value)
                 Result.Return(value)
             } else
-                globals.assign(expr.name, expr.line, value).map { _ -> value }
+                globals.assign(expr.name.name, expr.name.line, value).map { _ -> value }
         }
 
     private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Result<Value> =
@@ -240,18 +243,18 @@ class Interpreter {
     private fun visitGetExpr(expr: Expr.Get, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             if (obj is Value.INSTANCE)
-                obj.get(expr.name, expr.line)
+                obj.get(expr.name.name, expr.name.line)
             else
-                Result.RuntimeError(expr.line, "Only instances have properties.")
+                Result.RuntimeError(expr.name.line, "Only instances have properties.")
         }
 
     private fun visitSetExpr(expr: Expr.Set, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             if (obj !is Value.INSTANCE)
-                Result.RuntimeError(expr.line, "Only instances have fields.")
+                Result.RuntimeError(expr.name.line, "Only instances have fields.")
             else
                 evaluate(expr.value, environment).map { value -> 
-                    obj.set(expr.name, value)
+                    obj.set(expr.name.name, value)
                     value
                 }
         }
@@ -261,10 +264,10 @@ class Interpreter {
         val superclass = environment.getAt(distance, "super") as Value.CLASS
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
 
-        val method = superclass.findMethod(expr.method) ?:
+        val method = superclass.findMethod(expr.method.name) ?:
             return Result.RuntimeError(
-                expr.methodLine, 
-                "Undefined property '${expr.method}'."
+                expr.method.line, 
+                "Undefined property '${expr.method.name}'."
             )
         return Result.Return(method.bind(obj))
     }
