@@ -5,10 +5,4 @@ data class Token(
     val lexeme: String,
     val literal: Value,
     val line: Int
-) {
-
-    override fun toString(): String {
-        return "$type $lexeme $literal"
-    }
-
-}
+)

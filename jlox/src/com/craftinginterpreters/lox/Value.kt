@@ -27,11 +27,13 @@ sealed class Value {
         private val name: String,
         private val closure: Environment,
         private val isInitializer: Boolean,
-        private val callp: (Environment) -> (interpreter: Interpreter, arguments: List<Value>) -> Value
+        private val callp: (Environment) -> 
+            (interpreter: Interpreter, arguments: List<Value>) -> Result<Value>
     ): Value(), LoxCallable {
         override fun toString(): String = name
 
-        override val call: (interpreter: Interpreter, arguments: List<Value>) -> Value = callp(closure)
+        override val call: (interpreter: Interpreter, arguments: List<Value>) -> Result<Value> = 
+            callp(closure)
 
         fun bind(instance: INSTANCE): FUNCTION =
             FUNCTION(arity, name, closure.extend("this", instance), isInitializer, callp)
@@ -43,13 +45,13 @@ sealed class Value {
     ) : Value(), LoxCallable {
         override fun toString(): String = name
 
-        override val call : (Interpreter, List<Value>) -> Value = { interpreter, arguments ->
+        override val call : (Interpreter, List<Value>) -> Result<Value> = { interpreter, arguments ->
             val instance = INSTANCE(this)
 
             val initializer: FUNCTION? = findMethod("init")
             initializer?.bind(instance)?.call?.invoke(interpreter, arguments)
 
-            instance
+            Result.Return(instance)
         }
 
         override val arity: Int = findMethod("init")?.arity ?: 0
@@ -71,13 +73,13 @@ sealed class Value {
 
         private val fields: MutableMap<String, Value> = HashMap()
 
-        fun get(name: Token): Value {
-            if (fields[name.lexeme] != null) return fields[name.lexeme]!!
+        fun get(name: Token): Result<Value> {
+            if (fields[name.lexeme] != null) return Result.Return(fields[name.lexeme]!!)
 
             val method = klass.findMethod(name.lexeme)
-            if (method != null) return method.bind(this)
+            if (method != null) return Result.Return(method.bind(this))
 
-            throw RuntimeError(name.line, "Undefined property '${name.lexeme}'.")
+            return Result.RuntimeError(name.line, "Undefined property '${name.lexeme}'.")
         }
 
         fun set(name: Token, value: Value) {

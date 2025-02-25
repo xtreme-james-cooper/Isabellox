@@ -88,7 +88,7 @@ object Lox {
         hadError = true
     }
 
-    fun runtimeError(error: RuntimeError) {
+    fun runtimeError(error: Result.RuntimeError) {
         System.err.println("${error.message}\n[line ${error.line}]")
         hadRuntimeError = true
     }
