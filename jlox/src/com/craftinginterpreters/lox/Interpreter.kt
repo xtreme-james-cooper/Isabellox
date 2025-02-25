@@ -136,7 +136,7 @@ class Interpreter {
 
                 val klass = Value.CLASS(stmt.name.name, superclass, methods)
 
-                environment.assign(stmt.name.name, stmt.name.line, klass)
+                environment.assign(stmt.name, klass)
             }
 
     private fun evaluate(expr: Expr, environment: Environment): Result<Value> {
@@ -219,7 +219,7 @@ class Interpreter {
                 environment.assignAt(distance, expr.name.name, value)
                 Result.Return(value)
             } else
-                globals.assign(expr.name.name, expr.name.line, value).map { _ -> value }
+                globals.assign(expr.name, value).map { _ -> value }
         }
 
     private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Result<Value> =
@@ -292,7 +292,7 @@ class Interpreter {
         return if (distance != null) {
             Result.Return(environment.getAt(distance, name.name))
         } else {
-            globals.get(name.name, name.line)
+            globals.get(name)
         }
     }
 

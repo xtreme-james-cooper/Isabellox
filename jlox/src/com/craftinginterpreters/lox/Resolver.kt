@@ -63,7 +63,7 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitClassStmt(stmt: Decl.Class, context: Context) {
         declare(stmt.name, context)
-        define(stmt.name.name, context)
+        define(stmt.name, context)
 
         if (stmt.superclass.isPresent && stmt.name.name == stmt.superclass.get().name) {
             error(
@@ -103,8 +103,8 @@ class Resolver(private val interpreter: Interpreter) {
     ) {
         withNewScope(context) ({
             for (param in function.params) {
-                declare(param.name, param.line, context)
-                define(param.name, context)
+                declare(param, context)
+                define(param, context)
             }
             resolve(function.body, context)
         })
@@ -125,12 +125,12 @@ class Resolver(private val interpreter: Interpreter) {
     private fun visitVarStmt(stmt: Decl.Var, context: Context) {
         declare(stmt.name, context)
         resolve(stmt.initializer, context)
-        define(stmt.name.name, context)
+        define(stmt.name, context)
     }
 
     private fun visitFunctionStmt(stmt: Decl.Function, context: Context) {
         declare(stmt.name, context)
-        define(stmt.name.name, context)
+        define(stmt.name, context)
 
         resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
     }
@@ -219,20 +219,18 @@ class Resolver(private val interpreter: Interpreter) {
         action()
     }
 
-    private fun declare(name: String, line: Int, context: Context) {
+    private fun declare(name: Name, context: Context) {
         if (context.scopes.isEmpty()) return
 
         val scope: MutableMap<String, Boolean> = context.scopes.peek()
-        if (scope.containsKey(name)) {
-            error("'${name}'", line, "Already a variable with this name in this scope.")
+        if (scope.containsKey(name.name)) {
+            error("'${name.name}'", name.line, "Already a variable with this name in this scope.")
         }
-        scope[name] = false
+        scope[name.name] = false
     }
 
-    private fun declare(name: Name, context: Context) = declare(name.name, name.line, context)
-
-    private fun define(name: String, context: Context) = 
-        if (!context.scopes.isEmpty()) context.scopes.peek()[name] = true else Unit
+    private fun define(name: Name, context: Context) = 
+        if (!context.scopes.isEmpty()) context.scopes.peek()[name.name] = true else Unit
 
     private fun resolveLocal(name: Name, context: Context) {
         for (i in context.scopes.indices.reversed()) {

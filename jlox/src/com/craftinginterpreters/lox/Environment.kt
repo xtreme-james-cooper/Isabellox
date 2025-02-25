@@ -15,23 +15,23 @@ class Environment(
     fun extend(name: String, value: Value): Environment =
         Environment(Optional.of(this), mutableMapOf(Pair(name, value)))
 
-    fun get(name: String, line: Int): Result<Value> =
-        values[name]?.let { Result.Return(it) } ?:
-            enclosing.map { it.get(name, line) }
-                .orElse(Result.RuntimeError(line, "Undefined variable '$name'."))
+    fun get(name: Name): Result<Value> =
+        values[name.name]?.let { Result.Return(it) } ?:
+            enclosing.map { it.get(name) }
+                .orElse(Result.RuntimeError(name.line, "Undefined variable '${name.name}'."))
 
     fun getAt(distance: Int, name: String): Value = ancestor(distance).values[name]!!
 
     private fun ancestor(distance: Int): Environment =
         if (distance == 0) this else enclosing.get().ancestor(distance - 1)
 
-    fun assign(name: String, line: Int, value: Value): Result<Unit> {
-        if (values.containsKey(name)) {
-            values[name] = value
+    fun assign(name: Name, value: Value): Result<Unit> {
+        if (values.containsKey(name.name)) {
+            values[name.name] = value
             return Result.Return(Unit)
         } else {
-            return enclosing.map { it.assign(name, line, value) }
-                .orElse(Result.RuntimeError(line, "Undefined variable '$name'."))
+            return enclosing.map { it.assign(name, value) }
+                .orElse(Result.RuntimeError(name.line, "Undefined variable '${name.name}'."))
         }
     }
 
