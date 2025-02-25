@@ -3,8 +3,13 @@ package com.craftinginterpreters.lox
 import java.util.Optional
 
 sealed class Value {
+
+    abstract fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value>
+
     data class BOOLEAN(val value: Boolean): Value() {
         override fun toString(): String = value.toString()
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data class NUMBER(val value: Double): Value() {
         override fun toString(): String {
@@ -15,25 +20,33 @@ sealed class Value {
                 text
             }
         }
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data class STRING(val value: String): Value() {
         override fun toString(): String = value
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data object NIL: Value() {
         override fun toString(): String = "nil"
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data class FUNCTION(
-        override val arity: Int,
+        val arity: Int,
         private val name: String,
         private val closure: Environment,
         private val isInitializer: Boolean,
-        private val callp: (Environment) -> 
-            (interpreter: Interpreter, arguments: List<Value>) -> Result<Value>
-    ): Value(), LoxCallable {
+        private val callp: (Environment, Interpreter, List<Value>) -> Result<Value>
+    ): Value() {
         override fun toString(): String = name
 
-        override val call: (interpreter: Interpreter, arguments: List<Value>) -> Result<Value> = 
-            callp(closure)
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            if (args.size != arity)
+                Result.RuntimeError(line, "Expected ${arity} arguments but got ${args.size}.")
+            else
+                callp(closure, terp, args)
 
         fun bind(instance: INSTANCE): FUNCTION =
             FUNCTION(arity, name, closure.extend("this", instance), isInitializer, callp)
@@ -42,19 +55,23 @@ sealed class Value {
         val name: String,
         val superclass : Optional<CLASS>,
         val methods: Map<String, FUNCTION>
-    ) : Value(), LoxCallable {
+    ) : Value() {
         override fun toString(): String = name
 
-        override val call : (Interpreter, List<Value>) -> Result<Value> = { interpreter, arguments ->
-            val instance = INSTANCE(this)
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> {
+            if (args.size != arity)
+                return Result.RuntimeError(line, "Expected ${arity} arguments but got ${args.size}.")
+            else {
+                val instance = INSTANCE(this)
 
-            val initializer: FUNCTION? = findMethod("init")
-            initializer?.bind(instance)?.call?.invoke(interpreter, arguments)
+                val initializer: FUNCTION? = findMethod("init")
+                initializer?.bind(instance)?.call(line, terp, args)
 
-            Result.Return(instance)
+                return Result.Return(instance)
+            }
         }
 
-        override val arity: Int = findMethod("init")?.arity ?: 0
+        private val arity: Int = findMethod("init")?.arity ?: 0
 
         fun findMethod(name: String): FUNCTION? {
             if (methods.containsKey(name)) {
@@ -87,6 +104,9 @@ sealed class Value {
         }
 
         override fun toString(): String = klass.name + " instance"
+
+        override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
+            Result.RuntimeError(line, "Can only call functions and classes.")
     }
 
 }

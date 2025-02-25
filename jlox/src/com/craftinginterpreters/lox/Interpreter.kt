@@ -11,10 +11,8 @@ class Interpreter {
     private val locals: MutableMap<Expr, Int> = HashMap()
 
     init {
-        globals.define("clock", Value.FUNCTION(0, "<native fn>", globals, false) { _ ->
-            { _, _ ->
-                Result.Return(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
-            }
+        globals.define("clock", Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
+            Result.Return(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
         })
     }
 
@@ -84,7 +82,7 @@ class Interpreter {
             "<fn ${declaration.name}>",
             closure,
             isInitializer
-        ) { closure2 -> { interpreter, arguments ->
+        ) { closure2, interpreter, arguments ->
             val environment = Environment(closure2)
             for (i in 0..<declaration.params.size) {
                 environment.define(declaration.params[i].name, arguments[i])
@@ -94,7 +92,7 @@ class Interpreter {
                 if (isInitializer) closure2.getAt(0, "this")
                 else result.orElse(Value.NIL)
             }
-        }}
+        }
     }
 
     private fun execute(decl: Decl, environment: Environment): Result<Optional<Value>> {
@@ -233,19 +231,9 @@ class Interpreter {
     private fun visitCallExpr(expr: Expr.Call, environment: Environment): Result<Value> =
         evaluate(expr.callee, environment).flatMap { callee: Value -> 
             expr.arguments
-                .map { argument -> evaluate(argument, environment) }
+                .map { evaluate(it, environment) }
                 .these()
-                .flatMap { arguments: List<Value> -> 
-                    if (callee !is LoxCallable)
-                        Result.RuntimeError(expr.line, "Can only call functions and classes.")
-                    else if (arguments.size != callee.arity)
-                        Result.RuntimeError(
-                            expr.line,
-                            "Expected ${callee.arity} arguments but got ${arguments.size}."
-                        )
-                    else
-                        callee.call(this, arguments)
-                }
+                .flatMap { callee.call(expr.line, this, it) }
         }
 
     private fun visitGetExpr(expr: Expr.Get, environment: Environment): Result<Value> =
