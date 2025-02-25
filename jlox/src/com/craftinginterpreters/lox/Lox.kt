@@ -78,6 +78,8 @@ object Lox {
         error(lexeme, token.line, message)
     }
 
+    fun error(name: Name, message: String) = report(name.line, " at '${name.name}'", message)
+
     fun error(lexeme: String, line: Int, message: String) = report(line, " at $lexeme", message)
 
     private fun report(

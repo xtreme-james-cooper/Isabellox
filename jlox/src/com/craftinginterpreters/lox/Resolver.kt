@@ -78,7 +78,7 @@ class Resolver(private val interpreter: Interpreter) {
         )
 
         if (stmt.superclass.isPresent) {
-            resolve(stmt.superclass.get(), enclosedContext)
+            visitVariableExpr(stmt.superclass.get(), enclosedContext)
         }
 
         (if (stmt.superclass.isPresent) withNewScope(enclosedContext) else withoutScope) ({
@@ -137,7 +137,7 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun resolve(expr: Expr, context: Context) {
         when (expr) {
-            is Expr.Variable -> visitVariableExpr(expr, context)
+            is Expr.Variable -> visitVariableExpr(expr.name, context)
             is Expr.Get -> resolve(expr.obj, context)
             is Expr.Set -> visitSetExpr(expr, context)
             is Expr.This -> visitThisExpr(expr, context)
@@ -152,17 +152,21 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitVariableExpr(expr: Expr.Variable, context: Context) {
+    private fun visitVariableExpr(expr: Name, context: Context) {
         if (!context.scopes.isEmpty() && context.scopes.peek()[expr.name] == false) {
-            error("'${expr.name}'", expr.line, "Can't read local variable in its own initializer.")
+            error(
+                "'${expr.name}'", 
+                expr.line, 
+                "Can't read local variable in its own initializer."
+            )
         } else {
-            resolveLocal(expr, expr.name, context)
+            resolveLocal(expr, context)
         }
     }
 
     private fun visitAssignExpr(expr: Expr.Assign, context: Context) {
         resolve(expr.value, context)
-        resolveLocal(expr, expr.name.name, context)
+        resolveLocal(expr.name, context)
     }
 
     private fun visitBinaryExpr(expr: Expr.Binary, context: Context) {
@@ -187,21 +191,21 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitThisExpr(expr: Expr.This, context: Context) {
         if (context.currentClass.isPresent()) {
-            resolveLocal(expr, "this", context)
+            resolveLocal(expr.name, context)
         } else {
-            error("'this'", expr.line, "Can't use 'this' outside of a class.")
+            error(expr.name, "Can't use 'this' outside of a class.")
         }
     }
 
     private fun visitSuperExpr(expr: Expr.Super, context: Context) {
         if (context.currentClass.isPresent()) {
             if (context.currentClass.get() == ClassType.SUBCLASS) {
-                resolveLocal(expr, "super", context)
+                resolveLocal(expr.name, context)
             } else {
-                error("'super'", expr.line, "Can't use 'super' in a class with no superclass.")
+                error(expr.name, "Can't use 'super' in a class with no superclass.")
             }
         } else {
-            error("'super'", expr.line, "Can't use 'super' outside of a class.")
+            error(expr.name, "Can't use 'super' outside of a class.")
         } 
     }
 
@@ -230,10 +234,10 @@ class Resolver(private val interpreter: Interpreter) {
     private fun define(name: String, context: Context) = 
         if (!context.scopes.isEmpty()) context.scopes.peek()[name] = true else Unit
 
-    private fun resolveLocal(expr: Expr, name: String, context: Context) {
+    private fun resolveLocal(name: Name, context: Context) {
         for (i in context.scopes.indices.reversed()) {
-            if (context.scopes[i].containsKey(name)) {
-                interpreter.resolve(expr, context.scopes.size - 1 - i)
+            if (context.scopes[i].containsKey(name.name)) {
+                interpreter.resolve(name, context.scopes.size - 1 - i)
                 return
             }
         }

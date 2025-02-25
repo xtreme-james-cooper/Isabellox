@@ -44,7 +44,7 @@ class Parser(private val tokens: List<Token>) {
         val name = consume(TokenType.IDENTIFIER, "Expect $kind name.")
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
-        val params: List<Expr.Variable> = 
+        val params: List<Name> = 
             if (!check(TokenType.RIGHT_PAREN)) parameters(ArrayList()) else ArrayList()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after parameters.")
 
@@ -53,23 +53,23 @@ class Parser(private val tokens: List<Token>) {
         return Decl.Function(Name(name.lexeme, name.line), params, body)
     }
 
-    private fun parameters(params: MutableList<Expr.Variable>): List<Expr.Variable> {
+    private fun parameters(params: MutableList<Name>): List<Name> {
         if (params.size >= 255) {
             error(peek(), "Can't have more than 255 parameters.")
         }
 
         val token = consume(TokenType.IDENTIFIER, "Expect parameter name.")
-        params.add(Expr.Variable(token.lexeme, token.line))
+        params.add(Name(token.lexeme, token.line))
         return if (match(TokenType.COMMA)) parameters(params) else params
     }
 
     private fun classDeclaration(): Decl {
         val name = consume(TokenType.IDENTIFIER, "Expect class name.")
 
-        var superclass: Optional<Expr.Variable> = Optional.empty()
+        var superclass: Optional<Name> = Optional.empty()
         if (match(TokenType.LESS)) {
             consume(TokenType.IDENTIFIER, "Expect superclass name.")
-            superclass = Optional.of(Expr.Variable(previous().lexeme, previous().line))
+            superclass = Optional.of(Name(previous().lexeme, previous().line))
         }
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
@@ -206,7 +206,7 @@ class Parser(private val tokens: List<Token>) {
             val value = assignment()
 
             if (expr is Expr.Variable) {
-                return Expr.Assign(Name(expr.name, expr.line), value)
+                return Expr.Assign(expr.name, value)
             } else if (expr is Expr.Get) {
                 return Expr.Set(expr.obj, expr.name, value)
             }
@@ -362,13 +362,13 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.FALSE)) Expr.Literal(Value.BOOLEAN(false))
         else if (match(TokenType.TRUE)) Expr.Literal(Value.BOOLEAN(true))
         else if (match(TokenType.NIL)) Expr.Literal(Value.NIL)
-        else if (match(TokenType.THIS)) Expr.This(previous().line)
+        else if (match(TokenType.THIS)) Expr.This(Name(previous().lexeme, previous().line))
 
         else if (match(TokenType.NUMBER, TokenType.STRING))
             Expr.Literal(previous().literal)
 
         else if (match(TokenType.IDENTIFIER))
-            Expr.Variable(previous().lexeme, previous().line)
+            Expr.Variable(Name(previous().lexeme, previous().line))
 
         else if (match(TokenType.LEFT_PAREN)) {
             val expr = expression()
@@ -380,7 +380,7 @@ class Parser(private val tokens: List<Token>) {
             val keyword = previous()
             consume(TokenType.DOT, "Expect '.' after 'super'.")
             val method = consume(TokenType.IDENTIFIER, "Expect superclass method name.")
-            Expr.Super(keyword.line, Name(method.lexeme, method.line))
+            Expr.Super(Name(keyword.lexeme, keyword.line), Name(method.lexeme, method.line))
         }
 
         else throw error(peek(), "Expect expression.")

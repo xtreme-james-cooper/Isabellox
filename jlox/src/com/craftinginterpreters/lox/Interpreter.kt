@@ -8,7 +8,7 @@ import kotlin.jvm.optionals.getOrDefault
 
 class Interpreter {
     private val globals: Environment = Environment()
-    private val locals: MutableMap<Expr, Int> = HashMap()
+    private val locals: MutableMap<Name, Int> = HashMap()
 
     init {
         globals.define("clock", Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
@@ -113,7 +113,7 @@ class Interpreter {
     private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> =
         stmt.superclass
             .map { superclass ->
-                evaluate(superclass, environment).flatMap { classv -> 
+                lookUpVariable(superclass, environment).flatMap { classv -> 
                     if (classv is Value.CLASS)
                         Result.Return(classv)
                     else
@@ -145,13 +145,13 @@ class Interpreter {
             is Expr.Grouping -> evaluate(expr.expression, environment)
             is Expr.Unary -> visitUnaryExpr(expr, environment)
             is Expr.Binary -> visitBinaryExpr(expr, environment)
-            is Expr.Variable -> lookUpVariable(expr.name, expr.line, expr, environment)
+            is Expr.Variable -> lookUpVariable(expr.name, environment)
             is Expr.Assign -> visitAssignExpr(expr, environment)
             is Expr.Logical -> visitLogicalExpr(expr, environment)
             is Expr.Call -> visitCallExpr(expr, environment)
             is Expr.Get -> visitGetExpr(expr, environment)
             is Expr.Set -> visitSetExpr(expr, environment)
-            is Expr.This -> lookUpVariable("this", expr.line, expr, environment)
+            is Expr.This -> lookUpVariable(expr.name, environment)
             is Expr.Super -> visitSuperExpr(expr, environment)
         }
     }
@@ -214,7 +214,7 @@ class Interpreter {
 
     private fun visitAssignExpr(expr: Expr.Assign, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
-            val distance = locals[expr]
+            val distance: Int? = locals[expr.name]
             if (distance != null) {
                 environment.assignAt(distance, expr.name.name, value)
                 Result.Return(value)
@@ -260,7 +260,7 @@ class Interpreter {
         }
 
     private fun visitSuperExpr(expr: Expr.Super, environment: Environment): Result<Value> {
-        val distance = locals[expr]!!
+        val distance: Int = locals[expr.name]!!
         val superclass = environment.getAt(distance, "super") as Value.CLASS
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
 
@@ -285,21 +285,19 @@ class Interpreter {
         else Result.Return(Unit)
 
     private fun lookUpVariable(
-        name: String, 
-        line: Int, 
-        expr: Expr, 
+        name: Name, 
         environment: Environment
     ): Result<Value> {
-        val distance = locals[expr]
+        val distance = locals[name]
         return if (distance != null) {
-            Result.Return(environment.getAt(distance, name))
+            Result.Return(environment.getAt(distance, name.name))
         } else {
-            globals.get(name, line)
+            globals.get(name.name, name.line)
         }
     }
 
-    fun resolve(expr: Expr, depth: Int) {
-        locals[expr] = depth
+    fun resolve(name: Name, depth: Int) {
+        locals[name] = depth
     }
 
 }
