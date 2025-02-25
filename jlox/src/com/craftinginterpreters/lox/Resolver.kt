@@ -5,58 +5,57 @@ import java.util.*
 
 class Resolver(private val interpreter: Interpreter) {
 
-    private enum class FunctionType {
-        NONE,
+    public enum class FunctionType {
         FUNCTION,
         INITIALIZER,
         METHOD
     }
 
     private enum class ClassType {
-        NONE,
         CLASS,
         SUBCLASS
     }
 
     private val scopes = Stack<MutableMap<String, Boolean>>()
-    private var currentFunction: FunctionType = FunctionType.NONE
-    private var currentClass = ClassType.NONE
+    private var currentClass: Optional<ClassType> = Optional.empty()
 
-    private fun resolve(stmt: Stmt) {
+    private fun resolve(stmt: Stmt, currentFunction: Optional<FunctionType>) {
         when (stmt) {
-            is Stmt.If -> visitIfStmt(stmt)
-            is Stmt.While -> visitWhileStmt(stmt)
-            is Stmt.Block -> withNewScope { resolve(stmt.statements) }
+            is Stmt.If -> visitIfStmt(stmt, currentFunction)
+            is Stmt.While -> visitWhileStmt(stmt, currentFunction)
+            is Stmt.Block -> withNewScope { resolve(stmt.statements, currentFunction) }
             is Stmt.Expression -> resolve(stmt.expression)
             is Stmt.Print -> resolve(stmt.expression)
-            is Stmt.Return -> visitReturnStmt(stmt)
+            is Stmt.Return -> visitReturnStmt(stmt, currentFunction)
         }
     }
 
-    private fun visitIfStmt(stmt: Stmt.If) {
+    private fun visitIfStmt(stmt: Stmt.If, currentFunction: Optional<FunctionType>) {
         resolve(stmt.condition)
-        resolve(stmt.thenBranch)
-        resolve(stmt.elseBranch)
+        resolve(stmt.thenBranch, currentFunction)
+        resolve(stmt.elseBranch, currentFunction)
     }
 
-    private fun visitReturnStmt(stmt: Stmt.Return) {
-        if (currentFunction == FunctionType.NONE) {
+    private fun visitReturnStmt(stmt: Stmt.Return, currentFunction: Optional<FunctionType>) {
+        if (currentFunction.isPresent()) {
+            if (currentFunction.get() == FunctionType.INITIALIZER && stmt.value.isPresent) {
+                error("'return'", stmt.line, "Can't return a value from an initializer.")
+            } else {
+                stmt.value.map { resolve(it) }
+            }
+        } else {
             error("'return'", stmt.line, "Can't return from top-level code.")
-        } else if (currentFunction == FunctionType.INITIALIZER && stmt.value.isPresent) {
-            error("'return'", stmt.line, "Can't return a value from an initializer.")
         }
-
-        stmt.value.map { resolve(it) }
     }
 
-    private fun visitWhileStmt(stmt: Stmt.While) {
+    private fun visitWhileStmt(stmt: Stmt.While, currentFunction: Optional<FunctionType>) {
         resolve(stmt.condition)
-        resolve(stmt.body)
+        resolve(stmt.body, currentFunction)
     }
 
     private fun visitClassStmt(stmt: Decl.Class) {
         val enclosingClass = currentClass
-        currentClass = ClassType.CLASS
+        currentClass = Optional.of(ClassType.CLASS)
 
         declare(stmt.name, stmt.line)
         define(stmt.name)
@@ -70,54 +69,55 @@ class Resolver(private val interpreter: Interpreter) {
         }
 
         if (stmt.superclass.isPresent) {
-            currentClass = ClassType.SUBCLASS
+            currentClass = Optional.of(ClassType.SUBCLASS)
             resolve(stmt.superclass.get())
         }
 
-        if (stmt.superclass.isPresent) {
-            beginScope()
-            scopes.peek()["super"] = true
-        }
+        (if (stmt.superclass.isPresent) withNewScope else withoutScope) {
+            if (stmt.superclass.isPresent) {
+                scopes.peek()["super"] = true
+            }
+            withNewScope {
+                scopes.peek()["this"] = true
 
-        withNewScope {
-            scopes.peek()["this"] = true
-
-            stmt.methods.forEach {
-                val declaration = if (it.name == "init") {
-                    FunctionType.INITIALIZER
-                } else {
-                    FunctionType.METHOD
+                stmt.methods.forEach {
+                    val declaration = if (it.name == "init") {
+                        FunctionType.INITIALIZER
+                    } else {
+                        FunctionType.METHOD
+                    }
+                    resolveFunction(it, declaration)
                 }
-                resolveFunction(it, declaration)
             }
         }
 
-        if (stmt.superclass.isPresent) endScope()
         currentClass = enclosingClass
     }
 
-    private fun resolveFunction(function: Decl.Function, type: FunctionType) {
-        val enclosingFunction: FunctionType = currentFunction
-        currentFunction = type
+    private fun resolveFunction(
+        function: Decl.Function, 
+        type: FunctionType
+    ) {
+        val currentFunction = Optional.of(type)
 
         withNewScope {
             for (param in function.params) {
                 declare(param.name, param.line)
                 define(param.name)
             }
-            resolve(function.body)
+            resolve(function.body, currentFunction)
         }
-        currentFunction = enclosingFunction
     }
 
-    fun resolve(statements: List<Decl>) = statements.forEach { resolve(it) }
+    fun resolve(statements: List<Decl>, currentFunction: Optional<FunctionType>) = 
+        statements.forEach { resolve(it, currentFunction) }
 
-    private fun resolve(decl: Decl) {
+    private fun resolve(decl: Decl, currentFunction: Optional<FunctionType>) {
         when (decl) {
             is Decl.Class -> visitClassStmt(decl)
             is Decl.Var -> visitVarStmt(decl)
             is Decl.Function -> visitFunctionStmt(decl)
-            is Decl.Statement -> resolve(decl.stmt)
+            is Decl.Statement -> resolve(decl.stmt, currentFunction)
         }
     }
 
@@ -185,34 +185,33 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitThisExpr(expr: Expr.This) {
-        if (currentClass == ClassType.NONE) {
-            error("'this'", expr.line, "Can't use 'this' outside of a class.")
-        } else {
+        if (currentClass.isPresent()) {
             resolveLocal(expr, "this")
+        } else {
+            error("'this'", expr.line, "Can't use 'this' outside of a class.")
         }
     }
 
     private fun visitSuperExpr(expr: Expr.Super) {
-        if (currentClass == ClassType.NONE) {
+        if (currentClass.isPresent()) {
+            if (currentClass.get() != ClassType.SUBCLASS) {
+                error("'super'", expr.line, "Can't use 'super' in a class with no superclass.")
+            } else {
+                resolveLocal(expr, "super")
+            }
+        } else {
             error("'super'", expr.line, "Can't use 'super' outside of a class.")
-        } else if (currentClass != ClassType.SUBCLASS) {
-            error("'super'", expr.line, "Can't use 'super' in a class with no superclass.")
-        }
-        resolveLocal(expr, "super")
+        } 
     }
 
-    private fun withNewScope(action: () -> Unit) {
+    private val withNewScope : (() -> Unit) -> Unit = { action ->
         scopes.push(HashMap<String, Boolean>())
         action()
         scopes.pop()
     }
 
-    private fun beginScope() {
-        scopes.push(HashMap<String, Boolean>())
-    }
-
-    private fun endScope() {
-        scopes.pop()
+    private val withoutScope : (() -> Unit) -> Unit = { action ->
+        action()
     }
 
     private fun declare(name: Token) = declare(name.lexeme, name.line)

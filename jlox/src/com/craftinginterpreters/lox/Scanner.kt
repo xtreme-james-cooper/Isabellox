@@ -165,26 +165,24 @@ class Scanner(private val source: String) {
     }
 
     companion object {
-        private var keywords: MutableMap<String, TokenType> = HashMap()
-
-        init {
-            keywords["and"] = TokenType.AND
-            keywords["class"] = TokenType.CLASS
-            keywords["else"] = TokenType.ELSE
-            keywords["false"] = TokenType.FALSE
-            keywords["for"] = TokenType.FOR
-            keywords["fun"] = TokenType.FUN
-            keywords["if"] = TokenType.IF
-            keywords["nil"] = TokenType.NIL
-            keywords["or"] = TokenType.OR
-            keywords["print"] = TokenType.PRINT
-            keywords["return"] = TokenType.RETURN
-            keywords["super"] = TokenType.SUPER
-            keywords["this"] = TokenType.THIS
-            keywords["true"] = TokenType.TRUE
-            keywords["var"] = TokenType.VAR
-            keywords["while"] = TokenType.WHILE
-        }
+        private val keywords: Map<String, TokenType> = mapOf(
+            "and" to TokenType.AND,
+            "class" to TokenType.CLASS,
+            "else" to TokenType.ELSE,
+            "false" to TokenType.FALSE,
+            "for" to TokenType.FOR,
+            "fun" to TokenType.FUN,
+            "if" to TokenType.IF,
+            "nil" to TokenType.NIL,
+            "or" to TokenType.OR,
+            "print" to TokenType.PRINT,
+            "return" to TokenType.RETURN,
+            "super" to TokenType.SUPER,
+            "this" to TokenType.THIS,
+            "true" to TokenType.TRUE,
+            "var" to TokenType.VAR,
+            "while" to TokenType.WHILE,
+        )
     }
 
 }

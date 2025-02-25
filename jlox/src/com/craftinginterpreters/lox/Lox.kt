@@ -6,6 +6,7 @@ import java.io.InputStreamReader
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.*
 import kotlin.system.exitProcess
 
 object Lox {
@@ -60,7 +61,7 @@ object Lox {
         if (hadError) return
 
         val resolver = Resolver(interpreter)
-        resolver.resolve(statements)
+        resolver.resolve(statements, Optional.empty())
 
         // Stop if there was a resolution error.
         if (hadError) return
