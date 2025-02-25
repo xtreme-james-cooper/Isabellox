@@ -87,7 +87,7 @@ class Interpreter {
         ) { closure2 -> { interpreter, arguments ->
             val environment = Environment(closure2)
             for (i in 0..<declaration.params.size) {
-                environment.define(declaration.params[i].lexeme, arguments[i])
+                environment.define(declaration.params[i].name, arguments[i])
             }
 
             interpreter.executeBlock(declaration.body, environment).map { result ->
@@ -149,21 +149,19 @@ class Interpreter {
             is Expr.Call -> visitCallExpr(expr, environment)
             is Expr.Get -> visitGetExpr(expr, environment)
             is Expr.Set -> visitSetExpr(expr, environment)
-            is Expr.This -> 
-                lookUpVariable(expr.keyword.lexeme, expr.keyword.line, expr, environment)
+            is Expr.This -> lookUpVariable("this", expr.line, expr, environment)
             is Expr.Super -> visitSuperExpr(expr, environment)
         }
     }
 
     private fun visitUnaryExpr(expr: Expr.Unary, environment: Environment): Result<Value> =
         evaluate(expr.right, environment).flatMap { right -> 
-            when (expr.operator.type) {
-            TokenType.MINUS ->
-                checkNumberOperand(expr.operator, right).map { _ ->
+            when (expr.operator) {
+            Unop.Neg ->
+                checkNumberOperand(expr.line, right).map { _ ->
                     Value.NUMBER(-(right as Value.NUMBER).value)
                 }
-            TokenType.BANG -> Result.Return(Value.BOOLEAN(!isTruthy(right)))
-            else -> Result.Return(Value.NIL) // Unreachable.
+            Unop.Not -> Result.Return(Value.BOOLEAN(!isTruthy(right)))
             }
         }
 
@@ -224,12 +222,12 @@ class Interpreter {
 
     private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Result<Value> =
         evaluate(expr.left, environment).flatMap { left -> 
-            if (expr.operator.type == TokenType.OR && isTruthy(left)) 
-                Result.Return(left)
-            else if (expr.operator.type != TokenType.OR && !isTruthy(left))
-                Result.Return(left)
-            else
-                evaluate(expr.right, environment)
+            when (expr.operator) {
+                LogicalOp.And -> 
+                    if (!isTruthy(left)) Result.Return(left) else evaluate(expr.right, environment)
+                LogicalOp.Or -> 
+                    if (isTruthy(left)) Result.Return(left) else evaluate(expr.right, environment)
+            }
         }
 
     private fun visitCallExpr(expr: Expr.Call, environment: Environment): Result<Value> =
@@ -239,10 +237,10 @@ class Interpreter {
                 .these()
                 .flatMap { arguments: List<Value> -> 
                     if (callee !is LoxCallable)
-                        Result.RuntimeError(expr.paren.line, "Can only call functions and classes.")
+                        Result.RuntimeError(expr.line, "Can only call functions and classes.")
                     else if (arguments.size != callee.arity)
                         Result.RuntimeError(
-                            expr.paren.line,
+                            expr.line,
                             "Expected ${callee.arity} arguments but got ${arguments.size}."
                         )
                     else
@@ -253,15 +251,15 @@ class Interpreter {
     private fun visitGetExpr(expr: Expr.Get, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             if (obj is Value.INSTANCE)
-                obj.get(expr.name)
+                obj.get(expr.name, expr.line)
             else
-                Result.RuntimeError(expr.name.line, "Only instances have properties.")
+                Result.RuntimeError(expr.line, "Only instances have properties.")
         }
 
     private fun visitSetExpr(expr: Expr.Set, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             if (obj !is Value.INSTANCE)
-                Result.RuntimeError(expr.name.line, "Only instances have fields.")
+                Result.RuntimeError(expr.line, "Only instances have fields.")
             else
                 evaluate(expr.value, environment).map { value -> 
                     obj.set(expr.name, value)
@@ -274,10 +272,10 @@ class Interpreter {
         val superclass = environment.getAt(distance, "super") as Value.CLASS
         val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
 
-        val method = superclass.findMethod(expr.method.lexeme) ?:
+        val method = superclass.findMethod(expr.method) ?:
             return Result.RuntimeError(
-                expr.method.line, 
-                "Undefined property '${expr.method.lexeme}'."
+                expr.methodLine, 
+                "Undefined property '${expr.method}'."
             )
         return Result.Return(method.bind(obj))
     }
@@ -285,9 +283,8 @@ class Interpreter {
     private fun isTruthy(obj: Value): Boolean =
         obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
 
-    private fun checkNumberOperand(operator: Token, operand: Value): Result<Unit> =
-        if (operand !is Value.NUMBER)
-            Result.RuntimeError(operator.line, "Operand must be a number.")
+    private fun checkNumberOperand(line: Int, operand: Value): Result<Unit> =
+        if (operand !is Value.NUMBER) Result.RuntimeError(line, "Operand must be a number.")
         else Result.Return(Unit)
 
     private fun checkNumberOperands(line: Int, left: Value, right: Value): Result<Unit> =

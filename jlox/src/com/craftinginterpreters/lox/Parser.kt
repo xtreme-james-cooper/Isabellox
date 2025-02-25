@@ -44,7 +44,8 @@ class Parser(private val tokens: List<Token>) {
         val name = consume(TokenType.IDENTIFIER, "Expect $kind name.")
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
-        val params: List<Token> = if (!check(TokenType.RIGHT_PAREN)) parameters(ArrayList()) else ArrayList()
+        val params: List<Expr.Variable> = 
+            if (!check(TokenType.RIGHT_PAREN)) parameters(ArrayList()) else ArrayList()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after parameters.")
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before $kind body.")
@@ -52,12 +53,13 @@ class Parser(private val tokens: List<Token>) {
         return Decl.Function(name.lexeme, name.line, params, body)
     }
 
-    private fun parameters(params: MutableList<Token>): List<Token> {
+    private fun parameters(params: MutableList<Expr.Variable>): List<Expr.Variable> {
         if (params.size >= 255) {
             error(peek(), "Can't have more than 255 parameters.")
         }
 
-        params.add(consume(TokenType.IDENTIFIER, "Expect parameter name."))
+        val token = consume(TokenType.IDENTIFIER, "Expect parameter name.")
+        params.add(Expr.Variable(token.lexeme, token.line))
         return if (match(TokenType.COMMA)) parameters(params) else params
     }
 
@@ -189,7 +191,7 @@ class Parser(private val tokens: List<Token>) {
         }
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
-        return Stmt.Return(keyword, value)
+        return Stmt.Return(keyword.line, value)
     }
 
     private fun expression(): Expr {
@@ -206,7 +208,7 @@ class Parser(private val tokens: List<Token>) {
             if (expr is Expr.Variable) {
                 return Expr.Assign(expr.name, expr.line, value)
             } else if (expr is Expr.Get) {
-                return Expr.Set(expr.obj, expr.name, value)
+                return Expr.Set(expr.obj, expr.name, expr.line, value)
             }
 
             error(equals, "Invalid assignment target.")
@@ -224,7 +226,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.OR)) {
             val operator = previous()
             val right: Expr = and()
-            orp(Expr.Logical(expr, operator, right))
+            orp(Expr.Logical(expr, LogicalOp.Or, right))
         } else {
             expr
         }
@@ -238,7 +240,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.AND)) {
             val operator = previous()
             val right = equality()
-            andp(Expr.Logical(expr, operator, right))
+            andp(Expr.Logical(expr, LogicalOp.And, right))
         } else {
             expr
         }
@@ -316,10 +318,12 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun unary(): Expr =
-        if (match(TokenType.BANG, TokenType.MINUS)) {
-            val operator = previous()
+        if (match(TokenType.BANG)) {
             val right = unary()
-            Expr.Unary(operator, right)
+            Expr.Unary(Unop.Not, previous().line, right)
+        } else if (match(TokenType.MINUS)) {
+            val right = unary()
+            Expr.Unary(Unop.Neg, previous().line, right)
         } else {
             call()
         }
@@ -335,7 +339,7 @@ class Parser(private val tokens: List<Token>) {
             callp(expr2)
         } else if (match(TokenType.DOT)) {
             val name = consume(TokenType.IDENTIFIER, "Expect property name after '.'.")
-            callp(Expr.Get(expr, name))
+            callp(Expr.Get(expr, name.lexeme, name.line))
         } else {
             expr
         }
@@ -343,7 +347,7 @@ class Parser(private val tokens: List<Token>) {
     private fun finishCall(callee: Expr): Expr {
         val arguments = if (!check(TokenType.RIGHT_PAREN)) finishCallp(ArrayList()) else ArrayList()
         val paren = consume(TokenType.RIGHT_PAREN, "Expect ')' after arguments.")
-        return Expr.Call(callee, paren, arguments)
+        return Expr.Call(callee, paren.line, arguments)
     }
 
     private fun finishCallp(arguments: MutableList<Expr>): List<Expr> {
@@ -358,7 +362,7 @@ class Parser(private val tokens: List<Token>) {
         if (match(TokenType.FALSE)) Expr.Literal(Value.BOOLEAN(false))
         else if (match(TokenType.TRUE)) Expr.Literal(Value.BOOLEAN(true))
         else if (match(TokenType.NIL)) Expr.Literal(Value.NIL)
-        else if (match(TokenType.THIS)) Expr.This(previous())
+        else if (match(TokenType.THIS)) Expr.This(previous().line)
 
         else if (match(TokenType.NUMBER, TokenType.STRING))
             Expr.Literal(previous().literal)
@@ -376,7 +380,7 @@ class Parser(private val tokens: List<Token>) {
             val keyword = previous()
             consume(TokenType.DOT, "Expect '.' after 'super'.")
             val method = consume(TokenType.IDENTIFIER, "Expect superclass method name.")
-            Expr.Super(keyword, method)
+            Expr.Super(keyword.line, method.lexeme, method.line)
         }
 
         else throw error(peek(), "Expect expression.")
@@ -431,6 +435,5 @@ class Parser(private val tokens: List<Token>) {
             }
         }
     }
-
 
 }

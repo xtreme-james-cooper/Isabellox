@@ -73,17 +73,17 @@ sealed class Value {
 
         private val fields: MutableMap<String, Value> = HashMap()
 
-        fun get(name: Token): Result<Value> {
-            if (fields[name.lexeme] != null) return Result.Return(fields[name.lexeme]!!)
+        fun get(name: String, line: Int): Result<Value> {
+            if (fields[name] != null) return Result.Return(fields[name]!!)
 
-            val method = klass.findMethod(name.lexeme)
+            val method = klass.findMethod(name)
             if (method != null) return Result.Return(method.bind(this))
 
-            return Result.RuntimeError(name.line, "Undefined property '${name.lexeme}'.")
+            return Result.RuntimeError(line, "Undefined property '${name}'.")
         }
 
-        fun set(name: Token, value: Value) {
-            fields[name.lexeme] = value
+        fun set(name: String, value: Value) {
+            fields[name] = value
         }
 
         override fun toString(): String = klass.name + " instance"

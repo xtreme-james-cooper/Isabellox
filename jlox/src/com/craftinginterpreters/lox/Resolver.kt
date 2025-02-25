@@ -41,9 +41,9 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitReturnStmt(stmt: Stmt.Return) {
         if (currentFunction == FunctionType.NONE) {
-            error(stmt.keyword, "Can't return from top-level code.")
+            error("'return'", stmt.line, "Can't return from top-level code.")
         } else if (currentFunction == FunctionType.INITIALIZER && stmt.value.isPresent) {
-            error(stmt.keyword, "Can't return a value from an initializer.")
+            error("'return'", stmt.line, "Can't return a value from an initializer.")
         }
 
         stmt.value.map { resolve(it) }
@@ -102,8 +102,8 @@ class Resolver(private val interpreter: Interpreter) {
 
         withNewScope {
             for (param in function.params) {
-                declare(param)
-                define(param)
+                declare(param.name, param.line)
+                define(param.name)
             }
             resolve(function.body)
         }
@@ -186,19 +186,19 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitThisExpr(expr: Expr.This) {
         if (currentClass == ClassType.NONE) {
-            error(expr.keyword, "Can't use 'this' outside of a class.")
+            error("'this'", expr.line, "Can't use 'this' outside of a class.")
         } else {
-            resolveLocal(expr, expr.keyword.lexeme)
+            resolveLocal(expr, "this")
         }
     }
 
     private fun visitSuperExpr(expr: Expr.Super) {
         if (currentClass == ClassType.NONE) {
-            error(expr.keyword, "Can't use 'super' outside of a class.")
+            error("'super'", expr.line, "Can't use 'super' outside of a class.")
         } else if (currentClass != ClassType.SUBCLASS) {
-            error(expr.keyword, "Can't use 'super' in a class with no superclass.")
+            error("'super'", expr.line, "Can't use 'super' in a class with no superclass.")
         }
-        resolveLocal(expr, expr.keyword.lexeme)
+        resolveLocal(expr, "super")
     }
 
     private fun withNewScope(action: () -> Unit) {
