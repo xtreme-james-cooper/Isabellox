@@ -124,7 +124,8 @@ class Interpreter {
             .flatMap { superclass ->
                 environment.define(stmt.name, Value.NIL)
 
-                val environment2 = superclass.map { environment.extend("super", it) }.getOrDefault(environment)
+                val environment2 = 
+                    superclass.map { environment.extend("super", it) }.getOrDefault(environment)
 
                 val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
                     Pair(method.name, makeFunction(method, environment2, method.name == "init"))

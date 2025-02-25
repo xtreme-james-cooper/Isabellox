@@ -61,7 +61,7 @@ object Lox {
         if (hadError) return
 
         val resolver = Resolver(interpreter)
-        resolver.resolve(statements, Resolver.Context(Optional.empty(), Optional.empty()))
+        resolver.resolve(statements, Resolver.Context(Stack(), Optional.empty(), Optional.empty()))
 
         // Stop if there was a resolution error.
         if (hadError) return
