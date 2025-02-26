@@ -30,13 +30,20 @@ sealed class Expr {
     data class Call(val callee: Expr, val line: Int, val arguments: List<Expr>) : Expr()
     data class Get(val obj: Expr, val name: Name) : Expr()
     data class Grouping(val expression: Expr) : Expr()
-    data class Literal(val value: Value) : Expr()
+    data class Literal(val value: LiteralValue) : Expr()
     data class Logical(val left: Expr, val operator: LogicalOp, val right: Expr) : Expr()
     data class Set(val obj: Expr, val name: Name, val value: Expr) : Expr()
     data class Super(val name: Name, val method: Name) : Expr()
     data class This(val name: Name) : Expr()
     data class Unary(val operator: Unop, val line: Int, val right: Expr) : Expr()
     data class Variable(val name: Name) : Expr()
+}
+
+sealed class LiteralValue {
+    data object NIL: LiteralValue()
+    data class BOOLEAN(val value: Boolean): LiteralValue()
+    data class NUMBER(val value: Double): LiteralValue()
+    data class STRING(val value: String): LiteralValue()
 }
 
 sealed class Binop {

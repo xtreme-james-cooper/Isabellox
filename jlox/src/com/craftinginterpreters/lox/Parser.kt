@@ -28,20 +28,21 @@ class Parser(private val tokens: List<Token>) {
             else Decl.Statement(statement())
         } catch (error: ParseError) {
             synchronize()
-            return Decl.Statement(Stmt.Expression(Expr.Literal(Value.NIL)))
+            return Decl.Statement(Stmt.Expression(Expr.Literal(LiteralValue.NIL)))
         }
     }
 
     private fun varDeclaration(): Decl {
-        val name = consume(TokenType.IDENTIFIER, "Expect variable name.")
-        val initializer = if (match(TokenType.EQUAL)) expression() else Expr.Literal(Value.NIL)
+        val name = consumeID("Expect variable name.")
+        val initializer = 
+            if (match(TokenType.EQUAL)) expression() else Expr.Literal(LiteralValue.NIL)
 
         consume(TokenType.SEMICOLON, "Expect ';' after variable declaration.")
         return Decl.Var(Name(name.lexeme, name.line), initializer)
     }
 
     private fun function(kind: String): Decl.Function {
-        val name = consume(TokenType.IDENTIFIER, "Expect $kind name.")
+        val name = consumeID("Expect $kind name.")
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
         val params: List<Name> = 
@@ -58,17 +59,17 @@ class Parser(private val tokens: List<Token>) {
             error(peek(), "Can't have more than 255 parameters.")
         }
 
-        val token = consume(TokenType.IDENTIFIER, "Expect parameter name.")
+        val token = consumeID("Expect parameter name.")
         params.add(Name(token.lexeme, token.line))
         return if (match(TokenType.COMMA)) parameters(params) else params
     }
 
     private fun classDeclaration(): Decl {
-        val name = consume(TokenType.IDENTIFIER, "Expect class name.")
+        val name = consumeID("Expect class name.")
 
         var superclass: Optional<Name> = Optional.empty()
         if (match(TokenType.LESS)) {
-            consume(TokenType.IDENTIFIER, "Expect superclass name.")
+            consumeID("Expect superclass name.")
             superclass = Optional.of(Name(previous().lexeme, previous().line))
         }
 
@@ -159,7 +160,9 @@ class Parser(private val tokens: List<Token>) {
             null
         }
 
-        val condition = if (!check(TokenType.SEMICOLON)) expression() else Expr.Literal(Value.BOOLEAN(true))
+        val condition = 
+            if (!check(TokenType.SEMICOLON)) expression() 
+            else Expr.Literal(LiteralValue.BOOLEAN(true))
         consume(TokenType.SEMICOLON, "Expect ';' after loop condition.")
 
         var increment: Expr? = null
@@ -338,7 +341,7 @@ class Parser(private val tokens: List<Token>) {
             val expr2 = finishCall(expr)
             callp(expr2)
         } else if (match(TokenType.DOT)) {
-            val name = consume(TokenType.IDENTIFIER, "Expect property name after '.'.")
+            val name = consumeID("Expect property name after '.'.")
             callp(Expr.Get(expr, Name(name.lexeme, name.line)))
         } else {
             expr
@@ -359,15 +362,18 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun primary(): Expr =
-        if (match(TokenType.FALSE)) Expr.Literal(Value.BOOLEAN(false))
-        else if (match(TokenType.TRUE)) Expr.Literal(Value.BOOLEAN(true))
-        else if (match(TokenType.NIL)) Expr.Literal(Value.NIL)
+        if (match(TokenType.FALSE)) Expr.Literal(LiteralValue.BOOLEAN(false))
+        else if (match(TokenType.TRUE)) Expr.Literal(LiteralValue.BOOLEAN(true))
+        else if (match(TokenType.NIL)) Expr.Literal(LiteralValue.NIL)
         else if (match(TokenType.THIS)) Expr.This(Name(previous().lexeme, previous().line))
 
-        else if (match(TokenType.NUMBER, TokenType.STRING))
-            Expr.Literal(previous().literal)
+        else if (matchNUM())
+            Expr.Literal(LiteralValue.NUMBER((previous().type as TokenType.NUMBER).literal))
 
-        else if (match(TokenType.IDENTIFIER))
+        else if (matchSTR())
+            Expr.Literal(LiteralValue.STRING((previous().type as TokenType.STRING).literal))
+
+        else if (matchID())
             Expr.Variable(Name(previous().lexeme, previous().line))
 
         else if (match(TokenType.LEFT_PAREN)) {
@@ -379,7 +385,7 @@ class Parser(private val tokens: List<Token>) {
         else if (match(TokenType.SUPER)) {
             val keyword = previous()
             consume(TokenType.DOT, "Expect '.' after 'super'.")
-            val method = consume(TokenType.IDENTIFIER, "Expect superclass method name.")
+            val method = consumeID("Expect superclass method name.")
             Expr.Super(Name(keyword.lexeme, keyword.line), Name(method.lexeme, method.line))
         }
 
@@ -396,10 +402,44 @@ class Parser(private val tokens: List<Token>) {
         return false
     }
 
+    private fun matchID(): Boolean {
+        if (checkID()) {
+            advance()
+            return true
+        }
+
+        return false
+    }
+
+    private fun matchNUM(): Boolean {
+        if (checkNUM()) {
+            advance()
+            return true
+        }
+
+        return false
+    }
+
+    private fun matchSTR(): Boolean {
+        if (checkSTR()) {
+            advance()
+            return true
+        }
+
+        return false
+    }
+
     private fun consume(type: TokenType, message: String): Token =
         if (check(type)) advance() else throw error(peek(), message)
 
+    private fun consumeID(message: String): Token =
+        if (checkID()) advance() else throw error(peek(), message)
+
     private fun check(type: TokenType): Boolean = !isAtEnd() && peek().type == type
+
+    private fun checkID(): Boolean = !isAtEnd() && peek().type is TokenType.IDENTIFIER
+    private fun checkNUM(): Boolean = !isAtEnd() && peek().type is TokenType.NUMBER
+    private fun checkSTR(): Boolean = !isAtEnd() && peek().type is TokenType.STRING
 
     private fun advance(): Token {
         if (!isAtEnd()) current++

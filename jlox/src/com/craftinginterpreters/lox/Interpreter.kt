@@ -141,7 +141,7 @@ class Interpreter {
 
     private fun evaluate(expr: Expr, environment: Environment): Result<Value> {
         return when (expr) {
-            is Expr.Literal -> Result.Return(expr.value)
+            is Expr.Literal -> Result.Return(Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, environment)
             is Expr.Unary -> visitUnaryExpr(expr, environment)
             is Expr.Binary -> visitBinaryExpr(expr, environment)

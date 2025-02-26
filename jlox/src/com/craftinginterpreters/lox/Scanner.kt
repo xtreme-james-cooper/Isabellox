@@ -16,7 +16,7 @@ class Scanner(private val source: String) {
             scanToken()
         }
 
-        tokens.add(Token(TokenType.EOF, "", Value.NIL, line))
+        tokens.add(Token(TokenType.EOF, "", line))
         return tokens
     }
 
@@ -127,7 +127,7 @@ class Scanner(private val source: String) {
 
         // Trim the surrounding quotes.
         val value = source.substring(start + 1, current - 1)
-        addToken(TokenType.STRING, Value.STRING(value))
+        addToken(TokenType.STRING(value))
     }
 
     private fun number() {
@@ -141,27 +141,21 @@ class Scanner(private val source: String) {
             while (isDigit(peek())) advance()
         }
 
-        addToken(
-            TokenType.NUMBER,
-            Value.NUMBER(source.substring(start, current).toDouble())
-        )
+        addToken(TokenType.NUMBER(source.substring(start, current).toDouble()))
     }
 
     private fun identifier() {
         while (isAlphaNumeric(peek())) advance()
 
         val text = source.substring(start, current)
-        val type = keywords[text] ?: TokenType.IDENTIFIER
+        val type = 
+            keywords[text] ?: TokenType.IDENTIFIER(source.substring(start, current))
         addToken(type)
     }
 
     private fun addToken(type: TokenType) {
-        addToken(type, Value.NIL)
-    }
-
-    private fun addToken(type: TokenType, literal: Value) {
         val text = source.substring(start, current)
-        tokens.add(Token(type, text, literal, line))
+        tokens.add(Token(type, text, line))
     }
 
     companion object {

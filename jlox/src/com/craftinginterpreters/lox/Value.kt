@@ -109,4 +109,14 @@ sealed class Value {
             Result.RuntimeError(line, "Can only call functions and classes.")
     }
 
+    companion object {
+        fun fromLiteral(literal: LiteralValue): Value =
+            when (literal) {
+                LiteralValue.NIL -> NIL
+                is LiteralValue.BOOLEAN -> BOOLEAN(literal.value)
+                is LiteralValue.STRING -> STRING(literal.value)
+                is LiteralValue.NUMBER -> NUMBER(literal.value)
+            }
+    }
+
 }
