@@ -8,11 +8,12 @@ import kotlin.jvm.optionals.getOrDefault
 class Interpreter {
     private val globals: Environment = Environment()
     private val locals: MutableMap<Name, Int> = HashMap()
+    private val memory: MutableList<Value> = ArrayList()
 
     init {
-        globals.define("clock", Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
+        globals.define("clock", alloc(Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
             Result.Return(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
-        })
+        }))
     }
 
     fun interpret(statements: List<Decl>) {
@@ -81,11 +82,11 @@ class Interpreter {
         ) { closure2, interpreter, arguments ->
             val environment = Environment(closure2)
             for (i in 0..<declaration.params.size) {
-                environment.define(declaration.params[i].name, arguments[i])
+                environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
             }
 
             interpreter.executeBlock(declaration.body, environment).flatMap { result ->
-                if (isInitializer) closure2.getAt(0, "this")
+                if (isInitializer) closure2.getAt(0, "this").map { getValue(it) }
                 else Result.Return(result ?: Value.NIL)
             }
         }
@@ -96,7 +97,7 @@ class Interpreter {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
             is Decl.Function -> {
-                environment.define(decl.name.name, makeFunction(decl, environment, false))
+                environment.define(decl.name.name, alloc(makeFunction(decl, environment, false)))
                 Result.Return(null)
             }
             is Decl.Statement -> execute(decl.stmt, environment)
@@ -104,36 +105,46 @@ class Interpreter {
     }
 
     private fun visitVarStmt(stmt: Decl.Var, environment: Environment): Result<Unit> =
-        evaluate(stmt.initializer, environment).map { environment.define(stmt.name.name, it) }
+        evaluate(stmt.initializer, environment).map { value ->
+            environment.define(stmt.name.name, alloc(value.copy()))
+        }
 
-    private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> =
-        (stmt.superclass
-            ?.let { superclass ->
-                lookUpVariable(superclass, environment).flatMap { classv -> 
+    private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> {
+        val scAddr = 
+            stmt.superclass 
+                ?.let { lookUpVariableAddr(it, environment) }
+                ?: Result.Return(null)
+        return scAddr.flatMap { scAddr ->
+            val classAddr = alloc(Value.NIL)
+            environment.define(stmt.name.name, classAddr)
+
+            val environment2 = 
+                scAddr?.let { _ ->
+                    environment.extend("super", classAddr) //Actually this class
+                } ?: environment
+
+            val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
+                Pair(
+                    method.name.name, 
+                    makeFunction(method, environment2, method.name.name == "init")
+                )
+            }
+
+            val superclass: Result<Value.CLASS?> = 
+                scAddr?.let { addr ->
+                    val classv = getValue(addr)
                     if (classv is Value.CLASS)
                         Result.Return(classv)
                     else
-                        Result.RuntimeError(superclass.line, "Superclass must be a class.")
-                }
-            }
-            ?: Result.Return(null))
-            .flatMap { superclass ->
-                environment.define(stmt.name.name, Value.NIL)
+                        Result.RuntimeError(stmt.superclass!!.line, "Superclass must be a class.")
+                } ?: Result.Return(null)
 
-                val environment2 = 
-                    superclass?.let { environment.extend("super", it) } ?: environment
-
-                val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
-                    Pair(
-                        method.name.name, 
-                        makeFunction(method, environment2, method.name.name == "init")
-                    )
-                }
-
+            superclass.map { superclass ->
                 val klass = Value.CLASS(stmt.name.name, superclass, methods)
-
-                environment.assign(stmt.name, klass)
+                assign(classAddr, klass)
             }
+        }
+    }
 
     private fun evaluate(expr: Expr, environment: Environment): Result<Value> {
         return when (expr) {
@@ -211,10 +222,13 @@ class Interpreter {
     private fun visitAssignExpr(expr: Expr.Assign, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
             val distance: Int? = locals[expr.name]
-            if (distance != null)
-                environment.assignAt(distance, expr.name.name, value).map { _ -> value }
-            else
-                globals.assign(expr.name, value).map { _ -> value }
+            val addr = 
+                if (distance != null) environment.getAt(distance, expr.name.name)
+                else globals.get(expr.name)
+            addr.map { addr ->
+                assign(addr, value)
+                value
+            }
         }
 
     private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Result<Value> =
@@ -237,31 +251,23 @@ class Interpreter {
 
     private fun visitGetExpr(expr: Expr.Get, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
-            if (obj is Value.INSTANCE)
-                obj.get(expr.name.name, expr.name.line)
-            else
-                Result.RuntimeError(expr.name.line, "Only instances have properties.")
+            obj.rootValue(this).get(expr.name.name, expr.name.line, this)
         }
 
     private fun visitSetExpr(expr: Expr.Set, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
-            if (obj !is Value.INSTANCE)
-                Result.RuntimeError(expr.name.line, "Only instances have fields.")
-            else
-                evaluate(expr.value, environment).map { value -> 
-                    obj.set(expr.name.name, value)
-                    value
-                }
+            evaluate(expr.value, environment).flatMap { value -> 
+                obj.set(expr.name.name, value, expr.name.line, this)
+            }
         }
 
     private fun visitSuperExpr(expr: Expr.Super, environment: Environment): Result<Value> {
         val distance: Int = locals[expr.name]!!
-        return environment.getAt(distance, "super").flatMap { sc -> 
-            val superclass = sc as Value.CLASS
-            environment.getAt(distance - 1, "this").flatMap { oj ->
-                val obj = oj as Value.INSTANCE
+        return environment.getAt(distance, "super").flatMap { scAddr -> 
+            val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
+            environment.getAt(distance - 1, "this").flatMap { objAddr ->
                 superclass.findMethod(expr.method.name)
-                    ?.let { Result.Return(it.bind(obj)) } 
+                    ?.let { Result.Return(it.bind(objAddr)) } 
                     ?: Result.RuntimeError(
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."
@@ -282,16 +288,27 @@ class Interpreter {
             Result.RuntimeError(line, "Operands must be numbers.")
         else Result.Return(Unit)
 
-    private fun lookUpVariable(
-        name: Name, 
-        environment: Environment
-    ): Result<Value> {
+    private fun lookUpVariableAddr(name: Name, environment: Environment): Result<Addr> {
         val distance = locals[name]
         return if (distance != null) {
             environment.getAt(distance, name.name)
         } else {
             globals.get(name)
         }
+    }
+
+    private fun lookUpVariable(name: Name, environment: Environment): Result<Value> =
+        lookUpVariableAddr(name, environment).map { getValue(it) }
+
+    fun alloc(value: Value): Addr {
+        memory.add(value)
+        return Addr(memory.size - 1)
+    }
+
+    fun getValue(addr: Addr): Value = memory[addr.rawAddr]!!.rootValue(this)
+
+    fun assign(addr: Addr, value: Value) {
+        memory[addr.rawAddr] = value
     }
 
     fun resolve(name: Name, depth: Int) {
