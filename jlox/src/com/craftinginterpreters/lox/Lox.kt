@@ -74,7 +74,7 @@ object Lox {
     }
 
     fun error(token: Token, message: String) {
-        val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.lexeme}'"
+        val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.type.printed}'"
         error(lexeme, token.line, message)
     }
 
