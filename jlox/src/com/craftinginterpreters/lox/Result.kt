@@ -18,10 +18,6 @@ sealed class Result<out V> {
 
 }
 
-fun <T> Optional<Result<T & Any>>.these(): Result<Optional<T & Any>> =
-    this.map { it.map { Optional.of(it) } }
-        .orElse(Result.Return(Optional.empty())) 
-
 fun <T> List<Result<T>>.these(): Result<List<T>> = 
     this.fold(Result.Return(listOf())) { acc, t -> 
         acc.flatMap { accv -> t.map { accv + listOf(it) }  }

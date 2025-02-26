@@ -66,11 +66,9 @@ class Parser(private val tokens: List<Token>) {
     private fun classDeclaration(): Decl {
         val name = consumeID("Expect class name.")
 
-        var superclass: Name? = null
-        if (match(TokenType.LESS)) {
-            val name = consumeID("Expect superclass name.")
-            superclass = name
-        }
+        val superclass: Name? = 
+            if (match(TokenType.LESS)) consumeID("Expect superclass name.")
+            else null
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
 
@@ -164,30 +162,30 @@ class Parser(private val tokens: List<Token>) {
             else Expr.Literal(LiteralValue.BOOLEAN(true))
         consume(TokenType.SEMICOLON, "Expect ';' after loop condition.")
 
-        var increment: Expr? = null
-        if (!check(TokenType.RIGHT_PAREN)) {
-            increment = expression()
-        }
+        val increment: Expr? = 
+            if (check(TokenType.RIGHT_PAREN)) null
+            else expression()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after for clauses.")
 
-        var body = statement()
+        val body = statement()
 
-        if (increment != null) {
-            body = Stmt.Block(listOf(Decl.Statement(body), Decl.Statement(Stmt.Expression(increment))))
-        }
+        val body2 = 
+            if (increment != null)
+                Stmt.Block(listOf(Decl.Statement(body), Decl.Statement(Stmt.Expression(increment))))
+            else
+                body
 
-        body = Stmt.While(condition, body)
+        val body3 = Stmt.While(condition, body2)
 
-        if (initializer != null) {
-            body = Stmt.Block(listOf(initializer, Decl.Statement(body)))
-        }
-
-        return body
+        return if (initializer != null) {
+            Stmt.Block(listOf(initializer, Decl.Statement(body3)))
+        } else
+            body3
     }
 
     private fun returnStatement(): Stmt {
         val keyword = previous()
-        var value: Expr? = if (check(TokenType.SEMICOLON)) null else expression()
+        val value: Expr? = if (check(TokenType.SEMICOLON)) null else expression()
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
         return Stmt.Return(keyword.line, value)
@@ -387,7 +385,7 @@ class Parser(private val tokens: List<Token>) {
             if (id != null) {
                 Expr.Variable(id)
             } else {
-                throw error(peek(), "Expect expression.")
+                error(peek(), "Expect expression.")
             }
         }
 
@@ -429,13 +427,13 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun consume(type: TokenType, message: String): Token =
-        if (check(type)) advance() else throw error(peek(), message)
+        if (check(type)) advance() else error(peek(), message)
 
     private fun consumeID(message: String): Name =
         if (!isAtEnd() && peek().type is TokenType.IDENTIFIER) {
             val tok = advance()
             Name((tok.type as TokenType.IDENTIFIER).name, tok.line)
-        } else throw error(peek(), message)
+        } else error(peek(), message)
 
     private fun check(type: TokenType): Boolean = !isAtEnd() && peek().type == type
 
@@ -459,9 +457,9 @@ class Parser(private val tokens: List<Token>) {
         return tokens[current - 1]
     }
 
-    private fun error(token: Token, message: String): ParseError {
+    private fun error(token: Token, message: String): Nothing {
         Lox.error(token, message)
-        return ParseError()
+        throw ParseError()
     }
 
     private fun synchronize() {

@@ -2,15 +2,16 @@ package com.craftinginterpreters.lox
 
 sealed class Value {
 
+    abstract fun printed(terp: Interpreter): String
     abstract fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value>
 
     data class BOOLEAN(val value: Boolean): Value() {
-        override fun toString(): String = value.toString()
+        override fun printed(terp: Interpreter): String = value.toString()
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data class NUMBER(val value: Double): Value() {
-        override fun toString(): String {
+        override fun printed(terp: Interpreter): String {
             val text = value.toString()
             return if (text.endsWith(".0")) {
                 text.substring(0, text.length - 2)
@@ -22,12 +23,12 @@ sealed class Value {
             Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data class STRING(val value: String): Value() {
-        override fun toString(): String = value
+        override fun printed(terp: Interpreter): String = value
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             Result.RuntimeError(line, "Can only call functions and classes.")
     }
     data object NIL: Value() {
-        override fun toString(): String = "nil"
+        override fun printed(terp: Interpreter): String = "nil"
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             Result.RuntimeError(line, "Can only call functions and classes.")
     }
@@ -38,7 +39,7 @@ sealed class Value {
         private val isInitializer: Boolean,
         private val callp: (Environment, Interpreter, List<Value>) -> Result<Value>
     ): Value() {
-        override fun toString(): String = name
+        override fun printed(terp: Interpreter): String = name
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             if (args.size != arity)
@@ -54,7 +55,7 @@ sealed class Value {
         val superclass : CLASS?,
         val methods: Map<String, FUNCTION>
     ) : Value() {
-        override fun toString(): String = name
+        override fun printed(terp: Interpreter): String = name
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> {
             if (args.size != arity)
@@ -92,7 +93,7 @@ sealed class Value {
             fields[name] = value
         }
 
-        override fun toString(): String = klass.name + " instance"
+        override fun printed(terp: Interpreter): String = klass.name + " instance"
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             Result.RuntimeError(line, "Can only call functions and classes.")

@@ -29,7 +29,7 @@ class Interpreter {
                 evaluate(stmt.expression, environment).map { _ -> null }
             is Stmt.Print ->
                 evaluate(stmt.expression, environment).map { result -> 
-                    println(result.toString())
+                    println(result.printed(this))
                     null
                 }
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
