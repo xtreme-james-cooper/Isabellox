@@ -1,13 +1,11 @@
 package com.craftinginterpreters.lox
 
-import java.util.*
-
 class Name(val name: String, val line: Int)
 
 sealed class Decl {
     data class Class(
         val name: Name, 
-        val superclass: Optional<Name>, 
+        val superclass: Name?, 
         val methods: List<Function>
     ) : Decl()
     data class Function(val name: Name, val params: List<Name>, val body: List<Decl>) : Decl()
@@ -20,7 +18,7 @@ sealed class Stmt {
     data class Expression(val expression: Expr) : Stmt()
     data class If(val condition: Expr, val thenBranch: Stmt, val elseBranch: Stmt) : Stmt()
     data class Print(val expression: Expr) : Stmt()
-    data class Return(val line: Int, val value: Optional<Expr>) : Stmt()
+    data class Return(val line: Int, val value: Expr?) : Stmt()
     data class While(val condition: Expr, val body: Stmt) : Stmt()
 }
 

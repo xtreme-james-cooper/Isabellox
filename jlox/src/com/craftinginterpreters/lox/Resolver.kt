@@ -18,13 +18,11 @@ class Resolver(private val interpreter: Interpreter) {
 
     public data class Context(
         val scopes: Stack<MutableMap<String, Boolean>>,
-        val currentClass: Optional<ClassType>,
-        val currentFunction: Optional<FunctionType>
+        val currentClass: ClassType?,
+        val currentFunction: FunctionType?
     ) {
-        fun withClass(cls: ClassType): Context = 
-            Context(scopes, Optional.of(cls), currentFunction)
-        fun withFunction(func: FunctionType): Context = 
-            Context(scopes, currentClass, Optional.of(func))
+        fun withClass(cls: ClassType): Context = Context(scopes, cls, currentFunction)
+        fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
     }
 
     private fun resolve(stmt: Stmt, context: Context) {
@@ -45,11 +43,11 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitReturnStmt(stmt: Stmt.Return, context: Context) {
-        if (context.currentFunction.isPresent()) {
-            if (context.currentFunction.get() == FunctionType.INITIALIZER && stmt.value.isPresent) {
+        if (context.currentFunction != null) {
+            if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null) {
                 error("'return'", stmt.line, "Can't return a value from an initializer.")
             } else {
-                stmt.value.map { resolve(it, context) }
+                stmt.value?.let { resolve(it, context) }
             }
         } else {
             error("'return'", stmt.line, "Can't return from top-level code.")
@@ -65,24 +63,24 @@ class Resolver(private val interpreter: Interpreter) {
         declare(stmt.name, context)
         define(stmt.name, context)
 
-        if (stmt.superclass.isPresent && stmt.name.name == stmt.superclass.get().name) {
+        if (stmt.superclass != null && stmt.name.name == stmt.superclass.name) {
             error(
-                "'${stmt.superclass.get().name}'",
-                stmt.superclass.get().line,
+                "'${stmt.superclass.name}'",
+                stmt.superclass.line,
                 "A class can't inherit from itself."
             )
         }
 
         val enclosedContext = context.withClass(
-            if (stmt.superclass.isPresent) ClassType.SUBCLASS else ClassType.CLASS
+            if (stmt.superclass != null) ClassType.SUBCLASS else ClassType.CLASS
         )
 
-        if (stmt.superclass.isPresent) {
-            visitVariableExpr(stmt.superclass.get(), enclosedContext)
+        if (stmt.superclass != null) {
+            visitVariableExpr(stmt.superclass, enclosedContext)
         }
 
-        (if (stmt.superclass.isPresent) withNewScope(enclosedContext) else withoutScope) ({
-            if (stmt.superclass.isPresent) {
+        (if (stmt.superclass != null) withNewScope(enclosedContext) else withoutScope) ({
+            if (stmt.superclass != null) {
                 enclosedContext.scopes.peek()["super"] = true
             }
             withNewScope(enclosedContext) ({
@@ -190,7 +188,7 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitThisExpr(expr: Expr.This, context: Context) {
-        if (context.currentClass.isPresent()) {
+        if (context.currentClass != null) {
             resolveLocal(expr.name, context)
         } else {
             error(expr.name, "Can't use 'this' outside of a class.")
@@ -198,8 +196,8 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun visitSuperExpr(expr: Expr.Super, context: Context) {
-        if (context.currentClass.isPresent()) {
-            if (context.currentClass.get() == ClassType.SUBCLASS) {
+        if (context.currentClass != null) {
+            if (context.currentClass == ClassType.SUBCLASS) {
                 resolveLocal(expr.name, context)
             } else {
                 error(expr.name, "Can't use 'super' in a class with no superclass.")

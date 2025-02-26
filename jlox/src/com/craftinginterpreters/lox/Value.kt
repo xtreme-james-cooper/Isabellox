@@ -1,7 +1,5 @@
 package com.craftinginterpreters.lox
 
-import java.util.Optional
-
 sealed class Value {
 
     abstract fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value>
@@ -53,7 +51,7 @@ sealed class Value {
     }
     data class CLASS(
         val name: String,
-        val superclass : Optional<CLASS>,
+        val superclass : CLASS?,
         val methods: Map<String, FUNCTION>
     ) : Value() {
         override fun toString(): String = name
@@ -73,17 +71,8 @@ sealed class Value {
 
         private val arity: Int = findMethod("init")?.arity ?: 0
 
-        fun findMethod(name: String): FUNCTION? {
-            if (methods.containsKey(name)) {
-                return methods[name]
-            }
-
-            if (superclass.isPresent) {
-                return superclass.get().findMethod(name)
-            }
-
-            return null
-        }
+        fun findMethod(name: String): FUNCTION? =
+            methods[name] ?: superclass?.findMethod(name)
 
     }
     data class INSTANCE(private val klass: CLASS): Value() {

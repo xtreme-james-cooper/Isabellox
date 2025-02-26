@@ -1,7 +1,6 @@
 package com.craftinginterpreters.lox
 
 import com.craftinginterpreters.lox.Lox.runtimeError
-import java.util.*
 import kotlin.collections.ArrayList
 import kotlin.collections.HashMap
 import kotlin.jvm.optionals.getOrDefault
@@ -24,36 +23,34 @@ class Interpreter {
         }
     }
 
-    private fun execute(stmt: Stmt, environment: Environment): Result<Optional<Value>> {
+    private fun execute(stmt: Stmt, environment: Environment): Result<Value?> {
         return when (stmt) {
             is Stmt.Expression -> 
-                evaluate(stmt.expression, environment).map { _ -> Optional.empty() }
+                evaluate(stmt.expression, environment).map { _ -> null }
             is Stmt.Print ->
                 evaluate(stmt.expression, environment).map { result -> 
                     println(result.toString())
-                    Optional.empty()
+                    null
                 }
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
             is Stmt.If -> visitIfStmt(stmt, environment)
             is Stmt.While -> visitWhileStmt(stmt, environment)
             is Stmt.Return -> 
-                stmt.value.map { evaluate(it, environment) }
-                    .these()
-                    .map { it.getOrDefault(Value.NIL) }
-                    .map { Optional.of(it) }
+                stmt.value?.let { evaluate(it, environment) }
+                    ?: Result.Return(Value.NIL)
         }
     }
 
     private fun executeBlock(
         statements: List<Decl>, 
         environment: Environment
-    ): Result<Optional<Value>> = 
-        statements.fold(Result.Return(Optional.empty())) { acc, t -> 
-            if (acc is Result.Return && !acc.value.isPresent()) execute(t, environment) 
+    ): Result<Value?> = 
+        statements.fold(Result.Return(null)) { acc: Result<Value?>, t -> 
+            if (acc == Result.Return(null)) execute(t, environment) 
             else acc
         }
 
-    private fun visitIfStmt(stmt: Stmt.If, environment: Environment): Result<Optional<Value>> =
+    private fun visitIfStmt(stmt: Stmt.If, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
                 execute(stmt.thenBranch, environment)
@@ -61,15 +58,14 @@ class Interpreter {
                 execute(stmt.elseBranch, environment)
         }
 
-    private fun visitWhileStmt(stmt: Stmt.While, environment: Environment): Result<Optional<Value>> =
+    private fun visitWhileStmt(stmt: Stmt.While, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
-                execute(stmt.body, environment).flatMap { value: Optional<Value> -> 
-                    if (value.isPresent) Result.Return(value)
-                    else visitWhileStmt(stmt, environment)
+                execute(stmt.body, environment).flatMap { value -> 
+                    value?.let { Result.Return(it) } ?: visitWhileStmt(stmt, environment)
                 }
             } else
-                Result.Return(Optional.empty())
+                Result.Return(null)
         }
 
     private fun makeFunction(
@@ -90,18 +86,18 @@ class Interpreter {
 
             interpreter.executeBlock(declaration.body, environment).flatMap { result ->
                 if (isInitializer) closure2.getAt(0, "this")
-                else Result.Return(result.orElse(Value.NIL))
+                else Result.Return(result ?: Value.NIL)
             }
         }
     }
 
-    private fun execute(decl: Decl, environment: Environment): Result<Optional<Value>> {
+    private fun execute(decl: Decl, environment: Environment): Result<Value?> {
         return when (decl) {
-            is Decl.Var -> visitVarStmt(decl, environment).map { _ -> Optional.empty() }
-            is Decl.Class -> visitClassStmt(decl, environment).map { _ -> Optional.empty() }
+            is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
+            is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
             is Decl.Function -> {
                 environment.define(decl.name.name, makeFunction(decl, environment, false))
-                Result.Return(Optional.empty())
+                Result.Return(null)
             }
             is Decl.Statement -> execute(decl.stmt, environment)
         }
@@ -111,8 +107,8 @@ class Interpreter {
         evaluate(stmt.initializer, environment).map { environment.define(stmt.name.name, it) }
 
     private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> =
-        stmt.superclass
-            .map { superclass ->
+        (stmt.superclass
+            ?.let { superclass ->
                 lookUpVariable(superclass, environment).flatMap { classv -> 
                     if (classv is Value.CLASS)
                         Result.Return(classv)
@@ -120,12 +116,12 @@ class Interpreter {
                         Result.RuntimeError(superclass.line, "Superclass must be a class.")
                 }
             }
-            .these()
+            ?: Result.Return(null))
             .flatMap { superclass ->
                 environment.define(stmt.name.name, Value.NIL)
 
                 val environment2 = 
-                    superclass.map { environment.extend("super", it) }.getOrDefault(environment)
+                    superclass?.let { environment.extend("super", it) } ?: environment
 
                 val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
                     Pair(

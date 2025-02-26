@@ -1,6 +1,5 @@
 package com.craftinginterpreters.lox
 
-import java.util.*
 import kotlin.collections.ArrayList
 
 class Parser(private val tokens: List<Token>) {
@@ -67,10 +66,10 @@ class Parser(private val tokens: List<Token>) {
     private fun classDeclaration(): Decl {
         val name = consumeID("Expect class name.")
 
-        var superclass: Optional<Name> = Optional.empty()
+        var superclass: Name? = null
         if (match(TokenType.LESS)) {
             val name = consumeID("Expect superclass name.")
-            superclass = Optional.of(name)
+            superclass = name
         }
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
@@ -188,10 +187,7 @@ class Parser(private val tokens: List<Token>) {
 
     private fun returnStatement(): Stmt {
         val keyword = previous()
-        var value: Optional<Expr> = Optional.empty()
-        if (!check(TokenType.SEMICOLON)) {
-            value = Optional.of(expression())
-        }
+        var value: Expr? = if (check(TokenType.SEMICOLON)) null else expression()
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
         return Stmt.Return(keyword.line, value)
@@ -388,8 +384,8 @@ class Parser(private val tokens: List<Token>) {
 
         else {
             val id = matchID()
-            if (id.isPresent) {
-                Expr.Variable(id.get())
+            if (id != null) {
+                Expr.Variable(id)
             } else {
                 throw error(peek(), "Expect expression.")
             }
@@ -406,13 +402,12 @@ class Parser(private val tokens: List<Token>) {
         return false
     }
 
-    private fun matchID(): Optional<Name> {
+    private fun matchID(): Name? {
         if (!isAtEnd() && peek().type is TokenType.IDENTIFIER) {
             val tok = advance()
-            return Optional.of(Name((tok.type as TokenType.IDENTIFIER).name, tok.line))
-        }
-
-        return Optional.empty()
+            return Name((tok.type as TokenType.IDENTIFIER).name, tok.line)
+        } else
+            return null
     }
 
     private fun matchNUM(): Boolean {
