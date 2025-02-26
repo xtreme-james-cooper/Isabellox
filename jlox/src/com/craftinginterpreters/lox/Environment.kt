@@ -20,7 +20,8 @@ class Environment(
             enclosing.map { it.get(name) }
                 .orElse(Result.RuntimeError(name.line, "Undefined variable '${name.name}'."))
 
-    fun getAt(distance: Int, name: String): Value = ancestor(distance).values[name]!!
+    fun getAt(distance: Int, name: String): Result<Value> = 
+        Result.Return(ancestor(distance).values[name]!!)
 
     private fun ancestor(distance: Int): Environment =
         if (distance == 0) this else enclosing.get().ancestor(distance - 1)
@@ -35,8 +36,9 @@ class Environment(
         }
     }
 
-    fun assignAt(distance: Int, name: String, value: Value) {
+    fun assignAt(distance: Int, name: String, value: Value): Result<Unit> {
         ancestor(distance).values[name] = value
+        return Result.Return(Unit)
     }
 
 }

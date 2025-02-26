@@ -88,9 +88,9 @@ class Interpreter {
                 environment.define(declaration.params[i].name, arguments[i])
             }
 
-            interpreter.executeBlock(declaration.body, environment).map { result ->
+            interpreter.executeBlock(declaration.body, environment).flatMap { result ->
                 if (isInitializer) closure2.getAt(0, "this")
-                else result.orElse(Value.NIL)
+                else Result.Return(result.orElse(Value.NIL))
             }
         }
     }
@@ -215,10 +215,9 @@ class Interpreter {
     private fun visitAssignExpr(expr: Expr.Assign, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
             val distance: Int? = locals[expr.name]
-            if (distance != null) {
-                environment.assignAt(distance, expr.name.name, value)
-                Result.Return(value)
-            } else
+            if (distance != null)
+                environment.assignAt(distance, expr.name.name, value).map { _ -> value }
+            else
                 globals.assign(expr.name, value).map { _ -> value }
         }
 
@@ -261,15 +260,18 @@ class Interpreter {
 
     private fun visitSuperExpr(expr: Expr.Super, environment: Environment): Result<Value> {
         val distance: Int = locals[expr.name]!!
-        val superclass = environment.getAt(distance, "super") as Value.CLASS
-        val obj = environment.getAt(distance - 1, "this") as Value.INSTANCE
-
-        val method = superclass.findMethod(expr.method.name) ?:
-            return Result.RuntimeError(
-                expr.method.line, 
-                "Undefined property '${expr.method.name}'."
-            )
-        return Result.Return(method.bind(obj))
+        return environment.getAt(distance, "super").flatMap { sc -> 
+            val superclass = sc as Value.CLASS
+            environment.getAt(distance - 1, "this").flatMap { oj ->
+                val obj = oj as Value.INSTANCE
+                superclass.findMethod(expr.method.name)
+                    ?.let { Result.Return(it.bind(obj)) } 
+                    ?: Result.RuntimeError(
+                        expr.method.line, 
+                        "Undefined property '${expr.method.name}'."
+                    )
+            }
+        }  
     }
 
     private fun isTruthy(obj: Value): Boolean =
@@ -290,7 +292,7 @@ class Interpreter {
     ): Result<Value> {
         val distance = locals[name]
         return if (distance != null) {
-            Result.Return(environment.getAt(distance, name.name))
+            environment.getAt(distance, name.name)
         } else {
             globals.get(name)
         }
