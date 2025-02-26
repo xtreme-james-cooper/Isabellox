@@ -5,13 +5,13 @@ sealed class Value {
     abstract fun printed(terp: Interpreter): String
     
     open fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
-        Result.RuntimeError(line, "Can only call functions and classes.")
+        Result.Error(line, "Can only call functions and classes.")
     open fun copy(): Value = this
     open fun rootValue(terp: Interpreter): Value = this
     open fun get(name: String, line: Int, terp: Interpreter): Result<Value> = 
-        Result.RuntimeError(line, "Only instances have properties.")
+        Result.Error(line, "Only instances have properties.")
     open fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> = 
-        Result.RuntimeError(line, "Only instances have fields.")
+        Result.Error(line, "Only instances have fields.")
 
     data class BOOLEAN(val value: Boolean): Value() {
         override fun printed(terp: Interpreter): String = value.toString()
@@ -43,7 +43,7 @@ sealed class Value {
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             if (args.size != arity)
-                Result.RuntimeError(line, "Expected ${arity} arguments but got ${args.size}.")
+                Result.Error(line, "Expected ${arity} arguments but got ${args.size}.")
             else
                 callp(closure, terp, args)
 
@@ -59,14 +59,14 @@ sealed class Value {
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> {
             if (args.size != arity)
-                return Result.RuntimeError(line, "Expected ${arity} arguments but got ${args.size}.")
+                return Result.Error(line, "Expected ${arity} arguments but got ${args.size}.")
             else {
                 val instanceAddr = terp.alloc(NIL)
                 terp.assign(instanceAddr, INSTANCE(this, instanceAddr))
 
                 findMethod("init")?.bind(instanceAddr)?.call(line, terp, args)
 
-                return Result.Return(POINTER(instanceAddr))
+                return Result.Success(POINTER(instanceAddr))
             }
         }
 
@@ -80,17 +80,17 @@ sealed class Value {
         private val fields: MutableMap<String, Value> = HashMap()
 
         override fun get(name: String, line: Int, terp: Interpreter): Result<Value> {
-            if (fields[name] != null) return Result.Return(fields[name]!!)
+            if (fields[name] != null) return Result.Success(fields[name]!!)
 
             val method = klass.findMethod(name)
-            if (method != null) return Result.Return(method.bind(thisAddr))
+            if (method != null) return Result.Success(method.bind(thisAddr))
 
-            return Result.RuntimeError(line, "Undefined property '${name}'.")
+            return Result.Error(line, "Undefined property '${name}'.")
         }
 
         override fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> {
             fields[name] = value
-            return Result.Return(value)
+            return Result.Success(value)
         }
 
         override fun printed(terp: Interpreter): String = klass.name + " instance"

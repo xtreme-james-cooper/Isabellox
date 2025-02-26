@@ -12,15 +12,15 @@ class Interpreter {
 
     init {
         globals.define("clock", alloc(Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
-            Result.Return(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
+            Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
         }))
     }
 
     fun interpret(statements: List<Decl<Name>>) {
         val result = statements.map { execute(it, globals) }.these()
         when (result) {
-            is Result.Return -> {}
-            is Result.RuntimeError -> runtimeError(result)
+            is Result.Success -> {}
+            is Result.Error -> runtimeError(result)
         }
     }
 
@@ -38,7 +38,7 @@ class Interpreter {
             is Stmt.While -> visitWhileStmt(stmt, environment)
             is Stmt.Return -> 
                 stmt.value?.let { evaluate(it, environment) }
-                    ?: Result.Return(Value.NIL)
+                    ?: Result.Success(Value.NIL)
         }
     }
 
@@ -46,8 +46,8 @@ class Interpreter {
         statements: List<Decl<Name>>, 
         environment: Environment
     ): Result<Value?> = 
-        statements.fold(Result.Return(null)) { acc: Result<Value?>, t -> 
-            if (acc == Result.Return(null)) execute(t, environment) 
+        statements.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
+            if (acc == Result.Success(null)) execute(t, environment) 
             else acc
         }
 
@@ -63,10 +63,10 @@ class Interpreter {
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
                 execute(stmt.body, environment).flatMap { value -> 
-                    value?.let { Result.Return(it) } ?: visitWhileStmt(stmt, environment)
+                    value?.let { Result.Success(it) } ?: visitWhileStmt(stmt, environment)
                 }
             } else
-                Result.Return(null)
+                Result.Success(null)
         }
 
     private fun makeFunction(
@@ -87,7 +87,7 @@ class Interpreter {
 
             interpreter.executeBlock(declaration.body, environment).flatMap { result ->
                 if (isInitializer) closure2.getAt(0, "this").map { getValue(it) }
-                else Result.Return(result ?: Value.NIL)
+                else Result.Success(result ?: Value.NIL)
             }
         }
     }
@@ -98,7 +98,7 @@ class Interpreter {
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
             is Decl.Function -> {
                 environment.define(decl.name.name, alloc(makeFunction(decl, environment, false)))
-                Result.Return(null)
+                Result.Success(null)
             }
             is Decl.Statement -> execute(decl.stmt, environment)
         }
@@ -113,7 +113,7 @@ class Interpreter {
         val scAddr = 
             stmt.superclass 
                 ?.let { lookUpVariableAddr(it, environment) }
-                ?: Result.Return(null)
+                ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
             environment.define(stmt.name.name, classAddr)
@@ -134,10 +134,10 @@ class Interpreter {
                 scAddr?.let { addr ->
                     val classv = getValue(addr)
                     if (classv is Value.CLASS)
-                        Result.Return(classv)
+                        Result.Success(classv)
                     else
-                        Result.RuntimeError(stmt.superclass!!.line, "Superclass must be a class.")
-                } ?: Result.Return(null)
+                        Result.Error(stmt.superclass!!.line, "Superclass must be a class.")
+                } ?: Result.Success(null)
 
             superclass.map { superclass ->
                 val klass = Value.CLASS(stmt.name.name, superclass, methods)
@@ -148,7 +148,7 @@ class Interpreter {
 
     private fun evaluate(expr: Expr<Name>, environment: Environment): Result<Value> {
         return when (expr) {
-            is Expr.Literal -> Result.Return(Value.fromLiteral(expr.value))
+            is Expr.Literal -> Result.Success(Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, environment)
             is Expr.Unary -> visitUnaryExpr(expr, environment)
             is Expr.Binary -> visitBinaryExpr(expr, environment)
@@ -170,7 +170,7 @@ class Interpreter {
                 checkNumberOperand(expr.line, right).map { _ ->
                     Value.NUMBER(-(right as Value.NUMBER).value)
                 }
-            Unop.Not -> Result.Return(Value.BOOLEAN(!isTruthy(right)))
+            Unop.Not -> Result.Success(Value.BOOLEAN(!isTruthy(right)))
             }
         }
 
@@ -180,11 +180,11 @@ class Interpreter {
                 when (expr.operator) {
                 Binop.Plus ->
                     if (left is Value.NUMBER && right is Value.NUMBER)
-                        Result.Return(Value.NUMBER(left.value + right.value))
+                        Result.Success(Value.NUMBER(left.value + right.value))
                     else if (left is Value.STRING && right is Value.STRING)
-                        Result.Return(Value.STRING(left.value + right.value))
+                        Result.Success(Value.STRING(left.value + right.value))
                     else 
-                        Result.RuntimeError(expr.line, "Operands must be two numbers or two strings.")
+                        Result.Error(expr.line, "Operands must be two numbers or two strings.")
                 Binop.Minus ->
                     checkNumberOperands(expr.line, left, right).map { _ -> 
                         Value.NUMBER((left as Value.NUMBER).value - (right as Value.NUMBER).value)
@@ -213,8 +213,8 @@ class Interpreter {
                     checkNumberOperands(expr.line, left, right).map { _ -> 
                         Value.BOOLEAN((left as Value.NUMBER).value <= (right as Value.NUMBER).value)
                     }
-                Binop.Neq -> Result.Return(Value.BOOLEAN(left != right))
-                Binop.Eq -> Result.Return(Value.BOOLEAN(left == right))
+                Binop.Neq -> Result.Success(Value.BOOLEAN(left != right))
+                Binop.Eq -> Result.Success(Value.BOOLEAN(left == right))
                 }
             }
         }
@@ -238,9 +238,9 @@ class Interpreter {
         evaluate(expr.left, environment).flatMap { left -> 
             when (expr.operator) {
                 LogicalOp.And -> 
-                    if (!isTruthy(left)) Result.Return(left) else evaluate(expr.right, environment)
+                    if (!isTruthy(left)) Result.Success(left) else evaluate(expr.right, environment)
                 LogicalOp.Or -> 
-                    if (isTruthy(left)) Result.Return(left) else evaluate(expr.right, environment)
+                    if (isTruthy(left)) Result.Success(left) else evaluate(expr.right, environment)
             }
         }
 
@@ -270,8 +270,8 @@ class Interpreter {
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
             environment.getAt(distance - 1, "this").flatMap { objAddr ->
                 superclass.findMethod(expr.method.name)
-                    ?.let { Result.Return(it.bind(objAddr)) } 
-                    ?: Result.RuntimeError(
+                    ?.let { Result.Success(it.bind(objAddr)) } 
+                    ?: Result.Error(
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."
                     )
@@ -283,13 +283,13 @@ class Interpreter {
         obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
 
     private fun checkNumberOperand(line: Int, operand: Value): Result<Unit> =
-        if (operand !is Value.NUMBER) Result.RuntimeError(line, "Operand must be a number.")
-        else Result.Return(Unit)
+        if (operand !is Value.NUMBER) Result.Error(line, "Operand must be a number.")
+        else Result.Success(Unit)
 
     private fun checkNumberOperands(line: Int, left: Value, right: Value): Result<Unit> =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
-            Result.RuntimeError(line, "Operands must be numbers.")
-        else Result.Return(Unit)
+            Result.Error(line, "Operands must be numbers.")
+        else Result.Success(Unit)
 
     private fun lookUpVariableAddr(name: Name, environment: Environment): Result<Addr> {
         val distance = locals[name]
