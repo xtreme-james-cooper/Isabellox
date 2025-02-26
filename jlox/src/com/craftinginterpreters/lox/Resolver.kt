@@ -3,6 +3,8 @@ package com.craftinginterpreters.lox
 import com.craftinginterpreters.lox.Lox.error
 import java.util.*
 
+data class Index(val name: String, val depth: Int, val line: Int)
+
 class Resolver(private val interpreter: Interpreter) {
 
     public enum class FunctionType {
@@ -25,7 +27,7 @@ class Resolver(private val interpreter: Interpreter) {
         fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
     }
 
-    private fun resolve(stmt: Stmt, context: Context) {
+    private fun resolve(stmt: Stmt<Name>, context: Context) {
         when (stmt) {
             is Stmt.If -> visitIfStmt(stmt, context)
             is Stmt.While -> visitWhileStmt(stmt, context)
@@ -36,13 +38,13 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitIfStmt(stmt: Stmt.If, context: Context) {
+    private fun visitIfStmt(stmt: Stmt.If<Name>, context: Context) {
         resolve(stmt.condition, context)
         resolve(stmt.thenBranch, context)
         resolve(stmt.elseBranch, context)
     }
 
-    private fun visitReturnStmt(stmt: Stmt.Return, context: Context) {
+    private fun visitReturnStmt(stmt: Stmt.Return<Name>, context: Context) {
         if (context.currentFunction != null) {
             if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null) {
                 error("'return'", stmt.line, "Can't return a value from an initializer.")
@@ -54,12 +56,12 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitWhileStmt(stmt: Stmt.While, context: Context) {
+    private fun visitWhileStmt(stmt: Stmt.While<Name>, context: Context) {
         resolve(stmt.condition, context)
         resolve(stmt.body, context)
     }
 
-    private fun visitClassStmt(stmt: Decl.Class, context: Context) {
+    private fun visitClassStmt(stmt: Decl.Class<Name>, context: Context) {
         declare(stmt.name, context)
         define(stmt.name, context)
 
@@ -96,7 +98,7 @@ class Resolver(private val interpreter: Interpreter) {
     }
 
     private fun resolveFunction(
-        function: Decl.Function, 
+        function: Decl.Function<Name>, 
         context: Context
     ) {
         withNewScope(context) ({
@@ -108,10 +110,10 @@ class Resolver(private val interpreter: Interpreter) {
         })
     }
 
-    fun resolve(statements: List<Decl>, context: Context) = 
+    fun resolve(statements: List<Decl<Name>>, context: Context) = 
         statements.forEach { resolve(it, context) }
 
-    private fun resolve(decl: Decl, context: Context) {
+    private fun resolve(decl: Decl<Name>, context: Context) {
         when (decl) {
             is Decl.Class -> visitClassStmt(decl, context)
             is Decl.Var -> visitVarStmt(decl, context)
@@ -120,20 +122,20 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var, context: Context) {
+    private fun visitVarStmt(stmt: Decl.Var<Name>, context: Context) {
         declare(stmt.name, context)
         resolve(stmt.initializer, context)
         define(stmt.name, context)
     }
 
-    private fun visitFunctionStmt(stmt: Decl.Function, context: Context) {
+    private fun visitFunctionStmt(stmt: Decl.Function<Name>, context: Context) {
         declare(stmt.name, context)
         define(stmt.name, context)
 
         resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
     }
 
-    private fun resolve(expr: Expr, context: Context) {
+    private fun resolve(expr: Expr<Name>, context: Context) {
         when (expr) {
             is Expr.Variable -> visitVariableExpr(expr.name, context)
             is Expr.Get -> resolve(expr.obj, context)
@@ -162,32 +164,32 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitAssignExpr(expr: Expr.Assign, context: Context) {
+    private fun visitAssignExpr(expr: Expr.Assign<Name>, context: Context) {
         resolve(expr.value, context)
         resolveLocal(expr.name, context)
     }
 
-    private fun visitBinaryExpr(expr: Expr.Binary, context: Context) {
+    private fun visitBinaryExpr(expr: Expr.Binary<Name>, context: Context) {
         resolve(expr.left, context)
         resolve(expr.right, context)
     }
 
-    private fun visitCallExpr(expr: Expr.Call, context: Context) {
+    private fun visitCallExpr(expr: Expr.Call<Name>, context: Context) {
         resolve(expr.callee, context)
         expr.arguments.map { resolve(it, context) }
     }
 
-    private fun visitLogicalExpr(expr: Expr.Logical, context: Context) {
+    private fun visitLogicalExpr(expr: Expr.Logical<Name>, context: Context) {
         resolve(expr.left, context)
         resolve(expr.right, context)
     }
 
-    private fun visitSetExpr(expr: Expr.Set, context: Context) {
+    private fun visitSetExpr(expr: Expr.Set<Name>, context: Context) {
         resolve(expr.value, context)
         resolve(expr.obj, context)
     }
 
-    private fun visitThisExpr(expr: Expr.This, context: Context) {
+    private fun visitThisExpr(expr: Expr.This<Name>, context: Context) {
         if (context.currentClass != null) {
             resolveLocal(expr.name, context)
         } else {
@@ -195,7 +197,7 @@ class Resolver(private val interpreter: Interpreter) {
         }
     }
 
-    private fun visitSuperExpr(expr: Expr.Super, context: Context) {
+    private fun visitSuperExpr(expr: Expr.Super<Name>, context: Context) {
         if (context.currentClass != null) {
             if (context.currentClass == ClassType.SUBCLASS) {
                 resolveLocal(expr.name, context)

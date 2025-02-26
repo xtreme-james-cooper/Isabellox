@@ -16,7 +16,7 @@ class Interpreter {
         }))
     }
 
-    fun interpret(statements: List<Decl>) {
+    fun interpret(statements: List<Decl<Name>>) {
         val result = statements.map { execute(it, globals) }.these()
         when (result) {
             is Result.Return -> {}
@@ -24,7 +24,7 @@ class Interpreter {
         }
     }
 
-    private fun execute(stmt: Stmt, environment: Environment): Result<Value?> {
+    private fun execute(stmt: Stmt<Name>, environment: Environment): Result<Value?> {
         return when (stmt) {
             is Stmt.Expression -> 
                 evaluate(stmt.expression, environment).map { _ -> null }
@@ -43,7 +43,7 @@ class Interpreter {
     }
 
     private fun executeBlock(
-        statements: List<Decl>, 
+        statements: List<Decl<Name>>, 
         environment: Environment
     ): Result<Value?> = 
         statements.fold(Result.Return(null)) { acc: Result<Value?>, t -> 
@@ -51,7 +51,7 @@ class Interpreter {
             else acc
         }
 
-    private fun visitIfStmt(stmt: Stmt.If, environment: Environment): Result<Value?> =
+    private fun visitIfStmt(stmt: Stmt.If<Name>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
                 execute(stmt.thenBranch, environment)
@@ -59,7 +59,7 @@ class Interpreter {
                 execute(stmt.elseBranch, environment)
         }
 
-    private fun visitWhileStmt(stmt: Stmt.While, environment: Environment): Result<Value?> =
+    private fun visitWhileStmt(stmt: Stmt.While<Name>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
                 execute(stmt.body, environment).flatMap { value -> 
@@ -70,7 +70,7 @@ class Interpreter {
         }
 
     private fun makeFunction(
-        declaration: Decl.Function, 
+        declaration: Decl.Function<Name>, 
         closure: Environment, 
         isInitializer: Boolean
     ): Value.FUNCTION {
@@ -92,7 +92,7 @@ class Interpreter {
         }
     }
 
-    private fun execute(decl: Decl, environment: Environment): Result<Value?> {
+    private fun execute(decl: Decl<Name>, environment: Environment): Result<Value?> {
         return when (decl) {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
@@ -104,12 +104,12 @@ class Interpreter {
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var, environment: Environment): Result<Unit> =
+    private fun visitVarStmt(stmt: Decl.Var<Name>, environment: Environment): Result<Unit> =
         evaluate(stmt.initializer, environment).map { value ->
             environment.define(stmt.name.name, alloc(value.copy()))
         }
 
-    private fun visitClassStmt(stmt: Decl.Class, environment: Environment): Result<Unit> {
+    private fun visitClassStmt(stmt: Decl.Class<Name>, environment: Environment): Result<Unit> {
         val scAddr = 
             stmt.superclass 
                 ?.let { lookUpVariableAddr(it, environment) }
@@ -146,7 +146,7 @@ class Interpreter {
         }
     }
 
-    private fun evaluate(expr: Expr, environment: Environment): Result<Value> {
+    private fun evaluate(expr: Expr<Name>, environment: Environment): Result<Value> {
         return when (expr) {
             is Expr.Literal -> Result.Return(Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, environment)
@@ -163,7 +163,7 @@ class Interpreter {
         }
     }
 
-    private fun visitUnaryExpr(expr: Expr.Unary, environment: Environment): Result<Value> =
+    private fun visitUnaryExpr(expr: Expr.Unary<Name>, environment: Environment): Result<Value> =
         evaluate(expr.right, environment).flatMap { right -> 
             when (expr.operator) {
             Unop.Neg ->
@@ -174,7 +174,7 @@ class Interpreter {
             }
         }
 
-    private fun visitBinaryExpr(expr: Expr.Binary, environment: Environment): Result<Value> =
+    private fun visitBinaryExpr(expr: Expr.Binary<Name>, environment: Environment): Result<Value> =
         evaluate(expr.left, environment).flatMap { left -> 
             evaluate(expr.right, environment).flatMap { right ->
                 when (expr.operator) {
@@ -219,7 +219,7 @@ class Interpreter {
             }
         }
 
-    private fun visitAssignExpr(expr: Expr.Assign, environment: Environment): Result<Value> =
+    private fun visitAssignExpr(expr: Expr.Assign<Name>, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
             val distance: Int? = locals[expr.name]
             val addr = 
@@ -231,7 +231,10 @@ class Interpreter {
             }
         }
 
-    private fun visitLogicalExpr(expr: Expr.Logical, environment: Environment): Result<Value> =
+    private fun visitLogicalExpr(
+        expr: Expr.Logical<Name>, 
+        environment: Environment
+    ): Result<Value> =
         evaluate(expr.left, environment).flatMap { left -> 
             when (expr.operator) {
                 LogicalOp.And -> 
@@ -241,7 +244,7 @@ class Interpreter {
             }
         }
 
-    private fun visitCallExpr(expr: Expr.Call, environment: Environment): Result<Value> =
+    private fun visitCallExpr(expr: Expr.Call<Name>, environment: Environment): Result<Value> =
         evaluate(expr.callee, environment).flatMap { callee: Value -> 
             expr.arguments
                 .map { evaluate(it, environment) }
@@ -249,19 +252,19 @@ class Interpreter {
                 .flatMap { callee.call(expr.line, this, it) }
         }
 
-    private fun visitGetExpr(expr: Expr.Get, environment: Environment): Result<Value> =
+    private fun visitGetExpr(expr: Expr.Get<Name>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             obj.rootValue(this).get(expr.name.name, expr.name.line, this)
         }
 
-    private fun visitSetExpr(expr: Expr.Set, environment: Environment): Result<Value> =
+    private fun visitSetExpr(expr: Expr.Set<Name>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
                 obj.set(expr.name.name, value, expr.name.line, this)
             }
         }
 
-    private fun visitSuperExpr(expr: Expr.Super, environment: Environment): Result<Value> {
+    private fun visitSuperExpr(expr: Expr.Super<Name>, environment: Environment): Result<Value> {
         val distance: Int = locals[expr.name]!!
         return environment.getAt(distance, "super").flatMap { scAddr -> 
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
