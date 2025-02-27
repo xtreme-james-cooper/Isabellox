@@ -13,11 +13,8 @@ class Interpreter {
     }
 
     fun interpret(decls: List<Decl<Index>>): Result<Unit> {
-        val globals = Environment()
-        globals.define("clock", alloc(clockFun))
-        return decls.map { executeDeclaration(it, globals) }
-            .these()
-            .map { _ -> Unit }
+        val globals = Environment().define("clock", alloc(clockFun))
+        return executeBlock(decls, globals).map { _ -> Unit }
     }
 
     private fun executeStatement(
@@ -32,7 +29,10 @@ class Interpreter {
                     println(result.printed)
                     Pair(environment, null)
                 }
-            is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
+            is Stmt.Block -> 
+                executeBlock(stmt.statements, Environment(environment)).map { result ->
+                    Pair(environment, result.second)
+                }
             is Stmt.If -> visitIfStmt(stmt, environment)
             is Stmt.While -> visitWhileStmt(stmt, environment)
             is Stmt.Return -> 
@@ -73,7 +73,7 @@ class Interpreter {
         decls.fold(Result.Success(Pair(environment, null))) { 
             acc: Result<Pair<Environment, Value?>>, t -> 
                 if (acc is Result.Success && acc.value.second == null) 
-                    executeDeclaration(t, environment) 
+                    executeDeclaration(t, acc.value.first) 
                 else acc
             }
 
@@ -82,11 +82,13 @@ class Interpreter {
         environment: Environment
     ): Result<Pair<Environment, Value?>> {
         return when (decl) {
-            is Decl.Var -> visitVarDecl(decl, environment).map { _ -> Pair(environment, null) }
-            is Decl.Class -> visitClassDecl(decl, environment).map { _ -> Pair(environment, null) }
+            is Decl.Var -> visitVarDecl(decl, environment).map { env -> Pair(env, null) }
+            is Decl.Class -> visitClassDecl(decl, environment).map { env -> Pair(env, null) }
             is Decl.Function -> {
-                environment.define(decl.name.name, alloc(makeFunction(decl, environment)))
-                Result.Success(Pair(environment, null))
+                val addr = alloc(Value.NIL)
+                val env = environment.define(decl.name.name, addr)
+                assign(addr, makeFunction(decl, env))
+                Result.Success(Pair(env, null))
             }
             is Decl.Statement -> executeStatement(decl.stmt, environment)
         }
@@ -95,7 +97,6 @@ class Interpreter {
     private fun visitVarDecl(stmt: Decl.Var<Index>, environment: Environment): Result<Environment> =
         evaluate(stmt.initializer, environment).map { value ->
             environment.define(stmt.name.name, alloc(value.copy()))
-            environment
         }
 
     private fun visitClassDecl(
@@ -108,12 +109,12 @@ class Interpreter {
                 ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
-            environment.define(stmt.name.name, classAddr)
+            val environment1 = environment.define(stmt.name.name, classAddr)
 
             val environment2 = 
                 scAddr?.let { _ ->
-                    environment.extend("super", classAddr) //Actually this class
-                } ?: environment
+                    environment1.extend().define("super", classAddr) //Actually this class
+                } ?: environment1
 
             var arity: Int? = null
             val methods: Map<String, Value.CLASS.METHOD> = stmt.methods.associate { method ->
@@ -137,16 +138,25 @@ class Interpreter {
                 arity = arity ?: superclass?.arity ?: 0
                 val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
                 assign(classAddr, klass)
-                environment
+                environment1
             }
         }
     }
 
-    private fun checkArgs(line: Int, args: List<Any>, params: List<Any>): Result<Unit> = 
+    private fun checkArgs(line: Int, args: List<Value>, params: List<Name>): Result<Unit> = 
         if (args.size != params.size)
             error(line, "Expected ${params.size} arguments but got ${args.size}.")
         else 
             Result.Success(Unit)
+
+    private fun bindArgs(
+        environment: Environment, 
+        arguments: List<Value>, 
+        params: List<Name>
+    ): Environment = 
+        params.zip(arguments).fold(Environment(environment)) { env, pa -> 
+            env.define(pa.first.name, alloc(pa.second.copy()))
+        }
 
     private fun makeFunction(
         declaration: Decl.Function<Index>, 
@@ -154,11 +164,7 @@ class Interpreter {
     ): Value.FUNCTION =
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
-                val environment = Environment(closure)
-                for (i in 0..<declaration.params.size) {
-                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
-                }
-
+                val environment = bindArgs(closure, arguments, declaration.params)
                 this.executeBlock(declaration.body, environment)
                     .flatMap { result -> Result.Success(result.second ?: Value.NIL) }
             }
@@ -170,11 +176,8 @@ class Interpreter {
     ): Value.CLASS.METHOD =
         Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
-                val closure2 = closure.extend("this", instance)
-                val environment = Environment(closure2)
-                for (i in 0..<declaration.params.size) {
-                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
-                }
+                val closure2 = closure.extend().define("this", instance)
+                val environment = bindArgs(closure2, arguments, declaration.params)
 
                 this.executeBlock(declaration.body, environment).flatMap { result ->
                     if (declaration.name.name == "init") 

@@ -4,18 +4,17 @@ data class Addr(val rawAddr: Int)
 data class Index(val name: String, val depth: Int, val line: Int)
 
 class Environment(
-    private val enclosing: Environment? = null,
-    private val values: MutableMap<String, Addr> = HashMap()
+    val enclosing: Environment? = null,
+    val addresses: Map<String, Addr> = mapOf()
 ) {
-    fun define(name: String, value: Addr) {
-        values[name] = value
-    }
+    fun define(name: String, addr: Addr): Environment =
+        Environment(enclosing, addresses + (name to addr))
 
-    fun extend(name: String, value: Addr): Environment =
-        Environment(this, mutableMapOf(Pair(name, value)))
+    fun extend(): Environment =
+        Environment(this, mapOf())
 
     fun getAt(name: Index): Result<Addr> = 
-        ancestor(name.depth).values[name.name]?.let { Result.Success(it) } ?:
+        ancestor(name.depth).addresses[name.name]?.let { Result.Success(it) } ?:
             Interpreter.error(name.line, "Undefined variable '${name.name}'.")
 
     private fun ancestor(distance: Int): Environment =
