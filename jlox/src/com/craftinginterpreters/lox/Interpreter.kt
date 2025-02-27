@@ -24,7 +24,7 @@ class Interpreter {
                 evaluate(stmt.expression, environment).map { _ -> null }
             is Stmt.Print ->
                 evaluate(stmt.expression, environment).map { result -> 
-                    println(rootValue(result).printed)
+                    println(result.printed)
                     null
                 }
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
@@ -140,8 +140,8 @@ class Interpreter {
         }
     }
 
-    private fun evaluate(expr: Expr<Index>, environment: Environment): Result<Value> {
-        return when (expr) {
+    private fun evaluate(expr: Expr<Index>, environment: Environment): Result<Value> =
+        when (expr) {
             is Expr.Literal -> Result.Success(Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, environment)
             is Expr.Unary -> visitUnaryExpr(expr, environment)
@@ -155,7 +155,6 @@ class Interpreter {
             is Expr.This -> lookUpVariable(expr.name, environment)
             is Expr.Super -> visitSuperExpr(expr, environment)
         }
-    }
 
     private fun visitUnaryExpr(expr: Expr.Unary<Index>, environment: Environment): Result<Value> =
         evaluate(expr.right, environment).flatMap { right -> 
@@ -235,29 +234,62 @@ class Interpreter {
         }
 
     private fun visitCallExpr(expr: Expr.Call<Index>, environment: Environment): Result<Value> =
-        evaluate(expr.callee, environment).flatMap { callee: Value -> 
+        evaluate(expr.callee, environment).flatMap { callee -> 
             expr.arguments
                 .map { evaluate(it, environment) }
                 .these()
-                .flatMap { rootValue(callee).call(expr.line, this, it) }
+                .flatMap { args ->
+                    when (callee) {
+                    is Value.FUNCTION -> 
+                        if (args.size != callee.arity)
+                            error(
+                                expr.line, 
+                                "Expected ${callee.arity} arguments but got ${args.size}."
+                            )
+                        else
+                            callee.call(args)
+                    is Value.CLASS -> 
+                        if (args.size != callee.arity)
+                            error(
+                                expr.line,
+                                "Expected ${callee.arity} arguments but got ${args.size}."
+                            )
+                        else {
+                            val instanceAddr = alloc(Value.NIL)
+                            val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
+                            assign(instanceAddr, instance)
+                            callee.construct(instanceAddr, args).map { _ -> instance }
+                        }
+                    else -> error(expr.line, "Can only call functions and classes.")
+                    }
+                    
+                }
         }
 
     private fun visitGetExpr(expr: Expr.Get<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
-            rootValue(obj)
-                .get(expr.name.name, expr.name.line)
-                .map { rootValue(it) }
+            when (obj) {
+            is Value.INSTANCE ->
+                obj.get(expr.name.name, expr.name.line)
+                    ?.let { Result.Success(rootValue(it)) }
+                    ?: error(expr.name.line, "Undefined property '${expr.name.name}'.")
+            else -> error(expr.name.line, "Only instances have properties.")
+            }
         }
 
     private fun visitSetExpr(expr: Expr.Set<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
-                rootValue(obj)
-                    .set(expr.name.name, alloc(value.copy()), expr.name.line)
-                    .map { updated -> 
-                        assign(updated.thisAddr, updated)
-                        value
-                    }
+                when (obj) {
+                is Value.INSTANCE -> 
+                    obj.set(expr.name.name, value.copy())
+                        .map { updated -> 
+                            assign(updated.thisAddr, updated)
+                            value
+                        }
+                else -> error(expr.name.line, "Only instances have fields.")
+                }
+                
             }
         }
 
@@ -265,8 +297,8 @@ class Interpreter {
         environment.getAt(expr.name).flatMap { scAddr -> 
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
             environment.getAt(Index("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
-                superclass.findMethod(expr.method.name)
-                    ?.let { Result.Success(it.bind(objAddr)) } 
+                superclass.findMethod(expr.method.name, objAddr)
+                    ?.let { Result.Success(it) } 
                     ?: error(
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."
