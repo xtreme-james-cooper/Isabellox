@@ -10,15 +10,15 @@ class Interpreter {
         Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
     }
 
-    fun interpret(statements: List<Decl<Index>>): Result<Unit> {
+    fun interpret(decls: List<Decl<Index>>): Result<Unit> {
         val globals = Environment()
         globals.define("clock", alloc(clockFun))
-        return statements.map { execute(it, globals) }
+        return decls.map { executeDeclaration(it, globals) }
             .these()
             .map { _ -> Unit }
     }
 
-    private fun execute(stmt: Stmt<Index>, environment: Environment): Result<Value?> {
+    private fun executeStatement(stmt: Stmt<Index>, environment: Environment): Result<Value?> {
         return when (stmt) {
             is Stmt.Expression -> 
                 evaluate(stmt.expression, environment).map { _ -> null }
@@ -36,27 +36,24 @@ class Interpreter {
         }
     }
 
-    private fun executeBlock(
-        statements: List<Decl<Index>>, 
-        environment: Environment
-    ): Result<Value?> = 
-        statements.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
-            if (acc == Result.Success(null)) execute(t, environment) 
+    private fun executeBlock(decls: List<Decl<Index>>, environment: Environment): Result<Value?> = 
+        decls.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
+            if (acc == Result.Success(null)) executeDeclaration(t, environment) 
             else acc
         }
 
     private fun visitIfStmt(stmt: Stmt.If<Index>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
-                execute(stmt.thenBranch, environment)
+                executeStatement(stmt.thenBranch, environment)
             else
-                execute(stmt.elseBranch, environment)
+                executeStatement(stmt.elseBranch, environment)
         }
 
     private fun visitWhileStmt(stmt: Stmt.While<Index>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
-                execute(stmt.body, environment).flatMap { value -> 
+                executeStatement(stmt.body, environment).flatMap { value -> 
                     value?.let { Result.Success(it) } ?: visitWhileStmt(stmt, environment)
                 }
             } else
@@ -86,7 +83,7 @@ class Interpreter {
         }
     }
 
-    private fun execute(decl: Decl<Index>, environment: Environment): Result<Value?> {
+    private fun executeDeclaration(decl: Decl<Index>, environment: Environment): Result<Value?> {
         return when (decl) {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
@@ -94,7 +91,7 @@ class Interpreter {
                 environment.define(decl.name.name, alloc(makeFunction(decl, environment, false)))
                 Result.Success(null)
             }
-            is Decl.Statement -> execute(decl.stmt, environment)
+            is Decl.Statement -> executeStatement(decl.stmt, environment)
         }
     }
 
@@ -281,12 +278,11 @@ class Interpreter {
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
                 when (obj) {
-                is Value.INSTANCE -> 
-                    obj.set(expr.name.name, value.copy())
-                        .map { updated -> 
-                            assign(updated.thisAddr, updated)
-                            value
-                        }
+                is Value.INSTANCE -> {
+                    val updated = obj.set(expr.name.name, value.copy())
+                    assign(updated.thisAddr, updated)
+                    Result.Success(value)
+                }
                 else -> error(expr.name.line, "Only instances have fields.")
                 }
                 

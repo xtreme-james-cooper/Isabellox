@@ -41,8 +41,8 @@ sealed class Value(val printed: String) {
         fun get(name: String, line: Int): Value? =
             fields[name] ?: klass.findMethod(name, thisAddr)
 
-        fun set(name: String, value: Value): Result<Value.INSTANCE> =
-            Result.Success(INSTANCE(klass, thisAddr, fields + (name to value)))
+        fun set(name: String, value: Value): Value.INSTANCE = 
+            INSTANCE(klass, thisAddr, fields + (name to value))
 
         override fun copy(): Value = POINTER(thisAddr)
     }
