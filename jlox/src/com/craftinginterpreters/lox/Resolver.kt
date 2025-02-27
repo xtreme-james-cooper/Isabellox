@@ -2,9 +2,9 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
-data class Index(val name: String, val depth: Int?, val line: Int)
+data class Index(val name: String, val depth: Int, val line: Int)
 
-class Resolver(private val interpreter: Interpreter) {
+object Resolver {
 
     public enum class FunctionType {
         FUNCTION,
@@ -266,7 +266,7 @@ class Resolver(private val interpreter: Interpreter) {
                 return Index(name.name, context.scopes.size - 1 - i, name.line)
             }
         }
-        return Index(name.name, null, name.line)
+        return Index(name.name, context.scopes.size, name.line)
     }
 
     fun error(name: String, line: Int, message: String): Result<Nothing> = 

@@ -5,19 +5,18 @@ import kotlin.collections.HashMap
 import kotlin.jvm.optionals.getOrDefault
 
 class Interpreter {
-    private val globals: Environment = Environment()
     private val memory: MutableList<Value> = ArrayList()
-
-    init {
-        globals.define("clock", alloc(Value.FUNCTION(0, "<native fn>", globals, false) { _, _, _ ->
-            Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
-        }))
+    private val clockFun = Value.FUNCTION(0, "<native fn>", Environment(), false) { _, _, _ ->
+        Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
     }
 
-    fun interpret(statements: List<Decl<Index>>): Result<Unit> =
-        statements.map { execute(it, globals) }
+    fun interpret(statements: List<Decl<Index>>): Result<Unit> {
+        val globals = Environment()
+        globals.define("clock", alloc(clockFun))
+        return statements.map { execute(it, globals) }
             .these()
             .map { _ -> Unit }
+    }
 
     private fun execute(stmt: Stmt<Index>, environment: Environment): Result<Value?> {
         return when (stmt) {
@@ -81,7 +80,7 @@ class Interpreter {
             }
 
             interpreter.executeBlock(declaration.body, environment).flatMap { result ->
-                if (isInitializer) closure2.getAt(0, "this").map { getValue(it) }
+                if (isInitializer) closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
                 else Result.Success(result ?: Value.NIL)
             }
         }
@@ -258,11 +257,10 @@ class Interpreter {
             }
         }
 
-    private fun visitSuperExpr(expr: Expr.Super<Index>, environment: Environment): Result<Value> {
-        val distance: Int = expr.name.depth!!
-        return environment.getAt(distance, "super").flatMap { scAddr -> 
+    private fun visitSuperExpr(expr: Expr.Super<Index>, environment: Environment): Result<Value> =
+        environment.getAt(expr.name).flatMap { scAddr -> 
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
-            environment.getAt(distance - 1, "this").flatMap { objAddr ->
+            environment.getAt(Index("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
                 superclass.findMethod(expr.method.name)
                     ?.let { Result.Success(it.bind(objAddr)) } 
                     ?: error(
@@ -271,7 +269,6 @@ class Interpreter {
                     )
             }
         }  
-    }
 
     private fun isTruthy(obj: Value): Boolean =
         obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
@@ -285,14 +282,8 @@ class Interpreter {
             error(line, "Operands must be numbers.")
         else Result.Success(Unit)
 
-    private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> {
-        val distance = name.depth
-        return if (distance != null) {
-            environment.getAt(distance, name.name)
-        } else {
-            globals.get(name)
-        }
-    }
+    private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> =
+        environment.getAt(name)
 
     private fun lookUpVariable(name: Index, environment: Environment): Result<Value> =
         lookUpVariableAddr(name, environment).map { getValue(it) }

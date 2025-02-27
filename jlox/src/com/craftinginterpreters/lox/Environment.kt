@@ -13,13 +13,9 @@ class Environment(
     fun extend(name: String, value: Addr): Environment =
         Environment(this, mutableMapOf(Pair(name, value)))
 
-    fun get(name: Index): Result<Addr> =
-        values[name.name]?.let { Result.Success(it) } ?:
-            enclosing?.let { it.get(name) } ?:
+    fun getAt(name: Index): Result<Addr> = 
+        ancestor(name.depth).values[name.name]?.let { Result.Success(it) } ?:
             Interpreter.error(name.line, "Undefined variable '${name.name}'.")
-
-    fun getAt(distance: Int, name: String): Result<Addr> = 
-        Result.Success(ancestor(distance).values[name]!!)
 
     private fun ancestor(distance: Int): Environment =
         if (distance == 0) this else enclosing!!.ancestor(distance - 1)

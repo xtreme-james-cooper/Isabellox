@@ -60,8 +60,7 @@ object Lox {
         if (hadError) return
 
         val interpreter = Interpreter()
-        val resolver = Resolver(interpreter)
-        val resolved = resolver.resolve(statements, Resolver.Context(Stack(), null, null))
+        val resolved = Resolver.resolve(statements, Resolver.Context(Stack(), null, null))
 
         when (resolved) {
             is Result.Success -> {
