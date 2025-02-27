@@ -38,12 +38,6 @@ class Interpreter {
         }
     }
 
-    private fun executeBlock(decls: List<Decl<Index>>, environment: Environment): Result<Value?> = 
-        decls.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
-            if (acc == Result.Success(null)) executeDeclaration(t, environment) 
-            else acc
-        }
-
     private fun visitIfStmt(stmt: Stmt.If<Index>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
@@ -62,53 +56,16 @@ class Interpreter {
                 Result.Success(null)
         }
 
-    private fun checkArgs(line: Int, args: List<Any>, params: List<Any>): Result<Unit> = 
-        if (args.size != params.size)
-            error(line, "Expected ${params.size} arguments but got ${args.size}.")
-        else 
-            Result.Success(Unit)
-
-
-    private fun makeFunction(
-        declaration: Decl.Function<Index>, 
-        closure: Environment
-    ): Value.FUNCTION =
-        Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
-            checkArgs(line, arguments, declaration.params).flatMap { _ ->
-                val environment = Environment(closure)
-                for (i in 0..<declaration.params.size) {
-                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
-                }
-
-                this.executeBlock(declaration.body, environment)
-                    .flatMap { result -> Result.Success(result ?: Value.NIL) }
-            }
-        }
-
-    private fun makeMethod(
-        declaration: Decl.Function<Index>, 
-        closure: Environment, 
-    ): Value.CLASS.METHOD =
-        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, arguments ->
-            checkArgs(line, arguments, declaration.params).flatMap { _ ->
-                val closure2 = closure.extend("this", instance)
-                val environment = Environment(closure2)
-                for (i in 0..<declaration.params.size) {
-                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
-                }
-
-                this.executeBlock(declaration.body, environment).flatMap { result ->
-                    if (declaration.name.name == "init") 
-                        closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
-                    else Result.Success(result ?: Value.NIL)
-                }
-            }
+    private fun executeBlock(decls: List<Decl<Index>>, environment: Environment): Result<Value?> = 
+        decls.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
+            if (acc == Result.Success(null)) executeDeclaration(t, environment) 
+            else acc
         }
 
     private fun executeDeclaration(decl: Decl<Index>, environment: Environment): Result<Value?> {
         return when (decl) {
-            is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
-            is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
+            is Decl.Var -> visitVarDecl(decl, environment).map { _ -> null }
+            is Decl.Class -> visitClassDecl(decl, environment).map { _ -> null }
             is Decl.Function -> {
                 environment.define(decl.name.name, alloc(makeFunction(decl, environment)))
                 Result.Success(null)
@@ -117,12 +74,12 @@ class Interpreter {
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var<Index>, environment: Environment): Result<Unit> =
+    private fun visitVarDecl(stmt: Decl.Var<Index>, environment: Environment): Result<Unit> =
         evaluate(stmt.initializer, environment).map { value ->
             environment.define(stmt.name.name, alloc(value.copy()))
         }
 
-    private fun visitClassStmt(stmt: Decl.Class<Index>, environment: Environment): Result<Unit> {
+    private fun visitClassDecl(stmt: Decl.Class<Index>, environment: Environment): Result<Unit> {
         val scAddr = 
             stmt.superclass 
                 ?.let { lookUpVariableAddr(it, environment) }
@@ -161,6 +118,48 @@ class Interpreter {
             }
         }
     }
+
+    private fun checkArgs(line: Int, args: List<Any>, params: List<Any>): Result<Unit> = 
+        if (args.size != params.size)
+            error(line, "Expected ${params.size} arguments but got ${args.size}.")
+        else 
+            Result.Success(Unit)
+
+    private fun makeFunction(
+        declaration: Decl.Function<Index>, 
+        closure: Environment
+    ): Value.FUNCTION =
+        Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
+            checkArgs(line, arguments, declaration.params).flatMap { _ ->
+                val environment = Environment(closure)
+                for (i in 0..<declaration.params.size) {
+                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
+                }
+
+                this.executeBlock(declaration.body, environment)
+                    .flatMap { result -> Result.Success(result ?: Value.NIL) }
+            }
+        }
+
+    private fun makeMethod(
+        declaration: Decl.Function<Index>, 
+        closure: Environment, 
+    ): Value.CLASS.METHOD =
+        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, arguments ->
+            checkArgs(line, arguments, declaration.params).flatMap { _ ->
+                val closure2 = closure.extend("this", instance)
+                val environment = Environment(closure2)
+                for (i in 0..<declaration.params.size) {
+                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
+                }
+
+                this.executeBlock(declaration.body, environment).flatMap { result ->
+                    if (declaration.name.name == "init") 
+                        closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
+                    else Result.Success(result ?: Value.NIL)
+                }
+            }
+        }
 
     private fun evaluate(expr: Expr<Index>, environment: Environment): Result<Value> =
         when (expr) {

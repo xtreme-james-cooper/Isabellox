@@ -1,6 +1,7 @@
 package com.craftinginterpreters.lox
 
 data class Addr(val rawAddr: Int)
+data class Index(val name: String, val depth: Int, val line: Int)
 
 class Environment(
     private val enclosing: Environment? = null,

@@ -2,8 +2,6 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
-data class Index(val name: String, val depth: Int, val line: Int)
-
 object Resolver {
 
     public enum class FunctionType {
