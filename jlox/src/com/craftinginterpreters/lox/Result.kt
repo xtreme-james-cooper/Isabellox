@@ -12,7 +12,7 @@ sealed class Result<out V> {
         override fun <U> flatMap(f: (V) -> Result<U>): Result<U> = f(value)
     }
 
-    data class Error(val line: Int, val message: String) : Result<Nothing>() {
+    data class Error(val message: String) : Result<Nothing>() {
         override fun <U> flatMap(f: (Nothing) -> Result<U>): Result<U> = this
     }
 

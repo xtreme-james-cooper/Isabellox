@@ -1,6 +1,5 @@
 package com.craftinginterpreters.lox
 
-import com.craftinginterpreters.lox.Lox.error
 import java.util.*
 
 data class Index(val name: String, val depth: Int, val line: Int)
@@ -47,12 +46,12 @@ class Resolver(private val interpreter: Interpreter) {
     private fun visitReturnStmt(stmt: Stmt.Return<Name>, context: Context) {
         if (context.currentFunction != null) {
             if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null) {
-                error("'return'", stmt.line, "Can't return a value from an initializer.")
+                Lox.error("'return'", stmt.line, "Can't return a value from an initializer.")
             } else {
                 stmt.value?.let { resolve(it, context) }
             }
         } else {
-            error("'return'", stmt.line, "Can't return from top-level code.")
+            Lox.error("'return'", stmt.line, "Can't return from top-level code.")
         }
     }
 
@@ -66,7 +65,7 @@ class Resolver(private val interpreter: Interpreter) {
         define(stmt.name, context)
 
         if (stmt.superclass != null && stmt.name.name == stmt.superclass.name) {
-            error(
+            Lox.error(
                 "'${stmt.superclass.name}'",
                 stmt.superclass.line,
                 "A class can't inherit from itself."
@@ -154,7 +153,7 @@ class Resolver(private val interpreter: Interpreter) {
 
     private fun visitVariableExpr(expr: Name, context: Context) {
         if (!context.scopes.isEmpty() && context.scopes.peek()[expr.name] == false) {
-            error(
+            Lox.error(
                 "'${expr.name}'", 
                 expr.line, 
                 "Can't read local variable in its own initializer."
@@ -193,7 +192,7 @@ class Resolver(private val interpreter: Interpreter) {
         if (context.currentClass != null) {
             resolveLocal(expr.name, context)
         } else {
-            error(expr.name, "Can't use 'this' outside of a class.")
+            Lox.error("'${expr.name.name}'", expr.name.line, "Can't use 'this' outside of a class.")
         }
     }
 
@@ -202,10 +201,14 @@ class Resolver(private val interpreter: Interpreter) {
             if (context.currentClass == ClassType.SUBCLASS) {
                 resolveLocal(expr.name, context)
             } else {
-                error(expr.name, "Can't use 'super' in a class with no superclass.")
+                Lox.error(
+                    "'${expr.name.name}'", 
+                    expr.name.line, 
+                    "Can't use 'super' in a class with no superclass."
+                )
             }
         } else {
-            error(expr.name, "Can't use 'super' outside of a class.")
+            Lox.error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
         } 
     }
 
@@ -224,7 +227,7 @@ class Resolver(private val interpreter: Interpreter) {
 
         val scope: MutableMap<String, Boolean> = context.scopes.peek()
         if (scope.containsKey(name.name)) {
-            error("'${name.name}'", name.line, "Already a variable with this name in this scope.")
+            Lox.error("'${name.name}'", name.line, "Already a variable with this name in this scope.")
         }
         scope[name.name] = false
     }

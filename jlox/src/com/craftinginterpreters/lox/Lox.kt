@@ -66,7 +66,14 @@ object Lox {
         // Stop if there was a resolution error.
         if (hadError) return
 
-        interpreter.interpret(statements)
+        val result = interpreter.interpret(statements)
+        when (result) {
+            is Result.Success -> {}
+            is Result.Error -> {
+                System.err.println(result.message)
+                hadRuntimeError = true
+            }
+        }
     }
 
     fun error(line: Int, message: String) {
@@ -75,25 +82,16 @@ object Lox {
 
     fun error(token: Token, message: String) {
         val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.type.printed}'"
-        error(lexeme, token.line, message)
+        report(token.line, " at $lexeme", message)
     }
 
     fun error(name: Name, message: String) = report(name.line, " at '${name.name}'", message)
 
     fun error(lexeme: String, line: Int, message: String) = report(line, " at $lexeme", message)
 
-    private fun report(
-        line: Int,
-        where: String,
-        message: String
-    ) {
+    private fun report(line: Int, where: String, message: String) {
         System.err.println("[line $line] Error$where: $message")
         hadError = true
-    }
-
-    fun runtimeError(error: Result.Error) {
-        System.err.println("${error.message}\n[line ${error.line}]")
-        hadRuntimeError = true
     }
 
 }

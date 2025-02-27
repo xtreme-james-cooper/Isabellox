@@ -16,7 +16,7 @@ class Environment(
     fun get(name: Name): Result<Addr> =
         values[name.name]?.let { Result.Success(it) } ?:
             enclosing?.let { it.get(name) } ?:
-            Result.Error(name.line, "Undefined variable '${name.name}'.")
+            Interpreter.error(name.line, "Undefined variable '${name.name}'.")
 
     fun getAt(distance: Int, name: String): Result<Addr> = 
         Result.Success(ancestor(distance).values[name]!!)

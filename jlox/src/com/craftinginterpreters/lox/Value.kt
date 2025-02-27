@@ -5,13 +5,13 @@ sealed class Value {
     abstract fun printed(terp: Interpreter): String
     
     open fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
-        Result.Error(line, "Can only call functions and classes.")
+        Interpreter.error(line, "Can only call functions and classes.")
     open fun copy(): Value = this
     open fun rootValue(terp: Interpreter): Value = this
     open fun get(name: String, line: Int, terp: Interpreter): Result<Value> = 
-        Result.Error(line, "Only instances have properties.")
+        Interpreter.error(line, "Only instances have properties.")
     open fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> = 
-        Result.Error(line, "Only instances have fields.")
+        Interpreter.error(line, "Only instances have fields.")
 
     data class BOOLEAN(val value: Boolean): Value() {
         override fun printed(terp: Interpreter): String = value.toString()
@@ -43,7 +43,7 @@ sealed class Value {
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> =
             if (args.size != arity)
-                Result.Error(line, "Expected ${arity} arguments but got ${args.size}.")
+                Interpreter.error(line, "Expected ${arity} arguments but got ${args.size}.")
             else
                 callp(closure, terp, args)
 
@@ -59,7 +59,7 @@ sealed class Value {
 
         override fun call(line: Int, terp: Interpreter, args: List<Value>): Result<Value> {
             if (args.size != arity)
-                return Result.Error(line, "Expected ${arity} arguments but got ${args.size}.")
+                return Interpreter.error(line, "Expected ${arity} arguments but got ${args.size}.")
             else {
                 val instanceAddr = terp.alloc(NIL)
                 terp.assign(instanceAddr, INSTANCE(this, instanceAddr))
@@ -85,7 +85,7 @@ sealed class Value {
             val method = klass.findMethod(name)
             if (method != null) return Result.Success(method.bind(thisAddr))
 
-            return Result.Error(line, "Undefined property '${name}'.")
+            return Interpreter.error(line, "Undefined property '${name}'.")
         }
 
         override fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> {

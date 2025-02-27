@@ -1,6 +1,5 @@
 package com.craftinginterpreters.lox
 
-import com.craftinginterpreters.lox.Lox.runtimeError
 import kotlin.collections.ArrayList
 import kotlin.collections.HashMap
 import kotlin.jvm.optionals.getOrDefault
@@ -16,13 +15,10 @@ class Interpreter {
         }))
     }
 
-    fun interpret(statements: List<Decl<Name>>) {
-        val result = statements.map { execute(it, globals) }.these()
-        when (result) {
-            is Result.Success -> {}
-            is Result.Error -> runtimeError(result)
-        }
-    }
+    fun interpret(statements: List<Decl<Name>>): Result<Unit> =
+        statements.map { execute(it, globals) }
+            .these()
+            .map { _ -> Unit }
 
     private fun execute(stmt: Stmt<Name>, environment: Environment): Result<Value?> {
         return when (stmt) {
@@ -136,7 +132,7 @@ class Interpreter {
                     if (classv is Value.CLASS)
                         Result.Success(classv)
                     else
-                        Result.Error(stmt.superclass!!.line, "Superclass must be a class.")
+                        error(stmt.superclass!!.line, "Superclass must be a class.")
                 } ?: Result.Success(null)
 
             superclass.map { superclass ->
@@ -184,7 +180,7 @@ class Interpreter {
                     else if (left is Value.STRING && right is Value.STRING)
                         Result.Success(Value.STRING(left.value + right.value))
                     else 
-                        Result.Error(expr.line, "Operands must be two numbers or two strings.")
+                        error(expr.line, "Operands must be two numbers or two strings.")
                 Binop.Minus ->
                     checkNumberOperands(expr.line, left, right).map { _ -> 
                         Value.NUMBER((left as Value.NUMBER).value - (right as Value.NUMBER).value)
@@ -271,7 +267,7 @@ class Interpreter {
             environment.getAt(distance - 1, "this").flatMap { objAddr ->
                 superclass.findMethod(expr.method.name)
                     ?.let { Result.Success(it.bind(objAddr)) } 
-                    ?: Result.Error(
+                    ?: error(
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."
                     )
@@ -283,12 +279,12 @@ class Interpreter {
         obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
 
     private fun checkNumberOperand(line: Int, operand: Value): Result<Unit> =
-        if (operand !is Value.NUMBER) Result.Error(line, "Operand must be a number.")
+        if (operand !is Value.NUMBER) error(line, "Operand must be a number.")
         else Result.Success(Unit)
 
     private fun checkNumberOperands(line: Int, left: Value, right: Value): Result<Unit> =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
-            Result.Error(line, "Operands must be numbers.")
+            error(line, "Operands must be numbers.")
         else Result.Success(Unit)
 
     private fun lookUpVariableAddr(name: Name, environment: Environment): Result<Addr> {
@@ -318,4 +314,8 @@ class Interpreter {
         locals[name] = depth
     }
 
+    companion object {
+        fun error(line: Int, message: String): Result<Nothing> = 
+            Result.Error("$message\n[line $line]")
+    }
 }
