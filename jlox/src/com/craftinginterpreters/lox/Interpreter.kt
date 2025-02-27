@@ -6,7 +6,7 @@ import kotlin.jvm.optionals.getOrDefault
 
 class Interpreter {
     private val memory: MutableList<Value> = ArrayList()
-    private val clockFun = Value.FUNCTION(0, "<native fn>", Environment(), false) { _, _, _ ->
+    private val clockFun = Value.FUNCTION(0, "<native fn>", Environment(), false) { _, _ ->
         Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
     }
 
@@ -24,7 +24,7 @@ class Interpreter {
                 evaluate(stmt.expression, environment).map { _ -> null }
             is Stmt.Print ->
                 evaluate(stmt.expression, environment).map { result -> 
-                    println(result.printed(this))
+                    println(rootValue(result).printed)
                     null
                 }
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
@@ -73,13 +73,13 @@ class Interpreter {
             "<fn ${declaration.name.name}>",
             closure,
             isInitializer
-        ) { closure2, interpreter, arguments ->
+        ) { closure2, arguments ->
             val environment = Environment(closure2)
             for (i in 0..<declaration.params.size) {
                 environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
             }
 
-            interpreter.executeBlock(declaration.body, environment).flatMap { result ->
+            this.executeBlock(declaration.body, environment).flatMap { result ->
                 if (isInitializer) closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
                 else Result.Success(result ?: Value.NIL)
             }
@@ -239,21 +239,25 @@ class Interpreter {
             expr.arguments
                 .map { evaluate(it, environment) }
                 .these()
-                .flatMap { callee.call(expr.line, this, it) }
+                .flatMap { rootValue(callee).call(expr.line, this, it) }
         }
 
     private fun visitGetExpr(expr: Expr.Get<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
-            obj.rootValue(this).get(expr.name.name, expr.name.line, this)
+            rootValue(obj)
+                .get(expr.name.name, expr.name.line)
+                .map { rootValue(it) }
         }
 
     private fun visitSetExpr(expr: Expr.Set<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
-                obj.set(expr.name.name, alloc(value.copy()), expr.name.line, this).map { updated -> 
-                    assign(updated.thisAddr, updated)
-                    value
-                }
+                rootValue(obj)
+                    .set(expr.name.name, alloc(value.copy()), expr.name.line)
+                    .map { updated -> 
+                        assign(updated.thisAddr, updated)
+                        value
+                    }
             }
         }
 
@@ -293,7 +297,13 @@ class Interpreter {
         return Addr(memory.size - 1)
     }
 
-    fun getValue(addr: Addr): Value = memory[addr.rawAddr]!!.rootValue(this)
+    fun getValue(addr: Addr): Value = rootValue(memory[addr.rawAddr]!!)
+
+    fun rootValue(value: Value): Value =
+        when (value) {
+            is Value.POINTER -> getValue(value.value)
+            else -> value
+        }
 
     fun assign(addr: Addr, value: Value) {
         memory[addr.rawAddr] = value
