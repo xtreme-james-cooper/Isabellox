@@ -13,7 +13,7 @@ class Environment(
     fun extend(name: String, value: Addr): Environment =
         Environment(this, mutableMapOf(Pair(name, value)))
 
-    fun get(name: Name): Result<Addr> =
+    fun get(name: Index): Result<Addr> =
         values[name.name]?.let { Result.Success(it) } ?:
             enclosing?.let { it.get(name) } ?:
             Interpreter.error(name.line, "Undefined variable '${name.name}'.")

@@ -2,7 +2,7 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
-data class Index(val name: String, val depth: Int, val line: Int)
+data class Index(val name: String, val depth: Int?, val line: Int)
 
 class Resolver(private val interpreter: Interpreter) {
 
@@ -263,11 +263,10 @@ class Resolver(private val interpreter: Interpreter) {
     private fun resolveLocal(name: Name, context: Context): Index {
         for (i in context.scopes.indices.reversed()) {
             if (context.scopes[i].containsKey(name.name)) {
-                interpreter.resolve(name, context.scopes.size - 1 - i)
                 return Index(name.name, context.scopes.size - 1 - i, name.line)
             }
         }
-        return Index(name.name, 0, name.line) //TODO what in this case?
+        return Index(name.name, null, name.line)
     }
 
     fun error(name: String, line: Int, message: String): Result<Nothing> = 

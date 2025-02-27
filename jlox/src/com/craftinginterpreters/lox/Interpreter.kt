@@ -6,7 +6,6 @@ import kotlin.jvm.optionals.getOrDefault
 
 class Interpreter {
     private val globals: Environment = Environment()
-    private val locals: MutableMap<Name, Int> = HashMap()
     private val memory: MutableList<Value> = ArrayList()
 
     init {
@@ -15,12 +14,12 @@ class Interpreter {
         }))
     }
 
-    fun interpret(statements: List<Decl<Name>>): Result<Unit> =
+    fun interpret(statements: List<Decl<Index>>): Result<Unit> =
         statements.map { execute(it, globals) }
             .these()
             .map { _ -> Unit }
 
-    private fun execute(stmt: Stmt<Name>, environment: Environment): Result<Value?> {
+    private fun execute(stmt: Stmt<Index>, environment: Environment): Result<Value?> {
         return when (stmt) {
             is Stmt.Expression -> 
                 evaluate(stmt.expression, environment).map { _ -> null }
@@ -39,7 +38,7 @@ class Interpreter {
     }
 
     private fun executeBlock(
-        statements: List<Decl<Name>>, 
+        statements: List<Decl<Index>>, 
         environment: Environment
     ): Result<Value?> = 
         statements.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
@@ -47,7 +46,7 @@ class Interpreter {
             else acc
         }
 
-    private fun visitIfStmt(stmt: Stmt.If<Name>, environment: Environment): Result<Value?> =
+    private fun visitIfStmt(stmt: Stmt.If<Index>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
                 execute(stmt.thenBranch, environment)
@@ -55,7 +54,7 @@ class Interpreter {
                 execute(stmt.elseBranch, environment)
         }
 
-    private fun visitWhileStmt(stmt: Stmt.While<Name>, environment: Environment): Result<Value?> =
+    private fun visitWhileStmt(stmt: Stmt.While<Index>, environment: Environment): Result<Value?> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
                 execute(stmt.body, environment).flatMap { value -> 
@@ -66,7 +65,7 @@ class Interpreter {
         }
 
     private fun makeFunction(
-        declaration: Decl.Function<Name>, 
+        declaration: Decl.Function<Index>, 
         closure: Environment, 
         isInitializer: Boolean
     ): Value.FUNCTION {
@@ -88,7 +87,7 @@ class Interpreter {
         }
     }
 
-    private fun execute(decl: Decl<Name>, environment: Environment): Result<Value?> {
+    private fun execute(decl: Decl<Index>, environment: Environment): Result<Value?> {
         return when (decl) {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
@@ -100,12 +99,12 @@ class Interpreter {
         }
     }
 
-    private fun visitVarStmt(stmt: Decl.Var<Name>, environment: Environment): Result<Unit> =
+    private fun visitVarStmt(stmt: Decl.Var<Index>, environment: Environment): Result<Unit> =
         evaluate(stmt.initializer, environment).map { value ->
             environment.define(stmt.name.name, alloc(value.copy()))
         }
 
-    private fun visitClassStmt(stmt: Decl.Class<Name>, environment: Environment): Result<Unit> {
+    private fun visitClassStmt(stmt: Decl.Class<Index>, environment: Environment): Result<Unit> {
         val scAddr = 
             stmt.superclass 
                 ?.let { lookUpVariableAddr(it, environment) }
@@ -142,7 +141,7 @@ class Interpreter {
         }
     }
 
-    private fun evaluate(expr: Expr<Name>, environment: Environment): Result<Value> {
+    private fun evaluate(expr: Expr<Index>, environment: Environment): Result<Value> {
         return when (expr) {
             is Expr.Literal -> Result.Success(Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, environment)
@@ -159,7 +158,7 @@ class Interpreter {
         }
     }
 
-    private fun visitUnaryExpr(expr: Expr.Unary<Name>, environment: Environment): Result<Value> =
+    private fun visitUnaryExpr(expr: Expr.Unary<Index>, environment: Environment): Result<Value> =
         evaluate(expr.right, environment).flatMap { right -> 
             when (expr.operator) {
             Unop.Neg ->
@@ -170,7 +169,7 @@ class Interpreter {
             }
         }
 
-    private fun visitBinaryExpr(expr: Expr.Binary<Name>, environment: Environment): Result<Value> =
+    private fun visitBinaryExpr(expr: Expr.Binary<Index>, environment: Environment): Result<Value> =
         evaluate(expr.left, environment).flatMap { left -> 
             evaluate(expr.right, environment).flatMap { right ->
                 when (expr.operator) {
@@ -215,7 +214,7 @@ class Interpreter {
             }
         }
 
-    private fun visitAssignExpr(expr: Expr.Assign<Name>, environment: Environment): Result<Value> =
+    private fun visitAssignExpr(expr: Expr.Assign<Index>, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
             lookUpVariableAddr(expr.name, environment).map { addr ->
                 assign(addr, value)
@@ -224,7 +223,7 @@ class Interpreter {
         }
 
     private fun visitLogicalExpr(
-        expr: Expr.Logical<Name>, 
+        expr: Expr.Logical<Index>, 
         environment: Environment
     ): Result<Value> =
         evaluate(expr.left, environment).flatMap { left -> 
@@ -236,7 +235,7 @@ class Interpreter {
             }
         }
 
-    private fun visitCallExpr(expr: Expr.Call<Name>, environment: Environment): Result<Value> =
+    private fun visitCallExpr(expr: Expr.Call<Index>, environment: Environment): Result<Value> =
         evaluate(expr.callee, environment).flatMap { callee: Value -> 
             expr.arguments
                 .map { evaluate(it, environment) }
@@ -244,12 +243,12 @@ class Interpreter {
                 .flatMap { callee.call(expr.line, this, it) }
         }
 
-    private fun visitGetExpr(expr: Expr.Get<Name>, environment: Environment): Result<Value> =
+    private fun visitGetExpr(expr: Expr.Get<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             obj.rootValue(this).get(expr.name.name, expr.name.line, this)
         }
 
-    private fun visitSetExpr(expr: Expr.Set<Name>, environment: Environment): Result<Value> =
+    private fun visitSetExpr(expr: Expr.Set<Index>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
                 obj.set(expr.name.name, alloc(value.copy()), expr.name.line, this).map { updated -> 
@@ -259,8 +258,8 @@ class Interpreter {
             }
         }
 
-    private fun visitSuperExpr(expr: Expr.Super<Name>, environment: Environment): Result<Value> {
-        val distance: Int = locals[expr.name]!!
+    private fun visitSuperExpr(expr: Expr.Super<Index>, environment: Environment): Result<Value> {
+        val distance: Int = expr.name.depth!!
         return environment.getAt(distance, "super").flatMap { scAddr -> 
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
             environment.getAt(distance - 1, "this").flatMap { objAddr ->
@@ -286,8 +285,8 @@ class Interpreter {
             error(line, "Operands must be numbers.")
         else Result.Success(Unit)
 
-    private fun lookUpVariableAddr(name: Name, environment: Environment): Result<Addr> {
-        val distance = locals[name]
+    private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> {
+        val distance = name.depth
         return if (distance != null) {
             environment.getAt(distance, name.name)
         } else {
@@ -295,7 +294,7 @@ class Interpreter {
         }
     }
 
-    private fun lookUpVariable(name: Name, environment: Environment): Result<Value> =
+    private fun lookUpVariable(name: Index, environment: Environment): Result<Value> =
         lookUpVariableAddr(name, environment).map { getValue(it) }
 
     fun alloc(value: Value): Addr {
@@ -307,10 +306,6 @@ class Interpreter {
 
     fun assign(addr: Addr, value: Value) {
         memory[addr.rawAddr] = value
-    }
-
-    fun resolve(name: Name, depth: Int) {
-        locals[name] = depth
     }
 
     companion object {

@@ -65,7 +65,7 @@ object Lox {
 
         when (resolved) {
             is Result.Success -> {
-                val result = interpreter.interpret(statements)
+                val result = interpreter.interpret(resolved.value)
                 when (result) {
                     is Result.Success -> {}
                     is Result.Error -> {
