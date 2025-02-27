@@ -10,7 +10,7 @@ sealed class Value {
     open fun rootValue(terp: Interpreter): Value = this
     open fun get(name: String, line: Int, terp: Interpreter): Result<Value> = 
         Interpreter.error(line, "Only instances have properties.")
-    open fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> = 
+    open fun set(name: String, value: Addr, line: Int, terp: Interpreter): Result<Value.INSTANCE> = 
         Interpreter.error(line, "Only instances have fields.")
 
     data class BOOLEAN(val value: Boolean): Value() {
@@ -91,11 +91,13 @@ sealed class Value {
             return Interpreter.error(line, "Undefined property '${name}'.")
         }
 
-        override fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> {
-            val updated = INSTANCE(klass, thisAddr, fields + (name to terp.alloc(value.copy())))
-            terp.assign(thisAddr, updated)
-            return Result.Success(value)
-        }
+        override fun set(
+            name: String, 
+            value: Addr, 
+            line: Int, 
+            terp: Interpreter
+        ): Result<Value.INSTANCE> =
+            Result.Success(INSTANCE(klass, thisAddr, fields + (name to value)))
 
         override fun printed(terp: Interpreter): String = klass.name + " instance"
 
@@ -108,8 +110,12 @@ sealed class Value {
         override fun rootValue(terp: Interpreter): Value = terp.getValue(value).rootValue(terp)
         override fun get(name: String, line: Int, terp: Interpreter): Result<Value> = 
             rootValue(terp).get(name, line, terp)
-        override fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> = 
-            rootValue(terp).set(name, value, line, terp)
+        override fun set(
+            name: String, 
+            value: Addr, 
+            line: Int, 
+            terp: Interpreter
+        ): Result<Value.INSTANCE> = rootValue(terp).set(name, value, line, terp)
     }
 
     companion object {

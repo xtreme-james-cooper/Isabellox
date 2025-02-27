@@ -252,7 +252,10 @@ class Interpreter {
     private fun visitSetExpr(expr: Expr.Set<Name>, environment: Environment): Result<Value> =
         evaluate(expr.obj, environment).flatMap { obj -> 
             evaluate(expr.value, environment).flatMap { value -> 
-                obj.set(expr.name.name, value, expr.name.line, this)
+                obj.set(expr.name.name, alloc(value.copy()), expr.name.line, this).map { updated -> 
+                    assign(updated.thisAddr, updated)
+                    value
+                }
             }
         }
 
