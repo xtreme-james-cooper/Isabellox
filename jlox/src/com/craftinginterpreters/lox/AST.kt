@@ -4,16 +4,16 @@ class Name(val name: String, val line: Int)
 
 sealed class Decl<Binder> {
     data class Class<Binder>(
-        val name: Binder, 
-        val superclass: Name?, 
+        val name: Name, 
+        val superclass: Binder?, 
         val methods: List<Function<Binder>>
     ) : Decl<Binder>()
     data class Function<Binder>(
-        val name: Binder, 
-        val params: List<Binder>, 
+        val name: Name, 
+        val params: List<Name>, 
         val body: List<Decl<Binder>>
     ) : Decl<Binder>()
-    data class Var<Binder>(val name: Binder, val initializer: Expr<Binder>) : Decl<Binder>()
+    data class Var<Binder>(val name: Name, val initializer: Expr<Binder>) : Decl<Binder>()
     data class Statement<Binder>(val stmt: Stmt<Binder>) : Decl<Binder>()
 }
 
@@ -56,8 +56,8 @@ sealed class Expr<Binder> {
         val name: Name, 
         val value: Expr<Binder>
     ) : Expr<Binder>()
-    data class Super<Binder>(val name: Name, val method: Name) : Expr<Binder>()
-    data class This<Binder>(val name: Name) : Expr<Binder>()
+    data class Super<Binder>(val name: Binder, val method: Name) : Expr<Binder>()
+    data class This<Binder>(val name: Binder) : Expr<Binder>()
     data class Unary<Binder>(
         val operator: Unop, 
         val line: Int, 

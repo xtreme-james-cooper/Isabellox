@@ -26,117 +26,131 @@ class Resolver(private val interpreter: Interpreter) {
         fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
     }
 
-    private fun resolve(stmt: Stmt<Name>, context: Context) {
+    private fun resolve(stmt: Stmt<Name>, context: Context): Result<Stmt<Index>> =
         when (stmt) {
             is Stmt.If -> visitIfStmt(stmt, context)
             is Stmt.While -> visitWhileStmt(stmt, context)
-            is Stmt.Block -> withNewScope(context) ({ resolve(stmt.statements, context) })
-            is Stmt.Expression -> resolve(stmt.expression, context)
-            is Stmt.Print -> resolve(stmt.expression, context)
+            is Stmt.Block -> withNewScope<Result<Stmt<Index>>>(context) ({ 
+                resolve(stmt.statements, context).map { Stmt.Block(it) }
+            })
+            is Stmt.Expression -> resolve(stmt.expression, context).map { Stmt.Expression(it) } 
+            is Stmt.Print -> resolve(stmt.expression, context).map { Stmt.Print(it) }
             is Stmt.Return -> visitReturnStmt(stmt, context)
         }
-    }
 
-    private fun visitIfStmt(stmt: Stmt.If<Name>, context: Context) {
-        resolve(stmt.condition, context)
-        resolve(stmt.thenBranch, context)
-        resolve(stmt.elseBranch, context)
-    }
-
-    private fun visitReturnStmt(stmt: Stmt.Return<Name>, context: Context) {
-        if (context.currentFunction != null) {
-            if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null) {
-                Lox.error("'return'", stmt.line, "Can't return a value from an initializer.")
-            } else {
-                stmt.value?.let { resolve(it, context) }
-            }
-        } else {
-            Lox.error("'return'", stmt.line, "Can't return from top-level code.")
-        }
-    }
-
-    private fun visitWhileStmt(stmt: Stmt.While<Name>, context: Context) {
-        resolve(stmt.condition, context)
-        resolve(stmt.body, context)
-    }
-
-    private fun visitClassStmt(stmt: Decl.Class<Name>, context: Context) {
-        declare(stmt.name, context)
-        define(stmt.name, context)
-
-        if (stmt.superclass != null && stmt.name.name == stmt.superclass.name) {
-            Lox.error(
-                "'${stmt.superclass.name}'",
-                stmt.superclass.line,
-                "A class can't inherit from itself."
-            )
-        }
-
-        val enclosedContext = context.withClass(
-            if (stmt.superclass != null) ClassType.SUBCLASS else ClassType.CLASS
-        )
-
-        if (stmt.superclass != null) {
-            visitVariableExpr(stmt.superclass, enclosedContext)
-        }
-
-        (if (stmt.superclass != null) withNewScope(enclosedContext) else withoutScope) ({
-            if (stmt.superclass != null) {
-                enclosedContext.scopes.peek()["super"] = true
-            }
-            withNewScope(enclosedContext) ({
-                enclosedContext.scopes.peek()["this"] = true
-
-                stmt.methods.forEach {
-                    val declaration = 
-                        if (it.name.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
-                    resolveFunction(it, enclosedContext.withFunction(declaration))
+    private fun visitIfStmt(stmt: Stmt.If<Name>, context: Context): Result<Stmt<Index>> =
+        resolve(stmt.condition, context).flatMap { condition -> 
+            resolve(stmt.thenBranch, context).flatMap { thenBranch -> 
+                resolve(stmt.elseBranch, context).map { elseBranch -> 
+                    Stmt.If(condition, thenBranch, elseBranch)
                 }
-            })
-        })
-    }
+            }
+        }
+
+    private fun visitReturnStmt(stmt: Stmt.Return<Name>, context: Context): Result<Stmt<Index>> =
+        if (context.currentFunction != null)
+            if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null)
+                error("'return'", stmt.line, "Can't return a value from an initializer.")
+            else
+                (stmt.value?.let { resolve(it, context) } ?: Result.Success(null)).map { value ->
+                    Stmt.Return(stmt.line, value)
+                }
+        else
+            error("'return'", stmt.line, "Can't return from top-level code.")
+
+    private fun visitWhileStmt(stmt: Stmt.While<Name>, context: Context): Result<Stmt<Index>> =
+        resolve(stmt.condition, context).flatMap { condition ->
+            resolve(stmt.body, context).map { body -> 
+                Stmt.While(condition, body)
+            }
+        }
+
+    private fun visitClassStmt(stmt: Decl.Class<Name>, context: Context): Result<Decl<Index>> =
+        declare(stmt.name, context).flatMap { _ ->
+            define(stmt.name, context)
+
+            if (stmt.superclass != null && stmt.name.name == stmt.superclass.name)
+                error(
+                    "'${stmt.superclass.name}'",
+                    stmt.superclass.line,
+                    "A class can't inherit from itself."
+                )
+            else {
+
+                val enclosedContext = context.withClass(
+                    if (stmt.superclass != null) ClassType.SUBCLASS else ClassType.CLASS
+                )
+
+                (stmt.superclass?.let { visitVariableExpr(it, enclosedContext) } 
+                    ?: Result.Success(null))
+                    .flatMap { superclass ->
+                    (if (superclass != null) withNewScope<Result<Decl<Index>>>(enclosedContext) 
+                    else withoutScope()) ({
+                        if (superclass != null) {
+                            enclosedContext.scopes.peek()["super"] = true
+                        }
+                        withNewScope<Result<Decl<Index>>>(enclosedContext) ({
+                            enclosedContext.scopes.peek()["this"] = true
+
+                            stmt.methods.map {
+                                    val declaration = 
+                                        if (it.name.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
+                                    resolveFunction(it, enclosedContext.withFunction(declaration))
+                                }.these()
+                                .map { methods ->
+                                    Decl.Class(stmt.name, superclass, methods)
+                                }
+                        })
+                    })
+                }
+
+            }
+        }
 
     private fun resolveFunction(
         function: Decl.Function<Name>, 
         context: Context
-    ) {
-        withNewScope(context) ({
-            for (param in function.params) {
-                declare(param, context)
-                define(param, context)
-            }
-            resolve(function.body, context)
+    ): Result<Decl.Function<Index>> =
+        withNewScope<Result<Decl.Function<Index>>>(context) ({
+            function.params.map { param -> 
+                    declare(param, context).map { _ -> define(param, context) }
+                }
+                .these()
+                .flatMap { _ -> 
+                    resolve(function.body, context).map { body ->
+                        Decl.Function(function.name, function.params, body)
+                    }
+                }
         })
-    }
 
-    fun resolve(statements: List<Decl<Name>>, context: Context) = 
-        statements.forEach { resolve(it, context) }
+    fun resolve(decls: List<Decl<Name>>, context: Context): Result<List<Decl<Index>>> = 
+        decls.map { resolve(it, context) }.these()
 
-    private fun resolve(decl: Decl<Name>, context: Context) {
+    private fun resolve(decl: Decl<Name>, context: Context): Result<Decl<Index>> =
         when (decl) {
             is Decl.Class -> visitClassStmt(decl, context)
             is Decl.Var -> visitVarStmt(decl, context)
             is Decl.Function -> visitFunctionStmt(decl, context)
-            is Decl.Statement -> resolve(decl.stmt, context)
+            is Decl.Statement -> resolve(decl.stmt, context).map { Decl.Statement(it) }
         }
-    }
 
-    private fun visitVarStmt(stmt: Decl.Var<Name>, context: Context) {
-        declare(stmt.name, context)
-        resolve(stmt.initializer, context)
-        define(stmt.name, context)
-    }
+    private fun visitVarStmt(stmt: Decl.Var<Name>, context: Context): Result<Decl<Index>> =
+        declare(stmt.name, context).flatMap { _ -> 
+            resolve(stmt.initializer, context).map { initializer -> 
+                define(stmt.name, context)
+                Decl.Var(stmt.name, initializer)
+            }
+        }
 
-    private fun visitFunctionStmt(stmt: Decl.Function<Name>, context: Context) {
-        declare(stmt.name, context)
-        define(stmt.name, context)
+    private fun visitFunctionStmt(stmt: Decl.Function<Name>, context: Context): Result<Decl<Index>> =
+        declare(stmt.name, context).flatMap { _ -> 
+            define(stmt.name, context)
+            resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
+        }
 
-        resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
-    }
-
-    private fun resolve(expr: Expr<Name>, context: Context) {
+    private fun resolve(expr: Expr<Name>, context: Context): Result<Expr<Index>> =
         when (expr) {
-            is Expr.Variable -> visitVariableExpr(expr.name, context)
+            is Expr.Variable -> visitVariableExpr(expr.name, context).map { Expr.Variable(it) }
             is Expr.Get -> resolve(expr.obj, context)
             is Expr.Set -> visitSetExpr(expr, context)
             is Expr.This -> visitThisExpr(expr, context)
@@ -145,103 +159,114 @@ class Resolver(private val interpreter: Interpreter) {
             is Expr.Binary -> visitBinaryExpr(expr, context)
             is Expr.Call -> visitCallExpr(expr, context)
             is Expr.Grouping -> resolve(expr.expression, context)
-            is Expr.Literal -> {}
+            is Expr.Literal -> Result.Success(Expr.Literal(expr.value))
             is Expr.Logical -> visitLogicalExpr(expr, context)
             is Expr.Unary -> resolve(expr.right, context)
         }
-    }
 
-    private fun visitVariableExpr(expr: Name, context: Context) {
-        if (!context.scopes.isEmpty() && context.scopes.peek()[expr.name] == false) {
-            Lox.error(
+    private fun visitVariableExpr(expr: Name, context: Context): Result<Index> =
+        if (!context.scopes.isEmpty() && context.scopes.peek()[expr.name] == false)
+            error(
                 "'${expr.name}'", 
                 expr.line, 
                 "Can't read local variable in its own initializer."
             )
-        } else {
-            resolveLocal(expr, context)
+        else
+            Result.Success(resolveLocal(expr, context))
+    
+
+    private fun visitAssignExpr(expr: Expr.Assign<Name>, context: Context): Result<Expr<Index>> =
+        resolve(expr.value, context).map { value -> 
+            Expr.Assign(resolveLocal(expr.name, context), value)
         }
-    }
 
-    private fun visitAssignExpr(expr: Expr.Assign<Name>, context: Context) {
-        resolve(expr.value, context)
-        resolveLocal(expr.name, context)
-    }
-
-    private fun visitBinaryExpr(expr: Expr.Binary<Name>, context: Context) {
-        resolve(expr.left, context)
-        resolve(expr.right, context)
-    }
-
-    private fun visitCallExpr(expr: Expr.Call<Name>, context: Context) {
-        resolve(expr.callee, context)
-        expr.arguments.map { resolve(it, context) }
-    }
-
-    private fun visitLogicalExpr(expr: Expr.Logical<Name>, context: Context) {
-        resolve(expr.left, context)
-        resolve(expr.right, context)
-    }
-
-    private fun visitSetExpr(expr: Expr.Set<Name>, context: Context) {
-        resolve(expr.value, context)
-        resolve(expr.obj, context)
-    }
-
-    private fun visitThisExpr(expr: Expr.This<Name>, context: Context) {
-        if (context.currentClass != null) {
-            resolveLocal(expr.name, context)
-        } else {
-            Lox.error("'${expr.name.name}'", expr.name.line, "Can't use 'this' outside of a class.")
+    private fun visitBinaryExpr(expr: Expr.Binary<Name>, context: Context): Result<Expr<Index>> =
+        resolve(expr.left, context).flatMap { left -> 
+            resolve(expr.right, context).map { right ->
+                Expr.Binary(left, expr.operator, expr.line, right)
+            }
         }
-    }
 
-    private fun visitSuperExpr(expr: Expr.Super<Name>, context: Context) {
-        if (context.currentClass != null) {
-            if (context.currentClass == ClassType.SUBCLASS) {
-                resolveLocal(expr.name, context)
-            } else {
-                Lox.error(
+    private fun visitCallExpr(expr: Expr.Call<Name>, context: Context): Result<Expr<Index>> =
+        resolve(expr.callee, context).flatMap { callee -> 
+            expr.arguments.map { resolve(it, context) }.these().map { arguments ->
+                Expr.Call(callee, expr.line, arguments)
+            }
+        }
+
+    private fun visitLogicalExpr(expr: Expr.Logical<Name>, context: Context): Result<Expr<Index>> =
+        resolve(expr.left, context).flatMap { left -> 
+            resolve(expr.right, context).map { right ->
+                Expr.Logical(left, expr.operator, right)
+            }
+        }
+
+    private fun visitSetExpr(expr: Expr.Set<Name>, context: Context): Result<Expr<Index>> =
+        resolve(expr.value, context).flatMap { value -> 
+            resolve(expr.obj, context).map { obj -> 
+                Expr.Set(value, expr.name, obj)
+            }
+        }
+
+    private fun visitThisExpr(expr: Expr.This<Name>, context: Context): Result<Expr<Index>> =
+        if (context.currentClass != null) 
+            Result.Success(Expr.This(resolveLocal(expr.name, context)))
+        else
+            error("'${expr.name.name}'", expr.name.line, "Can't use 'this' outside of a class.")
+
+    private fun visitSuperExpr(expr: Expr.Super<Name>, context: Context): Result<Expr<Index>> =
+        if (context.currentClass != null)
+            if (context.currentClass == ClassType.SUBCLASS)
+                Result.Success(Expr.Super(resolveLocal(expr.name, context), expr.method))
+            else
+                error(
                     "'${expr.name.name}'", 
                     expr.name.line, 
                     "Can't use 'super' in a class with no superclass."
                 )
-            }
-        } else {
-            Lox.error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
-        } 
-    }
+        else 
+            error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
 
-    private val withNewScope: (Context) -> (() -> Unit) -> Unit = { context -> { action ->
+    private fun <T> withNewScope(context: Context): (() -> T) -> T = { action ->
         context.scopes.push(HashMap<String, Boolean>())
-        action()
+        val t = action()
         context.scopes.pop()
-    }}
-
-    private val withoutScope : (() -> Unit) -> Unit = { action ->
-        action()
+        t
     }
 
-    private fun declare(name: Name, context: Context) {
-        if (context.scopes.isEmpty()) return
+    private fun <T> withoutScope() : (() -> T) -> T = { action -> action() }
 
-        val scope: MutableMap<String, Boolean> = context.scopes.peek()
-        if (scope.containsKey(name.name)) {
-            Lox.error("'${name.name}'", name.line, "Already a variable with this name in this scope.")
+    private fun declare(name: Name, context: Context): Result<Unit> {
+        if (context.scopes.isEmpty()) return Result.Success(Unit)
+        else {
+
+            val scope: MutableMap<String, Boolean> = context.scopes.peek()
+            return if (scope.containsKey(name.name)) {
+                error(
+                    "'${name.name}'", 
+                    name.line, 
+                    "Already a variable with this name in this scope."
+                )
+            } else {
+                scope[name.name] = false
+                Result.Success(Unit)
+            }
         }
-        scope[name.name] = false
     }
 
     private fun define(name: Name, context: Context) = 
         if (!context.scopes.isEmpty()) context.scopes.peek()[name.name] = true else Unit
 
-    private fun resolveLocal(name: Name, context: Context) {
+    private fun resolveLocal(name: Name, context: Context): Index {
         for (i in context.scopes.indices.reversed()) {
             if (context.scopes[i].containsKey(name.name)) {
                 interpreter.resolve(name, context.scopes.size - 1 - i)
-                return
+                return Index(name.name, context.scopes.size - 1 - i, name.line)
             }
         }
+        return Index(name.name, 0, name.line) //TODO what in this case?
     }
 
+    fun error(name: String, line: Int, message: String): Result<Nothing> = 
+        Result.Error("[line $line] Error at $name: $message")
 }

@@ -61,7 +61,15 @@ object Lox {
         if (hadError) return
 
         val resolver = Resolver(interpreter)
-        resolver.resolve(statements, Resolver.Context(Stack(), null, null))
+        val resolved = resolver.resolve(statements, Resolver.Context(Stack(), null, null))
+
+        when (resolved) {
+            is Result.Success -> {}
+            is Result.Error -> {
+                System.err.println(resolved.message)
+                hadError = true
+            }
+        }
 
         // Stop if there was a resolution error.
         if (hadError) return
@@ -89,8 +97,11 @@ object Lox {
 
     fun error(lexeme: String, line: Int, message: String) = report(line, " at $lexeme", message)
 
-    private fun report(line: Int, where: String, message: String) {
-        System.err.println("[line $line] Error$where: $message")
+    private fun report(line: Int, where: String, message: String) = 
+        report("[line $line] Error$where: $message")
+
+    private fun report(message: String) {
+        System.err.println(message)
         hadError = true
     }
 
