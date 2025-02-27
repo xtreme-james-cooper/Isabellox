@@ -62,7 +62,7 @@ sealed class Value {
                 return Interpreter.error(line, "Expected ${arity} arguments but got ${args.size}.")
             else {
                 val instanceAddr = terp.alloc(NIL)
-                terp.assign(instanceAddr, INSTANCE(this, instanceAddr))
+                terp.assign(instanceAddr, INSTANCE(this, instanceAddr, HashMap()))
 
                 findMethod("init")?.bind(instanceAddr)?.call(line, terp, args)
 
@@ -75,12 +75,15 @@ sealed class Value {
         fun findMethod(name2: String): FUNCTION? = 
             methods[name2] ?: superclass?.findMethod(name2)
     }
-    data class INSTANCE(val klass: CLASS, val thisAddr: Addr): Value() {
-
-        private val fields: MutableMap<String, Value> = HashMap()
+    data class INSTANCE(
+        val klass: CLASS, 
+        val thisAddr: Addr, 
+        val fields: Map<String, Addr>
+    ): Value() {
 
         override fun get(name: String, line: Int, terp: Interpreter): Result<Value> {
-            if (fields[name] != null) return Result.Success(fields[name]!!)
+            val field = fields[name]?.let { terp.getValue(it) }
+            if (field != null) return Result.Success(field)
 
             val method = klass.findMethod(name)
             if (method != null) return Result.Success(method.bind(thisAddr))
@@ -89,7 +92,8 @@ sealed class Value {
         }
 
         override fun set(name: String, value: Value, line: Int, terp: Interpreter): Result<Value> {
-            fields[name] = value
+            val updated = INSTANCE(klass, thisAddr, fields + (name to terp.alloc(value.copy())))
+            terp.assign(thisAddr, updated)
             return Result.Success(value)
         }
 

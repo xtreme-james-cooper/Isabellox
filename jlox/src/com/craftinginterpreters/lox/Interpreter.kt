@@ -217,11 +217,7 @@ class Interpreter {
 
     private fun visitAssignExpr(expr: Expr.Assign<Name>, environment: Environment): Result<Value> =
         evaluate(expr.value, environment).flatMap { value -> 
-            val distance: Int? = locals[expr.name]
-            val addr = 
-                if (distance != null) environment.getAt(distance, expr.name.name)
-                else globals.get(expr.name)
-            addr.map { addr ->
+            lookUpVariableAddr(expr.name, environment).map { addr ->
                 assign(addr, value)
                 value
             }

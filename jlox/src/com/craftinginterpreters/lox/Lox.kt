@@ -11,7 +11,6 @@ import kotlin.system.exitProcess
 
 object Lox {
 
-    private val interpreter: Interpreter = Interpreter()
     private var hadError: Boolean = false
     private var hadRuntimeError: Boolean = false
 
@@ -60,45 +59,36 @@ object Lox {
         // Stop if there was a syntax error.
         if (hadError) return
 
+        val interpreter = Interpreter()
         val resolver = Resolver(interpreter)
         val resolved = resolver.resolve(statements, Resolver.Context(Stack(), null, null))
 
         when (resolved) {
-            is Result.Success -> {}
+            is Result.Success -> {
+                val result = interpreter.interpret(statements)
+                when (result) {
+                    is Result.Success -> {}
+                    is Result.Error -> {
+                        System.err.println(result.message)
+                        hadRuntimeError = true
+                    }
+                }
+            }
             is Result.Error -> {
                 System.err.println(resolved.message)
                 hadError = true
             }
         }
-
-        // Stop if there was a resolution error.
-        if (hadError) return
-
-        val result = interpreter.interpret(statements)
-        when (result) {
-            is Result.Success -> {}
-            is Result.Error -> {
-                System.err.println(result.message)
-                hadRuntimeError = true
-            }
-        }
     }
 
     fun error(line: Int, message: String) {
-        report(line, "", message)
+        report("[line $line] Error: $message")
     }
 
     fun error(token: Token, message: String) {
         val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.type.printed}'"
-        report(token.line, " at $lexeme", message)
+        report("[line ${token.line}] Error at $lexeme: $message")
     }
-
-    fun error(name: Name, message: String) = report(name.line, " at '${name.name}'", message)
-
-    fun error(lexeme: String, line: Int, message: String) = report(line, " at $lexeme", message)
-
-    private fun report(line: Int, where: String, message: String) = 
-        report("[line $line] Error$where: $message")
 
     private fun report(message: String) {
         System.err.println(message)
