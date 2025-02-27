@@ -6,8 +6,10 @@ import kotlin.jvm.optionals.getOrDefault
 
 class Interpreter {
     private val memory: MutableList<Value> = ArrayList()
-    private val clockFun = Value.FUNCTION(0, "<native fn>", Environment(), false) { _, _ ->
-        Result.Success(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
+    private val clockFun = Value.FUNCTION("<native fn>") { line, args ->
+        checkArgs(line, args, listOf()).map { _ ->
+            Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
+        }
     }
 
     fun interpret(decls: List<Decl<Index>>): Result<Unit> {
@@ -60,35 +62,55 @@ class Interpreter {
                 Result.Success(null)
         }
 
+    private fun checkArgs(line: Int, args: List<Any>, params: List<Any>): Result<Unit> = 
+        if (args.size != params.size)
+            error(line, "Expected ${params.size} arguments but got ${args.size}.")
+        else 
+            Result.Success(Unit)
+
+
     private fun makeFunction(
         declaration: Decl.Function<Index>, 
-        closure: Environment, 
-        isInitializer: Boolean
-    ): Value.FUNCTION {
-        return Value.FUNCTION(
-            declaration.params.size,
-            "<fn ${declaration.name.name}>",
-            closure,
-            isInitializer
-        ) { closure2, arguments ->
-            val environment = Environment(closure2)
-            for (i in 0..<declaration.params.size) {
-                environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
-            }
+        closure: Environment
+    ): Value.FUNCTION =
+        Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
+            checkArgs(line, arguments, declaration.params).flatMap { _ ->
+                val environment = Environment(closure)
+                for (i in 0..<declaration.params.size) {
+                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
+                }
 
-            this.executeBlock(declaration.body, environment).flatMap { result ->
-                if (isInitializer) closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
-                else Result.Success(result ?: Value.NIL)
+                this.executeBlock(declaration.body, environment)
+                    .flatMap { result -> Result.Success(result ?: Value.NIL) }
             }
         }
-    }
+
+    private fun makeMethod(
+        declaration: Decl.Function<Index>, 
+        closure: Environment, 
+    ): Value.CLASS.METHOD =
+        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, arguments ->
+            checkArgs(line, arguments, declaration.params).flatMap { _ ->
+                val closure2 = closure.extend("this", instance)
+                val environment = Environment(closure2)
+                for (i in 0..<declaration.params.size) {
+                    environment.define(declaration.params[i].name, alloc(arguments[i].copy()))
+                }
+
+                this.executeBlock(declaration.body, environment).flatMap { result ->
+                    if (declaration.name.name == "init") 
+                        closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
+                    else Result.Success(result ?: Value.NIL)
+                }
+            }
+        }
 
     private fun executeDeclaration(decl: Decl<Index>, environment: Environment): Result<Value?> {
         return when (decl) {
             is Decl.Var -> visitVarStmt(decl, environment).map { _ -> null }
             is Decl.Class -> visitClassStmt(decl, environment).map { _ -> null }
             is Decl.Function -> {
-                environment.define(decl.name.name, alloc(makeFunction(decl, environment, false)))
+                environment.define(decl.name.name, alloc(makeFunction(decl, environment)))
                 Result.Success(null)
             }
             is Decl.Statement -> executeStatement(decl.stmt, environment)
@@ -114,10 +136,12 @@ class Interpreter {
                     environment.extend("super", classAddr) //Actually this class
                 } ?: environment
 
-            val methods: Map<String, Value.FUNCTION> = stmt.methods.associate { method ->
+            var arity: Int? = null
+            val methods: Map<String, Value.CLASS.METHOD> = stmt.methods.associate { method ->
+                if (method.name.name == "init") arity = method.params.size
                 Pair(
                     method.name.name, 
-                    makeFunction(method, environment2, method.name.name == "init")
+                    makeMethod(method, environment2)
                 )
             }
 
@@ -131,7 +155,8 @@ class Interpreter {
                 } ?: Result.Success(null)
 
             superclass.map { superclass ->
-                val klass = Value.CLASS(stmt.name.name, superclass, methods)
+                arity = arity ?: superclass?.arity ?: 0
+                val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
                 assign(classAddr, klass)
             }
         }
@@ -237,14 +262,7 @@ class Interpreter {
                 .these()
                 .flatMap { args ->
                     when (callee) {
-                    is Value.FUNCTION -> 
-                        if (args.size != callee.arity)
-                            error(
-                                expr.line, 
-                                "Expected ${callee.arity} arguments but got ${args.size}."
-                            )
-                        else
-                            callee.call(args)
+                    is Value.FUNCTION -> callee.call(expr.line, args)
                     is Value.CLASS -> 
                         if (args.size != callee.arity)
                             error(
@@ -255,7 +273,7 @@ class Interpreter {
                             val instanceAddr = alloc(Value.NIL)
                             val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
                             assign(instanceAddr, instance)
-                            callee.construct(instanceAddr, args).map { _ -> instance }
+                            callee.construct(instanceAddr, expr.line, args).map { _ -> instance }
                         }
                     else -> error(expr.line, "Can only call functions and classes.")
                     }
