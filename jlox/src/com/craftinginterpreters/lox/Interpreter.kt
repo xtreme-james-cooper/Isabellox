@@ -20,25 +20,31 @@ class Interpreter {
             .map { _ -> Unit }
     }
 
-    private fun executeStatement(stmt: Stmt<Index>, environment: Environment): Result<Value?> {
+    private fun executeStatement(
+        stmt: Stmt<Index>, 
+        environment: Environment
+    ): Result<Pair<Environment, Value?>> {
         return when (stmt) {
             is Stmt.Expression -> 
-                evaluate(stmt.expression, environment).map { _ -> null }
+                evaluate(stmt.expression, environment).map { _ -> Pair(environment, null) }
             is Stmt.Print ->
                 evaluate(stmt.expression, environment).map { result -> 
                     println(result.printed)
-                    null
+                    Pair(environment, null)
                 }
             is Stmt.Block -> executeBlock(stmt.statements, Environment(environment))
             is Stmt.If -> visitIfStmt(stmt, environment)
             is Stmt.While -> visitWhileStmt(stmt, environment)
             is Stmt.Return -> 
-                stmt.value?.let { evaluate(it, environment) }
-                    ?: Result.Success(Value.NIL)
+                stmt.value?.let { evaluate(it, environment).map { Pair(environment, it) } }
+                    ?: Result.Success(Pair(environment, Value.NIL))
         }
     }
 
-    private fun visitIfStmt(stmt: Stmt.If<Index>, environment: Environment): Result<Value?> =
+    private fun visitIfStmt(
+        stmt: Stmt.If<Index>, 
+        environment: Environment
+    ): Result<Pair<Environment, Value?>> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond))
                 executeStatement(stmt.thenBranch, environment)
@@ -46,40 +52,56 @@ class Interpreter {
                 executeStatement(stmt.elseBranch, environment)
         }
 
-    private fun visitWhileStmt(stmt: Stmt.While<Index>, environment: Environment): Result<Value?> =
+    private fun visitWhileStmt(
+        stmt: Stmt.While<Index>, 
+        environment: Environment
+    ): Result<Pair<Environment, Value?>> =
         evaluate(stmt.condition, environment).flatMap { cond -> 
             if (isTruthy(cond)) {
                 executeStatement(stmt.body, environment).flatMap { value -> 
-                    value?.let { Result.Success(it) } ?: visitWhileStmt(stmt, environment)
+                    if (value.second != null) Result.Success(value) 
+                    else visitWhileStmt(stmt, environment)
                 }
             } else
-                Result.Success(null)
+                Result.Success(Pair(environment, null))
         }
 
-    private fun executeBlock(decls: List<Decl<Index>>, environment: Environment): Result<Value?> = 
-        decls.fold(Result.Success(null)) { acc: Result<Value?>, t -> 
-            if (acc == Result.Success(null)) executeDeclaration(t, environment) 
-            else acc
-        }
+    private fun executeBlock(
+        decls: List<Decl<Index>>, 
+        environment: Environment
+    ): Result<Pair<Environment, Value?>> = 
+        decls.fold(Result.Success(Pair(environment, null))) { 
+            acc: Result<Pair<Environment, Value?>>, t -> 
+                if (acc is Result.Success && acc.value.second == null) 
+                    executeDeclaration(t, environment) 
+                else acc
+            }
 
-    private fun executeDeclaration(decl: Decl<Index>, environment: Environment): Result<Value?> {
+    private fun executeDeclaration(
+        decl: Decl<Index>, 
+        environment: Environment
+    ): Result<Pair<Environment, Value?>> {
         return when (decl) {
-            is Decl.Var -> visitVarDecl(decl, environment).map { _ -> null }
-            is Decl.Class -> visitClassDecl(decl, environment).map { _ -> null }
+            is Decl.Var -> visitVarDecl(decl, environment).map { _ -> Pair(environment, null) }
+            is Decl.Class -> visitClassDecl(decl, environment).map { _ -> Pair(environment, null) }
             is Decl.Function -> {
                 environment.define(decl.name.name, alloc(makeFunction(decl, environment)))
-                Result.Success(null)
+                Result.Success(Pair(environment, null))
             }
             is Decl.Statement -> executeStatement(decl.stmt, environment)
         }
     }
 
-    private fun visitVarDecl(stmt: Decl.Var<Index>, environment: Environment): Result<Unit> =
+    private fun visitVarDecl(stmt: Decl.Var<Index>, environment: Environment): Result<Environment> =
         evaluate(stmt.initializer, environment).map { value ->
             environment.define(stmt.name.name, alloc(value.copy()))
+            environment
         }
 
-    private fun visitClassDecl(stmt: Decl.Class<Index>, environment: Environment): Result<Unit> {
+    private fun visitClassDecl(
+        stmt: Decl.Class<Index>, 
+        environment: Environment
+    ): Result<Environment> {
         val scAddr = 
             stmt.superclass 
                 ?.let { lookUpVariableAddr(it, environment) }
@@ -115,6 +137,7 @@ class Interpreter {
                 arity = arity ?: superclass?.arity ?: 0
                 val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
                 assign(classAddr, klass)
+                environment
             }
         }
     }
@@ -137,7 +160,7 @@ class Interpreter {
                 }
 
                 this.executeBlock(declaration.body, environment)
-                    .flatMap { result -> Result.Success(result ?: Value.NIL) }
+                    .flatMap { result -> Result.Success(result.second ?: Value.NIL) }
             }
         }
 
@@ -156,7 +179,8 @@ class Interpreter {
                 this.executeBlock(declaration.body, environment).flatMap { result ->
                     if (declaration.name.name == "init") 
                         closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
-                    else Result.Success(result ?: Value.NIL)
+                    else 
+                        Result.Success(result.second ?: Value.NIL)
                 }
             }
         }
@@ -200,33 +224,19 @@ class Interpreter {
                     else 
                         error(expr.line, "Operands must be two numbers or two strings.")
                 Binop.Minus ->
-                    checkNumberOperands(expr.line, left, right).map { _ -> 
-                        Value.NUMBER((left as Value.NUMBER).value - (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a - b) }
                 Binop.Div ->
-                    checkNumberOperands(expr.line, left, right).map { _ ->
-                        Value.NUMBER((left as Value.NUMBER).value / (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a / b) }
                 Binop.Times ->
-                    checkNumberOperands(expr.line, left, right).map { _ ->
-                        Value.NUMBER((left as Value.NUMBER).value * (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a * b) }
                 Binop.GT ->
-                    checkNumberOperands(expr.line, left, right).map { _ -> 
-                        Value.BOOLEAN((left as Value.NUMBER).value > (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a > b) }
                 Binop.GTE ->
-                    checkNumberOperands(expr.line, left, right).map { _ ->
-                        Value.BOOLEAN((left as Value.NUMBER).value >= (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a >= b) }
                 Binop.LT -> 
-                    checkNumberOperands(expr.line, left, right).map { _ -> 
-                        Value.BOOLEAN((right as Value.NUMBER).value > (left as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a < b) }
                 Binop.LTE -> 
-                    checkNumberOperands(expr.line, left, right).map { _ -> 
-                        Value.BOOLEAN((left as Value.NUMBER).value <= (right as Value.NUMBER).value)
-                    }
+                    checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a <= b) }
                 Binop.Neq -> Result.Success(Value.BOOLEAN(left != right))
                 Binop.Eq -> Result.Success(Value.BOOLEAN(left == right))
                 }
@@ -326,10 +336,16 @@ class Interpreter {
         if (operand !is Value.NUMBER) error(line, "Operand must be a number.")
         else Result.Success(Unit)
 
-    private fun checkNumberOperands(line: Int, left: Value, right: Value): Result<Unit> =
+    private fun checkNumberOperands(
+        line: Int, 
+        left: Value, 
+        right: Value, 
+        op: (Double, Double) -> Value
+    ): Result<Value> =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
             error(line, "Operands must be numbers.")
-        else Result.Success(Unit)
+        else 
+            Result.Success(op(left.value, right.value))
 
     private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> =
         environment.getAt(name)
