@@ -151,7 +151,7 @@ class Resolver(private val interpreter: Interpreter) {
     private fun resolve(expr: Expr<Name>, context: Context): Result<Expr<Index>> =
         when (expr) {
             is Expr.Variable -> visitVariableExpr(expr.name, context).map { Expr.Variable(it) }
-            is Expr.Get -> resolve(expr.obj, context)
+            is Expr.Get -> resolve(expr.obj, context).map { obj -> Expr.Get(obj, expr.name) }
             is Expr.Set -> visitSetExpr(expr, context)
             is Expr.This -> visitThisExpr(expr, context)
             is Expr.Super -> visitSuperExpr(expr, context)
@@ -161,7 +161,10 @@ class Resolver(private val interpreter: Interpreter) {
             is Expr.Grouping -> resolve(expr.expression, context)
             is Expr.Literal -> Result.Success(Expr.Literal(expr.value))
             is Expr.Logical -> visitLogicalExpr(expr, context)
-            is Expr.Unary -> resolve(expr.right, context)
+            is Expr.Unary -> 
+                resolve(expr.right, context).map { right -> 
+                    Expr.Unary(expr.operator, expr.line, right) 
+                }
         }
 
     private fun visitVariableExpr(expr: Name, context: Context): Result<Index> =
@@ -204,7 +207,7 @@ class Resolver(private val interpreter: Interpreter) {
     private fun visitSetExpr(expr: Expr.Set<Name>, context: Context): Result<Expr<Index>> =
         resolve(expr.value, context).flatMap { value -> 
             resolve(expr.obj, context).map { obj -> 
-                Expr.Set(value, expr.name, obj)
+                Expr.Set(obj, expr.name, value)
             }
         }
 
