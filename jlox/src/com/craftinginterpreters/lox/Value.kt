@@ -9,7 +9,7 @@ sealed class Value(val printed: String) {
     data object NIL: Value("nil")
     data class FUNCTION(
         val name: String, 
-        val call: (Int, Globals, List<Value>) -> Result<Value>
+        val call: (Int, Globals, Memory, List<Value>) -> Result<Value>
     ): Value(name)
     data class CLASS(
         val name: String,
@@ -20,19 +20,22 @@ sealed class Value(val printed: String) {
         data class METHOD(
             val name: String,
             val arity: Int, 
-            val call: (Addr, Int, Globals, List<Value>) -> Result<Value>
+            val call: (Addr, Int, Globals, Memory, List<Value>) -> Result<Value>
         ) {
             fun bind(instance: Addr): FUNCTION = 
-                FUNCTION(name) { line, globals, args -> call(instance, line, globals, args) }
+                FUNCTION(name) { line, globals, memory, args -> 
+                    call(instance, line, globals, memory, args) 
+                }
         }
 
         fun construct(
             instance: Addr, 
             line: Int, 
             globals: Globals, 
+            memory: Memory,
             args: List<Value>
         ): Result<Value> = 
-            findMethod("init", instance)?.call(line, globals, args) ?: Result.Success(NIL)
+            findMethod("init", instance)?.call(line, globals, memory, args) ?: Result.Success(NIL)
 
         fun findMethod(name2: String, instance: Addr): FUNCTION? = 
             methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
