@@ -10,20 +10,55 @@ class Interpreter {
     private val globals: MutableMap<String, Addr> = mutableMapOf("clock" to Addr(0))
 
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
-        executeBlock(decls, Environment(), true) { _, _ -> Result.Success(Unit) }
+        executeGlobalBlock(decls, Environment()) { Result.Success(Unit) }
+
+    private fun <T> executeGlobalBlock(
+        decls: List<Decl<Index>>, 
+        environment: Environment,
+        cont: () -> Result<T>
+    ): Result<T> = 
+        if (decls.size == 0) 
+            cont()
+        else {
+            executeGlobalDeclaration(decls.first(), environment) { env ->
+                executeGlobalBlock(decls.drop(1), env, cont)
+            } 
+        }
+
+    private fun <T> executeGlobalDeclaration(
+        decl: Decl<Index>, 
+        environment: Environment,
+        cont: (Environment) -> Result<T>
+    ): Result<T> {
+        return when (decl) {
+            is Decl.Var ->         
+                evaluate(decl.initializer, environment) { value ->
+                    globals[decl.name.name] = alloc(value.copy())
+                    cont(environment)
+                }
+            is Decl.Class -> visitClassDecl(decl, environment, true, cont)
+            is Decl.Function -> {
+                val addr = alloc(Value.NIL)
+                globals[decl.name.name] = addr
+                assign(addr, makeFunction(decl, environment))
+                cont(environment)
+            }
+            is Decl.Statement -> 
+                executeStatement(decl.stmt, environment) { env, _ -> cont(env) }
+        }
+    }
 
     private fun <T> executeBlock(
         decls: List<Decl<Index>>, 
         environment: Environment,
-        isGlobal: Boolean,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> = 
         if (decls.size == 0) 
             cont(environment, null)
         else {
-            executeDeclaration(decls.first(), environment, isGlobal) { env, value ->
+            executeDeclaration(decls.first(), environment) { env, value ->
                 if (value == null) 
-                    executeBlock(decls.drop(1), env, isGlobal, cont)
+                    executeBlock(decls.drop(1), env, cont)
                 else 
                     cont(env, value)
             } 
@@ -32,30 +67,29 @@ class Interpreter {
     private fun <T> executeDeclaration(
         decl: Decl<Index>, 
         environment: Environment,
-        isGlobal: Boolean,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> {
         return when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, environment) { value ->
-                    cont(defineVar(isGlobal, decl.name, alloc(value.copy()), environment), null)
+                    cont(environment.define(decl.name.name, alloc(value.copy())), null)
                 }
-            is Decl.Class -> visitClassDecl(decl, environment, isGlobal, cont)
+            is Decl.Class -> visitClassDecl(decl, environment, false) { env -> cont(env, null) } 
             is Decl.Function -> {
                 val addr = alloc(Value.NIL)
-                val env = defineVar(isGlobal, decl.name, addr, environment)
+                val env = environment.define(decl.name.name, addr)
                 assign(addr, makeFunction(decl, env))
                 cont(env, null)
             }
             is Decl.Statement -> executeStatement(decl.stmt, environment, cont)
         }
     }
-
+            
     private fun <T> visitClassDecl(
         stmt: Decl.Class<Index>, 
         environment: Environment,
         isGlobal: Boolean,
-        cont: (Environment, Value?) -> Result<T>
+        cont: (Environment) -> Result<T>
     ): Result<T> {
         val scAddr = 
             stmt.superclass 
@@ -97,22 +131,10 @@ class Interpreter {
                 arity = arity ?: superclass?.arity ?: 0
                 val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
                 assign(classAddr, klass)
-                cont(environment1, null)
+                cont(environment1)
             }
         }
     }
-
-    private fun defineVar(
-        isGlobal: Boolean, 
-        name: Name, 
-        addr: Addr, 
-        environment: Environment
-    ): Environment = 
-        if (isGlobal) {
-            globals[name.name] = addr
-            environment
-        } else
-            environment.define(name.name, addr)
 
     private fun checkArgs(line: Int, args: List<Value>, params: List<Name>): Result<Unit> = 
         if (args.size != params.size)
@@ -136,7 +158,7 @@ class Interpreter {
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val environment = bindArgs(closure, arguments, declaration.params)
-                executeBlock(declaration.body, environment, false) { env, value -> 
+                executeBlock(declaration.body, environment) { env, value -> 
                     Result.Success(value ?: Value.NIL) }
             }
         }
@@ -150,7 +172,7 @@ class Interpreter {
                 val closure2 = closure.extend().define("this", instance)
                 val environment = bindArgs(closure2, arguments, declaration.params)
 
-                executeBlock(declaration.body, environment, false) { env, value ->
+                executeBlock(declaration.body, environment) { env, value ->
                     if (declaration.name.name == "init") 
                         closure2.getAt(Index.Local("this", 0, 0)).map { getValue(it) }
                     else 
@@ -173,7 +195,7 @@ class Interpreter {
                     cont(environment, null)
                 }
             is Stmt.Block -> 
-                executeBlock(stmt.statements, environment.extend(), false) { _, value ->
+                executeBlock(stmt.statements, environment.extend()) { _, value ->
                     cont(environment, value)
                 }
             is Stmt.If -> visitIfStmt(stmt, environment, cont)
