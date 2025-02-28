@@ -1,64 +1,64 @@
 package com.craftinginterpreters.lox
 
+typealias Globals = Map<String, Addr>
+
 class Interpreter {
-    private val clockFun = Value.FUNCTION("<native fn>") { line, args ->
+    private val clockFun = Value.FUNCTION("<native fn>") { line, _, args ->
         checkArgs(line, args, listOf()).map { _ ->
             Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
         }
     }
     private val memory: MutableList<Value> = mutableListOf(clockFun)
-    private val globals: MutableMap<String, Addr> = mutableMapOf("clock" to Addr(0))
 
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
-        executeGlobalBlock(decls, Environment()) { Result.Success(Unit) }
+        executeGlobalBlock(decls, mutableMapOf("clock" to Addr(0)), Environment())
 
-    private fun <T> executeGlobalBlock(
+    private fun executeGlobalBlock(
         decls: List<Decl<Index>>, 
-        environment: Environment,
-        cont: () -> Result<T>
-    ): Result<T> = 
+        globals: Globals,
+        environment: Environment
+    ): Result<Unit> = 
         if (decls.size == 0) 
-            cont()
-        else {
-            executeGlobalDeclaration(decls.first(), environment) { env ->
-                executeGlobalBlock(decls.drop(1), env, cont)
+            Result.Success(Unit)
+        else
+            executeGlobalDeclaration(decls.first(), globals, environment) { glbs ->
+                executeGlobalBlock(decls.drop(1), glbs, environment)
             } 
-        }
 
     private fun <T> executeGlobalDeclaration(
         decl: Decl<Index>, 
+        globals: Globals,
         environment: Environment,
-        cont: (Environment) -> Result<T>
-    ): Result<T> {
-        return when (decl) {
+        cont: (Globals) -> Result<T>
+    ): Result<T> =
+        when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, environment) { value ->
-                    globals[decl.name.name] = alloc(value.copy())
-                    cont(environment)
+                evaluate(decl.initializer, globals, environment) { value ->
+                    cont(globals + (decl.name.name to alloc(value.copy())))
                 }
-            is Decl.Class -> visitClassDecl(decl, environment, true, cont)
+            is Decl.Class -> 
+                visitClassDecl(decl, globals, environment, true) { glbs, _ -> cont(glbs) }
             is Decl.Function -> {
                 val addr = alloc(Value.NIL)
-                globals[decl.name.name] = addr
                 assign(addr, makeFunction(decl, environment))
-                cont(environment)
+                cont(globals + (decl.name.name to addr))
             }
             is Decl.Statement -> 
-                executeStatement(decl.stmt, environment) { env, _ -> cont(env) }
+                executeStatement(decl.stmt, globals, environment) { _, _ -> cont(globals) }
         }
-    }
 
     private fun <T> executeBlock(
         decls: List<Decl<Index>>, 
+        globals: Globals,
         environment: Environment,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> = 
         if (decls.size == 0) 
             cont(environment, null)
         else {
-            executeDeclaration(decls.first(), environment) { env, value ->
+            executeDeclaration(decls.first(), globals, environment) { env, value ->
                 if (value == null) 
-                    executeBlock(decls.drop(1), env, cont)
+                    executeBlock(decls.drop(1), globals, env, cont)
                 else 
                     cont(env, value)
             } 
@@ -66,43 +66,43 @@ class Interpreter {
 
     private fun <T> executeDeclaration(
         decl: Decl<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Environment, Value?) -> Result<T>
-    ): Result<T> {
-        return when (decl) {
+    ): Result<T> =
+        when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, environment) { value ->
+                evaluate(decl.initializer, globals, environment) { value ->
                     cont(environment.define(decl.name.name, alloc(value.copy())), null)
                 }
-            is Decl.Class -> visitClassDecl(decl, environment, false) { env -> cont(env, null) } 
+            is Decl.Class -> 
+                visitClassDecl(decl, globals, environment, false) { _, env -> cont(env, null) } 
             is Decl.Function -> {
                 val addr = alloc(Value.NIL)
                 val env = environment.define(decl.name.name, addr)
                 assign(addr, makeFunction(decl, env))
                 cont(env, null)
             }
-            is Decl.Statement -> executeStatement(decl.stmt, environment, cont)
+            is Decl.Statement -> executeStatement(decl.stmt, globals, environment, cont)
         }
-    }
             
     private fun <T> visitClassDecl(
         stmt: Decl.Class<Index>, 
+        globals: Globals,
         environment: Environment,
         isGlobal: Boolean,
-        cont: (Environment) -> Result<T>
+        cont: (Globals, Environment) -> Result<T>
     ): Result<T> {
         val scAddr = 
             stmt.superclass 
-                ?.let { lookUpVariableAddr(it, environment) }
+                ?.let { lookUpVariableAddr(it, globals, environment) }
                 ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
             val environment1 = 
-                if (isGlobal) {
-                    globals[stmt.name.name] = classAddr
-                    environment
-                } else
-                    environment.define(stmt.name.name, classAddr)
+                if (isGlobal) environment else environment.define(stmt.name.name, classAddr)
+            val globals1 = 
+                if (isGlobal) globals + (stmt.name.name to classAddr) else globals
 
             val environment2 = 
                 scAddr?.let { _ ->
@@ -131,7 +131,7 @@ class Interpreter {
                 arity = arity ?: superclass?.arity ?: 0
                 val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
                 assign(classAddr, klass)
-                cont(environment1)
+                cont(globals1, environment1)
             }
         }
     }
@@ -155,10 +155,10 @@ class Interpreter {
         declaration: Decl.Function<Index>, 
         closure: Environment
     ): Value.FUNCTION =
-        Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
+        Value.FUNCTION("<fn ${declaration.name.name}>") { line, globals, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val environment = bindArgs(closure, arguments, declaration.params)
-                executeBlock(declaration.body, environment) { env, value -> 
+                executeBlock(declaration.body, globals, environment) { env, value -> 
                     Result.Success(value ?: Value.NIL) }
             }
         }
@@ -167,12 +167,12 @@ class Interpreter {
         declaration: Decl.Function<Index>, 
         closure: Environment, 
     ): Value.CLASS.METHOD =
-        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, arguments ->
+        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, globals, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val closure2 = closure.extend().define("this", instance)
                 val environment = bindArgs(closure2, arguments, declaration.params)
 
-                executeBlock(declaration.body, environment) { env, value ->
+                executeBlock(declaration.body, globals, environment) { env, value ->
                     if (declaration.name.name == "init") 
                         closure2.getAt(Index.Local("this", 0, 0)).map { getValue(it) }
                     else 
@@ -183,25 +183,26 @@ class Interpreter {
 
     private fun <T> executeStatement(
         stmt: Stmt<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> {
         return when (stmt) {
             is Stmt.Expression -> 
-                evaluate(stmt.expression, environment) { _ -> cont(environment, null) }
+                evaluate(stmt.expression, globals, environment) { _ -> cont(environment, null) }
             is Stmt.Print ->
-                evaluate(stmt.expression, environment) { result -> 
+                evaluate(stmt.expression, globals, environment) { result -> 
                     println(result.printed)
                     cont(environment, null)
                 }
             is Stmt.Block -> 
-                executeBlock(stmt.statements, environment.extend()) { _, value ->
+                executeBlock(stmt.statements, globals, environment.extend()) { _, value ->
                     cont(environment, value)
                 }
-            is Stmt.If -> visitIfStmt(stmt, environment, cont)
-            is Stmt.While -> visitWhileStmt(stmt, environment, cont)
+            is Stmt.If -> visitIfStmt(stmt, globals, environment, cont)
+            is Stmt.While -> visitWhileStmt(stmt, globals, environment, cont)
             is Stmt.Return -> 
-                stmt.value?.let { evaluate(it, environment) { 
+                stmt.value?.let { evaluate(it, globals, environment) { 
                     cont(environment, it) } }
                     ?: cont(environment, Value.NIL)
         }
@@ -209,26 +210,28 @@ class Interpreter {
 
     private fun <T> visitIfStmt(
         stmt: Stmt.If<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> =
-        evaluate(stmt.condition, environment) { cond -> 
+        evaluate(stmt.condition, globals, environment) { cond -> 
             if (isTruthy(cond))
-                executeStatement(stmt.thenBranch, environment, cont)
+                executeStatement(stmt.thenBranch, globals, environment, cont)
             else
-                executeStatement(stmt.elseBranch, environment, cont)
+                executeStatement(stmt.elseBranch, globals, environment, cont)
         }
 
     private fun <T> visitWhileStmt(
         stmt: Stmt.While<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> =
-        evaluate(stmt.condition, environment) { cond -> 
+        evaluate(stmt.condition, globals, environment) { cond -> 
             if (isTruthy(cond))
-                executeStatement(stmt.body, environment) { _, value -> 
+                executeStatement(stmt.body, globals, environment) { _, value -> 
                     if (value != null) cont(environment, value)
-                    else visitWhileStmt(stmt, environment, cont)
+                    else visitWhileStmt(stmt, globals, environment, cont)
                 }
             else
                 cont(environment, null)
@@ -236,30 +239,32 @@ class Interpreter {
 
     private fun <T> evaluate(
         expr: Expr<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
         when (expr) {
             is Expr.Literal -> cont(Value.fromLiteral(expr.value))
-            is Expr.Grouping -> evaluate(expr.expression, environment, cont)
-            is Expr.Unary -> visitUnaryExpr(expr, environment, cont)
-            is Expr.Binary -> visitBinaryExpr(expr, environment, cont)
-            is Expr.Variable -> lookUpVariable(expr.name, environment, cont)
-            is Expr.Assign -> visitAssignExpr(expr, environment, cont)
-            is Expr.Logical -> visitLogicalExpr(expr, environment, cont)
-            is Expr.Call -> visitCallExpr(expr, environment, cont)
-            is Expr.Get -> visitGetExpr(expr, environment, cont)
-            is Expr.Set -> visitSetExpr(expr, environment, cont)
-            is Expr.This -> lookUpVariable(expr.name, environment, cont)
-            is Expr.Super -> visitSuperExpr(expr, environment, cont)
+            is Expr.Grouping -> evaluate(expr.expression, globals, environment, cont)
+            is Expr.Unary -> visitUnaryExpr(expr, globals, environment, cont)
+            is Expr.Binary -> visitBinaryExpr(expr, globals, environment, cont)
+            is Expr.Variable -> lookUpVariable(expr.name, globals, environment, cont)
+            is Expr.Assign -> visitAssignExpr(expr, globals, environment, cont)
+            is Expr.Logical -> visitLogicalExpr(expr, globals, environment, cont)
+            is Expr.Call -> visitCallExpr(expr, globals, environment, cont)
+            is Expr.Get -> visitGetExpr(expr, globals, environment, cont)
+            is Expr.Set -> visitSetExpr(expr, globals, environment, cont)
+            is Expr.This -> lookUpVariable(expr.name, globals, environment, cont)
+            is Expr.Super -> visitSuperExpr(expr, globals, environment, cont)
         }
 
     private fun <T> visitUnaryExpr(
         expr: Expr.Unary<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.right, environment) { right -> 
+        evaluate(expr.right, globals, environment) { right -> 
             when (expr.operator) {
             Unop.Neg ->
                 checkNumberOperand(expr.line, right).flatMap { _ ->
@@ -271,11 +276,12 @@ class Interpreter {
 
     private fun <T> visitBinaryExpr(
         expr: Expr.Binary<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.left, environment) { left -> 
-            evaluate(expr.right, environment) { right ->
+        evaluate(expr.left, globals, environment) { left -> 
+            evaluate(expr.right, globals, environment) { right ->
                 when (expr.operator) {
                 Binop.Plus ->
                     if (left is Value.NUMBER && right is Value.NUMBER)
@@ -313,11 +319,12 @@ class Interpreter {
 
     private fun <T> visitAssignExpr(
         expr: Expr.Assign<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.value, environment) { value -> 
-            lookUpVariableAddr(expr.name, environment).flatMap { addr ->
+        evaluate(expr.value, globals, environment) { value -> 
+            lookUpVariableAddr(expr.name, globals, environment).flatMap { addr ->
                 assign(addr, value)
                 cont(value)
             }
@@ -325,32 +332,34 @@ class Interpreter {
 
     private fun <T> visitLogicalExpr(
         expr: Expr.Logical<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.left, environment) { left -> 
+        evaluate(expr.left, globals, environment) { left -> 
             when (expr.operator) {
                 LogicalOp.And -> 
                     if (!isTruthy(left)) cont(left) 
-                    else evaluate(expr.right, environment, cont)
+                    else evaluate(expr.right, globals, environment, cont)
                 LogicalOp.Or -> 
                     if (isTruthy(left)) cont(left) 
-                    else evaluate(expr.right, environment, cont)
+                    else evaluate(expr.right, globals, environment, cont)
             }
         }
 
     private fun <T> visitCallExpr(
         expr: Expr.Call<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.callee, environment) { callee -> 
+        evaluate(expr.callee, globals, environment) { callee -> 
             expr.arguments
-                .map { evaluate(it, environment) { Result.Success(it) } }
+                .map { evaluate(it, globals, environment) { Result.Success(it) } }
                 .these()
                 .flatMap { args ->
                     when (callee) {
-                    is Value.FUNCTION -> callee.call(expr.line, args).flatMap(cont)
+                    is Value.FUNCTION -> callee.call(expr.line, globals, args).flatMap(cont)
                     is Value.CLASS -> 
                         if (args.size != callee.arity)
                             error(
@@ -361,7 +370,7 @@ class Interpreter {
                             val instanceAddr = alloc(Value.NIL)
                             val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
                             assign(instanceAddr, instance)
-                            callee.construct(instanceAddr, expr.line, args)
+                            callee.construct(instanceAddr, expr.line, globals, args)
                                 .map { _ -> instance }
                                 .flatMap(cont)
                         }
@@ -373,10 +382,11 @@ class Interpreter {
 
     private fun <T> visitGetExpr(
         expr: Expr.Get<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.obj, environment) { obj -> 
+        evaluate(expr.obj, globals, environment) { obj -> 
             when (obj) {
             is Value.INSTANCE ->
                 obj.get(expr.name.name, expr.name.line)
@@ -387,12 +397,13 @@ class Interpreter {
         }
 
     private fun <T> visitSetExpr(
-        expr: Expr.Set<Index>, 
+        expr: Expr.Set<Index>,  
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        evaluate(expr.obj, environment) { obj -> 
-            evaluate(expr.value, environment) { value -> 
+        evaluate(expr.obj, globals, environment) { obj -> 
+            evaluate(expr.value, globals, environment) { value -> 
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
@@ -407,10 +418,11 @@ class Interpreter {
 
     private fun <T> visitSuperExpr(
         expr: Expr.Super<Index>, 
+        globals: Globals,
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        lookUpVariable(expr.name, environment) { sc -> 
+        lookUpVariable(expr.name, globals, environment) { sc -> 
             val superclass = (sc as Value.CLASS).superclass!!
             environment.getAt(Index.Local("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
                 superclass.findMethod(expr.method.name, objAddr)
@@ -440,7 +452,11 @@ class Interpreter {
         else 
             Result.Success(op(left.value, right.value))
 
-    private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> =
+    private fun lookUpVariableAddr(
+        name: Index, 
+        globals: Globals, 
+        environment: Environment
+    ): Result<Addr> =
         when (name) {
         is Index.Local -> environment.getAt(name)
         is Index.Global -> 
@@ -450,10 +466,11 @@ class Interpreter {
 
     private fun <T> lookUpVariable(
         name: Index, 
+        globals: Globals, 
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        lookUpVariableAddr(name, environment).flatMap { cont(getValue(it)) }
+        lookUpVariableAddr(name, globals, environment).flatMap { cont(getValue(it)) }
 
     fun alloc(value: Value): Addr {
         memory.add(value)

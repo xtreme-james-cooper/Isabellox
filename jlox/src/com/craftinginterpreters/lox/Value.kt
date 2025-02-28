@@ -7,20 +7,31 @@ sealed class Value(val printed: String) {
     data class NUMBER(val value: Double): Value(value.printed())
     data class STRING(val value: String): Value(value)
     data object NIL: Value("nil")
-    data class FUNCTION(val name: String, val call: (Int, List<Value>) -> Result<Value>): Value(name)
+    data class FUNCTION(
+        val name: String, 
+        val call: (Int, Globals, List<Value>) -> Result<Value>
+    ): Value(name)
     data class CLASS(
         val name: String,
         val arity: Int,
         val superclass: CLASS?,
         val methods: Map<String, CLASS.METHOD>
     ) : Value(name) {
-        data class METHOD(val name: String, val call: (Addr, Int, List<Value>) -> Result<Value>) {
+        data class METHOD(
+            val name: String, 
+            val call: (Addr, Int, Globals, List<Value>) -> Result<Value>
+        ) {
             fun bind(instance: Addr): FUNCTION = 
-                FUNCTION(name) { line, args -> call(instance, line, args) }
+                FUNCTION(name) { line, globals, args -> call(instance, line, globals, args) }
         }
 
-        fun construct(instance: Addr, line: Int, args: List<Value>): Result<Value> = 
-            findMethod("init", instance)?.call(line, args) ?: Result.Success(NIL)
+        fun construct(
+            instance: Addr, 
+            line: Int, 
+            globals: Globals, 
+            args: List<Value>
+        ): Result<Value> = 
+            findMethod("init", instance)?.call(line, globals, args) ?: Result.Success(NIL)
 
         fun findMethod(name2: String, instance: Addr): FUNCTION? = 
             methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
