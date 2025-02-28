@@ -12,14 +12,14 @@ class Interpreter {
         }
     }
 
-    fun interpret(decls: List<Decl<Index>>): Result<Unit> {
-        val globals = Environment().define("clock", alloc(clockFun))
-        return executeBlock(decls, globals).map { _ -> Unit }
-    }
+    private var globals: MutableMap<String, Addr> = mutableMapOf("clock" to alloc(clockFun))
+
+    fun interpret(decls: List<Decl<Index>>): Result<Unit> =
+        executeBlock(decls, Environment(), true).map { _ -> Unit }
 
     private fun executeStatement(
         stmt: Stmt<Index>, 
-        environment: Environment
+        environment: Environment,
     ): Result<Pair<Environment, Value?>> {
         return when (stmt) {
             is Stmt.Expression -> 
@@ -30,7 +30,7 @@ class Interpreter {
                     Pair(environment, null)
                 }
             is Stmt.Block -> 
-                executeBlock(stmt.statements, Environment(environment)).map { result ->
+                executeBlock(stmt.statements, Environment(environment), false).map { result ->
                     Pair(environment, result.second)
                 }
             is Stmt.If -> visitIfStmt(stmt, environment)
@@ -68,25 +68,28 @@ class Interpreter {
 
     private fun executeBlock(
         decls: List<Decl<Index>>, 
-        environment: Environment
+        environment: Environment,
+        isGlobal: Boolean
     ): Result<Pair<Environment, Value?>> = 
         decls.fold(Result.Success(Pair(environment, null))) { 
             acc: Result<Pair<Environment, Value?>>, t -> 
                 if (acc is Result.Success && acc.value.second == null) 
-                    executeDeclaration(t, acc.value.first) 
+                    executeDeclaration(t, acc.value.first, isGlobal) 
                 else acc
             }
 
     private fun executeDeclaration(
         decl: Decl<Index>, 
-        environment: Environment
+        environment: Environment,
+        isGlobal: Boolean
     ): Result<Pair<Environment, Value?>> {
         return when (decl) {
-            is Decl.Var -> visitVarDecl(decl, environment).map { env -> Pair(env, null) }
-            is Decl.Class -> visitClassDecl(decl, environment).map { env -> Pair(env, null) }
+            is Decl.Var -> visitVarDecl(decl, environment, isGlobal).map { env -> Pair(env, null) }
+            is Decl.Class -> 
+                visitClassDecl(decl, environment, isGlobal).map { env -> Pair(env, null) }
             is Decl.Function -> {
                 val addr = alloc(Value.NIL)
-                val env = environment.define(decl.name.name, addr)
+                val env = defineVar(isGlobal, decl.name, addr, environment)
                 assign(addr, makeFunction(decl, env))
                 Result.Success(Pair(env, null))
             }
@@ -94,14 +97,19 @@ class Interpreter {
         }
     }
 
-    private fun visitVarDecl(stmt: Decl.Var<Index>, environment: Environment): Result<Environment> =
+    private fun visitVarDecl(
+        stmt: Decl.Var<Index>, 
+        environment: Environment,
+        isGlobal: Boolean
+    ): Result<Environment> =
         evaluate(stmt.initializer, environment).map { value ->
-            environment.define(stmt.name.name, alloc(value.copy()))
+            defineVar(isGlobal, stmt.name, alloc(value.copy()), environment)
         }
 
     private fun visitClassDecl(
         stmt: Decl.Class<Index>, 
-        environment: Environment
+        environment: Environment,
+        isGlobal: Boolean
     ): Result<Environment> {
         val scAddr = 
             stmt.superclass 
@@ -109,7 +117,7 @@ class Interpreter {
                 ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
-            val environment1 = environment.define(stmt.name.name, classAddr)
+            val environment1 = defineVar(isGlobal, stmt.name, classAddr, environment)
 
             val environment2 = 
                 scAddr?.let { _ ->
@@ -143,6 +151,18 @@ class Interpreter {
         }
     }
 
+    private fun defineVar(
+        isGlobal: Boolean, 
+        name: Name, 
+        addr: Addr, 
+        environment: Environment
+    ): Environment = 
+        if (isGlobal) {
+            globals[name.name] = addr
+            environment
+        } else
+            environment.define(name.name, addr)
+
     private fun checkArgs(line: Int, args: List<Value>, params: List<Name>): Result<Unit> = 
         if (args.size != params.size)
             error(line, "Expected ${params.size} arguments but got ${args.size}.")
@@ -165,7 +185,7 @@ class Interpreter {
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val environment = bindArgs(closure, arguments, declaration.params)
-                this.executeBlock(declaration.body, environment)
+                this.executeBlock(declaration.body, environment, false)
                     .flatMap { result -> Result.Success(result.second ?: Value.NIL) }
             }
         }
@@ -179,9 +199,9 @@ class Interpreter {
                 val closure2 = closure.extend().define("this", instance)
                 val environment = bindArgs(closure2, arguments, declaration.params)
 
-                this.executeBlock(declaration.body, environment).flatMap { result ->
+                this.executeBlock(declaration.body, environment, false).flatMap { result ->
                     if (declaration.name.name == "init") 
-                        closure2.getAt(Index("this", 0, 0)).map { getValue(it) }
+                        closure2.getAt(Index.Local("this", 0, 0)).map { getValue(it) }
                     else 
                         Result.Success(result.second ?: Value.NIL)
                 }
@@ -320,9 +340,9 @@ class Interpreter {
         }
 
     private fun visitSuperExpr(expr: Expr.Super<Index>, environment: Environment): Result<Value> =
-        environment.getAt(expr.name).flatMap { scAddr -> 
+        lookUpVariableAddr(expr.name, environment).flatMap { scAddr -> 
             val superclass = (getValue(scAddr) as Value.CLASS).superclass!!
-            environment.getAt(Index("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
+            environment.getAt(Index.Local("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
                 superclass.findMethod(expr.method.name, objAddr)
                     ?.let { Result.Success(it) } 
                     ?: error(
@@ -351,7 +371,12 @@ class Interpreter {
             Result.Success(op(left.value, right.value))
 
     private fun lookUpVariableAddr(name: Index, environment: Environment): Result<Addr> =
-        environment.getAt(name)
+        when (name) {
+        is Index.Local -> environment.getAt(name)
+        is Index.Global -> 
+            globals[name.name]?.let { Result.Success(it) } 
+                ?: error(name.line, "Undefined variable '${name.name}'.")
+        }
 
     private fun lookUpVariable(name: Index, environment: Environment): Result<Value> =
         lookUpVariableAddr(name, environment).map { getValue(it) }

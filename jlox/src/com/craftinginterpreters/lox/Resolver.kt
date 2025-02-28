@@ -2,6 +2,11 @@ package com.craftinginterpreters.lox
 
 import java.util.*
 
+sealed class Index(val name: String, val depth: Int, val line: Int) {
+    data class Local(val n: String, val d: Int, val l: Int): Index(n, d, l)
+    data class Global(val n: String, val l: Int): Index(n, 0, l)
+}
+
 object Resolver {
 
     public enum class FunctionType {
@@ -261,10 +266,10 @@ object Resolver {
     private fun resolveLocal(name: Name, context: Context): Index {
         for (i in context.scopes.indices.reversed()) {
             if (context.scopes[i].containsKey(name.name)) {
-                return Index(name.name, context.scopes.size - 1 - i, name.line)
+                return Index.Local(name.name, context.scopes.size - 1 - i, name.line)
             }
         }
-        return Index(name.name, context.scopes.size, name.line)
+        return Index.Global(name.name, name.line)
     }
 
     fun error(name: String, line: Int, message: String): Result<Nothing> = 

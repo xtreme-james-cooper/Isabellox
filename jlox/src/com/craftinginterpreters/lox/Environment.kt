@@ -1,7 +1,6 @@
 package com.craftinginterpreters.lox
 
 data class Addr(val rawAddr: Int)
-data class Index(val name: String, val depth: Int, val line: Int)
 
 class Environment(
     val enclosing: Environment? = null,
@@ -13,7 +12,7 @@ class Environment(
     fun extend(): Environment =
         Environment(this, mapOf())
 
-    fun getAt(name: Index): Result<Addr> = 
+    fun getAt(name: Index.Local): Result<Addr> = 
         ancestor(name.depth).addresses[name.name]?.let { Result.Success(it) } ?:
             Interpreter.error(name.line, "Undefined variable '${name.name}'.")
 
