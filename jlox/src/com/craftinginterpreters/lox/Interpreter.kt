@@ -12,59 +12,6 @@ class Interpreter {
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
         executeBlock(decls, Environment(), true) { _, _ -> Result.Success(Unit) }
 
-    private fun <T> executeStatement(
-        stmt: Stmt<Index>, 
-        environment: Environment,
-        cont: (Environment, Value?) -> Result<T>
-    ): Result<T> {
-        return when (stmt) {
-            is Stmt.Expression -> 
-                evaluate(stmt.expression, environment) { _ -> cont(environment, null) }
-            is Stmt.Print ->
-                evaluate(stmt.expression, environment) { result -> 
-                    println(result.printed)
-                    cont(environment, null)
-                }
-            is Stmt.Block -> 
-                executeBlock(stmt.statements, environment.extend(), false) { _, value ->
-                    cont(environment, value)
-                }
-            is Stmt.If -> visitIfStmt(stmt, environment, cont)
-            is Stmt.While -> visitWhileStmt(stmt, environment, cont)
-            is Stmt.Return -> 
-                stmt.value?.let { evaluate(it, environment) { 
-                    cont(environment, it) } }
-                    ?: cont(environment, Value.NIL)
-        }
-    }
-
-    private fun <T> visitIfStmt(
-        stmt: Stmt.If<Index>, 
-        environment: Environment,
-        cont: (Environment, Value?) -> Result<T>
-    ): Result<T> =
-        evaluate(stmt.condition, environment) { cond -> 
-            if (isTruthy(cond))
-                executeStatement(stmt.thenBranch, environment, cont)
-            else
-                executeStatement(stmt.elseBranch, environment, cont)
-        }
-
-    private fun <T> visitWhileStmt(
-        stmt: Stmt.While<Index>, 
-        environment: Environment,
-        cont: (Environment, Value?) -> Result<T>
-    ): Result<T> =
-        evaluate(stmt.condition, environment) { cond -> 
-            if (isTruthy(cond))
-                executeStatement(stmt.body, environment) { _, value -> 
-                    if (value != null) cont(environment, value)
-                    else visitWhileStmt(stmt, environment, cont)
-                }
-            else
-                cont(environment, null)
-        }
-
     private fun <T> executeBlock(
         decls: List<Decl<Index>>, 
         environment: Environment,
@@ -89,7 +36,10 @@ class Interpreter {
         cont: (Environment, Value?) -> Result<T>
     ): Result<T> {
         return when (decl) {
-            is Decl.Var -> visitVarDecl(decl, environment, isGlobal, cont)
+            is Decl.Var ->         
+                evaluate(decl.initializer, environment) { value ->
+                    cont(defineVar(isGlobal, decl.name, alloc(value.copy()), environment), null)
+                }
             is Decl.Class -> visitClassDecl(decl, environment, isGlobal, cont)
             is Decl.Function -> {
                 val addr = alloc(Value.NIL)
@@ -100,16 +50,6 @@ class Interpreter {
             is Decl.Statement -> executeStatement(decl.stmt, environment, cont)
         }
     }
-
-    private fun <T> visitVarDecl(
-        stmt: Decl.Var<Index>, 
-        environment: Environment,
-        isGlobal: Boolean,
-        cont: (Environment, Value?) -> Result<T>
-    ): Result<T> =
-        evaluate(stmt.initializer, environment) { value ->
-            cont(defineVar(isGlobal, stmt.name, alloc(value.copy()), environment), null)
-        }
 
     private fun <T> visitClassDecl(
         stmt: Decl.Class<Index>, 
@@ -123,7 +63,12 @@ class Interpreter {
                 ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
-            val environment1 = defineVar(isGlobal, stmt.name, classAddr, environment)
+            val environment1 = 
+                if (isGlobal) {
+                    globals[stmt.name.name] = classAddr
+                    environment
+                } else
+                    environment.define(stmt.name.name, classAddr)
 
             val environment2 = 
                 scAddr?.let { _ ->
@@ -212,6 +157,59 @@ class Interpreter {
                         Result.Success(value ?: Value.NIL)
                 }
             }
+        }
+
+    private fun <T> executeStatement(
+        stmt: Stmt<Index>, 
+        environment: Environment,
+        cont: (Environment, Value?) -> Result<T>
+    ): Result<T> {
+        return when (stmt) {
+            is Stmt.Expression -> 
+                evaluate(stmt.expression, environment) { _ -> cont(environment, null) }
+            is Stmt.Print ->
+                evaluate(stmt.expression, environment) { result -> 
+                    println(result.printed)
+                    cont(environment, null)
+                }
+            is Stmt.Block -> 
+                executeBlock(stmt.statements, environment.extend(), false) { _, value ->
+                    cont(environment, value)
+                }
+            is Stmt.If -> visitIfStmt(stmt, environment, cont)
+            is Stmt.While -> visitWhileStmt(stmt, environment, cont)
+            is Stmt.Return -> 
+                stmt.value?.let { evaluate(it, environment) { 
+                    cont(environment, it) } }
+                    ?: cont(environment, Value.NIL)
+        }
+    }
+
+    private fun <T> visitIfStmt(
+        stmt: Stmt.If<Index>, 
+        environment: Environment,
+        cont: (Environment, Value?) -> Result<T>
+    ): Result<T> =
+        evaluate(stmt.condition, environment) { cond -> 
+            if (isTruthy(cond))
+                executeStatement(stmt.thenBranch, environment, cont)
+            else
+                executeStatement(stmt.elseBranch, environment, cont)
+        }
+
+    private fun <T> visitWhileStmt(
+        stmt: Stmt.While<Index>, 
+        environment: Environment,
+        cont: (Environment, Value?) -> Result<T>
+    ): Result<T> =
+        evaluate(stmt.condition, environment) { cond -> 
+            if (isTruthy(cond))
+                executeStatement(stmt.body, environment) { _, value -> 
+                    if (value != null) cont(environment, value)
+                    else visitWhileStmt(stmt, environment, cont)
+                }
+            else
+                cont(environment, null)
         }
 
     private fun <T> evaluate(
