@@ -3,7 +3,7 @@ package com.craftinginterpreters.lox
 typealias Globals = Map<String, Addr>
 typealias Memory = MutableList<Value>
 
-class Interpreter {
+object Interpreter {
     private val clockFun = Value.FUNCTION("<native fn>") { line, _, _, args, cont ->
         checkArgs(line, args, listOf()).map { _ ->
             cont(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
@@ -36,14 +36,14 @@ class Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { value ->
-                    cont(globals + (decl.name.name to alloc(memory, value.copy())))
+                    memory.add(value.copy())
+                    cont(globals + (decl.name.name to Addr(memory.size - 1)))
                 }
             is Decl.Class -> 
                 visitClassDecl(decl, globals, environment, memory, true) { glbs, _ -> cont(glbs) }
             is Decl.Function -> {
-                val addr = alloc(memory, Value.NIL)
-                assign(memory, addr, makeFunction(decl, environment))
-                cont(globals + (decl.name.name to addr))
+                memory.add(makeFunction(decl, environment))
+                cont(globals + (decl.name.name to Addr(memory.size - 1)))
             }
             is Decl.Statement -> 
                 executeStatement(decl.stmt, globals, environment, memory) { _, _ -> cont(globals) }
@@ -77,16 +77,17 @@ class Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { value ->
-                    cont(environment.define(decl.name.name, alloc(memory, value.copy())), null)
+                    memory.add(value.copy())
+                    cont(environment.define(decl.name.name, Addr(memory.size - 1)), null)
                 }
             is Decl.Class -> 
                 visitClassDecl(decl, globals, environment, memory, false) { _, env -> 
                     cont(env, null) 
                 } 
             is Decl.Function -> {
-                val addr = alloc(memory, Value.NIL)
+                val addr = Addr(memory.size)
                 val env = environment.define(decl.name.name, addr)
-                assign(memory, addr, makeFunction(decl, env))
+                memory.add(makeFunction(decl, env))
                 cont(env, null)
             }
             is Decl.Statement -> executeStatement(decl.stmt, globals, environment, memory, cont)
@@ -100,7 +101,7 @@ class Interpreter {
         isGlobal: Boolean,
         cont: (Globals, Environment) -> Result<Unit>
     ): Result<Unit> {
-        val classAddr = alloc(memory, Value.NIL)
+        val classAddr = Addr(memory.size)
         val environment1 = 
             if (isGlobal) environment else environment.define(stmt.name.name, classAddr)
         val globals1 = 
@@ -135,7 +136,7 @@ class Interpreter {
                 superclass, 
                 methods
             )
-            assign(memory, classAddr, klass)
+            memory.add(klass)
             cont(globals1, environment1)
         }
     }
@@ -153,7 +154,8 @@ class Interpreter {
         params: List<Name>
     ): Environment = 
         params.zip(arguments).fold(environment.extend()) { env, pa -> 
-            env.define(pa.first.name, alloc(memory, pa.second.copy()))
+            memory.add(pa.second.copy())
+            env.define(pa.first.name, Addr(memory.size - 1))
         }
 
     private fun makeFunction(
@@ -342,7 +344,7 @@ class Interpreter {
     ): Result<Unit> =
         evaluate(expr.value, globals, environment, memory) { value -> 
             lookUpVariableAddr(expr.name, globals, environment) { addr ->
-                assign(memory, addr, value)
+                memory[addr.rawAddr] = value
                 cont(value)
             }
         }
@@ -383,9 +385,9 @@ class Interpreter {
                             "Expected ${callee.arity} arguments but got ${args.size}."
                         )
                     else {
-                        val instanceAddr = alloc(memory, Value.NIL)
+                        val instanceAddr = Addr(memory.size)
                         val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
-                        assign(memory, instanceAddr, instance)
+                        memory.add(instance)
                         callee.construct(instanceAddr, expr.line, globals, memory, args) { _ ->
                             cont(instance) 
                         } 
@@ -441,7 +443,7 @@ class Interpreter {
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
-                    assign(memory, updated.thisAddr, updated)
+                    memory[updated.thisAddr.rawAddr] = updated
                     cont(value)
                 }
                 else -> error(expr.name.line, "Only instances have fields.")
@@ -512,11 +514,6 @@ class Interpreter {
     ): Result<T> =
         lookUpVariableAddr(name, globals, environment) { cont(getValue(memory, it)) }
 
-    private fun alloc(memory: Memory, value: Value): Addr {
-        memory.add(value)
-        return Addr(memory.size - 1)
-    }
-
     private fun getValue(memory: Memory, addr: Addr): Value = 
         rootValue(memory, memory[addr.rawAddr]!!)
 
@@ -525,10 +522,6 @@ class Interpreter {
             is Value.POINTER -> getValue(memory, value.value)
             else -> value
         }
-
-    private fun assign(memory: Memory, addr: Addr, value: Value) {
-        memory[addr.rawAddr] = value
-    }
 
     private fun error(line: Int, message: String): Result<Nothing> = 
         Result.Error("$message\n[line $line]")
