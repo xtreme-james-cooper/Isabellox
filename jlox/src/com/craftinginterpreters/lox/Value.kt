@@ -9,7 +9,9 @@ sealed class Value(val printed: String) {
     data object NIL: Value("nil")
     data class FUNCTION(
         val name: String, 
-        val call: (Int, Globals, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> Result<Unit>
+        val call: 
+            (Int, Environment, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> 
+                Result<Unit>
     ): Value(name)
     data class CLASS(
         val name: String,
@@ -21,7 +23,7 @@ sealed class Value(val printed: String) {
             val name: String,
             val arity: Int, 
             val call: 
-                (Addr, Int, Globals, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> 
+                (Addr, Int, Environment, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> 
                     Result<Unit>
         ) {
             fun bind(instance: Addr): FUNCTION = 
@@ -33,7 +35,7 @@ sealed class Value(val printed: String) {
         fun construct(
             instance: Addr, 
             line: Int, 
-            globals: Globals, 
+            globals: Environment, 
             memory: Memory,
             args: List<Value>,
             cont: (Memory, Value) -> Result<Unit>
