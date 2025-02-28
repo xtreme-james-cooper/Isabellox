@@ -3,14 +3,15 @@ package com.craftinginterpreters.lox
 data class Addr(val rawAddr: Int)
 
 class Environment(
-    val enclosing: Environment? = null,
-    val addresses: Map<String, Addr> = mapOf()
+    private val enclosing: Environment?,
+    private val addresses: Map<String, Addr>
 ) {
+    constructor() : this(null, mapOf())
+
     fun define(name: String, addr: Addr): Environment =
         Environment(enclosing, addresses + (name to addr))
 
-    fun extend(): Environment =
-        Environment(this, mapOf())
+    fun extend(): Environment = Environment(this, mapOf())
 
     fun getAt(name: Index.Local): Result<Addr> = 
         ancestor(name.depth).addresses[name.name]?.let { Result.Success(it) } ?:

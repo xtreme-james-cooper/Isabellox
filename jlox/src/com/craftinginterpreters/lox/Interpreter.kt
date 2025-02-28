@@ -1,18 +1,13 @@
 package com.craftinginterpreters.lox
 
-import kotlin.collections.ArrayList
-import kotlin.collections.HashMap
-import kotlin.jvm.optionals.getOrDefault
-
 class Interpreter {
-    private val memory: MutableList<Value> = ArrayList()
     private val clockFun = Value.FUNCTION("<native fn>") { line, args ->
         checkArgs(line, args, listOf()).map { _ ->
             Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0)
         }
     }
-
-    private var globals: MutableMap<String, Addr> = mutableMapOf("clock" to alloc(clockFun))
+    private val memory: MutableList<Value> = mutableListOf(clockFun)
+    private val globals: MutableMap<String, Addr> = mutableMapOf("clock" to Addr(0))
 
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
         executeBlock(decls, Environment(), true).map { _ -> Unit }
@@ -30,7 +25,7 @@ class Interpreter {
                     Pair(environment, null)
                 }
             is Stmt.Block -> 
-                executeBlock(stmt.statements, Environment(environment), false).map { result ->
+                executeBlock(stmt.statements, environment.extend(), false).map { result ->
                     Pair(environment, result.second)
                 }
             is Stmt.If -> visitIfStmt(stmt, environment)
@@ -174,7 +169,7 @@ class Interpreter {
         arguments: List<Value>, 
         params: List<Name>
     ): Environment = 
-        params.zip(arguments).fold(Environment(environment)) { env, pa -> 
+        params.zip(arguments).fold(environment.extend()) { env, pa -> 
             env.define(pa.first.name, alloc(pa.second.copy()))
         }
 
