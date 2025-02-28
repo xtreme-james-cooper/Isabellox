@@ -1,7 +1,6 @@
 package com.craftinginterpreters.lox
 
 typealias Globals = Map<String, Addr>
-typealias Memory = MutableList<Value>
 
 object Interpreter {
     private val clockFun = Value.FUNCTION("<native fn>") { line, _, _, args, cont ->
@@ -10,8 +9,10 @@ object Interpreter {
         }
     }
 
+    val initialMem = Memory(1, mutableMapOf(Addr(0) to clockFun))
+
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
-        executeGlobalBlock(decls, mapOf("clock" to Addr(0)), Environment(), mutableListOf(clockFun))
+        executeGlobalBlock(decls, mapOf("clock" to Addr(0)), Environment(), initialMem)
 
     private fun executeGlobalBlock(
         decls: List<Decl<Index>>, 
@@ -36,14 +37,14 @@ object Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { value ->
-                    memory.add(value.copy())
-                    cont(globals + (decl.name.name to Addr(memory.size - 1)))
+                    val (addr, memory2) = memory.add(value.copy())
+                    cont(globals + (decl.name.name to addr))
                 }
             is Decl.Class -> 
                 visitClassDecl(decl, globals, environment, memory, true) { glbs, _ -> cont(glbs) }
             is Decl.Function -> {
-                memory.add(makeFunction(decl, environment))
-                cont(globals + (decl.name.name to Addr(memory.size - 1)))
+                val (addr, memory2) = memory.add(makeFunction(decl, environment))
+                cont(globals + (decl.name.name to addr))
             }
             is Decl.Statement -> 
                 executeStatement(decl.stmt, globals, environment, memory) { _, _ -> cont(globals) }
@@ -77,8 +78,8 @@ object Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { value ->
-                    memory.add(value.copy())
-                    cont(environment.define(decl.name.name, Addr(memory.size - 1)), null)
+                    val (addr, memory2) = memory.add(value.copy())
+                    cont(environment.define(decl.name.name, addr), null)
                 }
             is Decl.Class -> 
                 visitClassDecl(decl, globals, environment, memory, false) { _, env -> 
@@ -154,8 +155,8 @@ object Interpreter {
         params: List<Name>
     ): Environment = 
         params.zip(arguments).fold(environment.extend()) { env, pa -> 
-            memory.add(pa.second.copy())
-            env.define(pa.first.name, Addr(memory.size - 1))
+            val (addr, memory2) = memory.add(pa.second.copy())
+            env.define(pa.first.name, addr)
         }
 
     private fun makeFunction(
@@ -344,7 +345,7 @@ object Interpreter {
     ): Result<Unit> =
         evaluate(expr.value, globals, environment, memory) { value -> 
             lookUpVariableAddr(expr.name, globals, environment) { addr ->
-                memory[addr.rawAddr] = value
+                memory.update(addr, value)
                 cont(value)
             }
         }
@@ -425,7 +426,7 @@ object Interpreter {
             when (obj) {
             is Value.INSTANCE ->
                 obj.get(expr.name.name, expr.name.line)
-                    ?.let { cont(rootValue(memory, it)) }
+                    ?.let { cont(memory.rootValue(it)) }
                     ?: error(expr.name.line, "Undefined property '${expr.name.name}'.")
             else -> error(expr.name.line, "Only instances have properties.")
             }
@@ -443,7 +444,7 @@ object Interpreter {
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
-                    memory[updated.thisAddr.rawAddr] = updated
+                    memory.update(updated.thisAddr, updated)
                     cont(value)
                 }
                 else -> error(expr.name.line, "Only instances have fields.")
@@ -512,16 +513,7 @@ object Interpreter {
         memory: Memory,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        lookUpVariableAddr(name, globals, environment) { cont(getValue(memory, it)) }
-
-    private fun getValue(memory: Memory, addr: Addr): Value = 
-        rootValue(memory, memory[addr.rawAddr]!!)
-
-    private fun rootValue(memory: Memory, value: Value): Value =
-        when (value) {
-            is Value.POINTER -> getValue(memory, value.value)
-            else -> value
-        }
+        lookUpVariableAddr(name, globals, environment) { cont(memory.getValue(it)) }
 
     private fun error(line: Int, message: String): Result<Nothing> = 
         Result.Error("$message\n[line $line]")

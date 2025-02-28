@@ -1,7 +1,5 @@
 package com.craftinginterpreters.lox
 
-data class Addr(val rawAddr: Int)
-
 class Environment(
     private val enclosing: Environment?,
     private val addresses: Map<String, Addr>
