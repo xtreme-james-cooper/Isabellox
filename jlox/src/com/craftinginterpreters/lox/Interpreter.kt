@@ -93,46 +93,42 @@ class Interpreter {
         isGlobal: Boolean,
         cont: (Globals, Environment) -> Result<T>
     ): Result<T> {
-        val scAddr = 
-            stmt.superclass 
-                ?.let { lookUpVariableAddr(it, globals, environment) { Result.Success(it) } }
-                ?: Result.Success(null)
-        return scAddr.flatMap { scAddr ->
-            val classAddr = alloc(Value.NIL)
-            val environment1 = 
-                if (isGlobal) environment else environment.define(stmt.name.name, classAddr)
-            val globals1 = 
-                if (isGlobal) globals + (stmt.name.name to classAddr) else globals
+        val classAddr = alloc(Value.NIL)
+        val environment1 = 
+            if (isGlobal) environment else environment.define(stmt.name.name, classAddr)
+        val globals1 = 
+            if (isGlobal) globals + (stmt.name.name to classAddr) else globals
 
-            val environment2 = 
-                scAddr?.let { _ ->
-                    environment1.extend().define("super", classAddr) //Actually this class
-                } ?: environment1
+        //"super" is actually this class
+        val environment2 = 
+            if (stmt.superclass != null) environment1.extend().define("super", classAddr) 
+            else environment1
 
-            var arity: Int? = null
-            val methods: Map<String, Value.CLASS.METHOD> = stmt.methods.associate { method ->
-                if (method.name.name == "init") arity = method.params.size
-                Pair(
-                    method.name.name, 
-                    makeMethod(method, environment2)
-                )
+        val methods = 
+            stmt.methods.associate { method -> 
+                (method.name.name to makeMethod(method, environment2)) 
             }
+        var arity: Int? = methods["init"]?.arity
 
-            val superclass: Result<Value.CLASS?> = 
-                scAddr?.let { addr ->
-                    val classv = getValue(addr)
-                    if (classv is Value.CLASS)
-                        Result.Success(classv)
+        val superclass: Result<Value.CLASS?> = 
+            if (stmt.superclass != null)
+                lookUpVariable(stmt.superclass, globals, environment) { superclass ->
+                    if (superclass is Value.CLASS)
+                        Result.Success(superclass)
                     else
-                        error(stmt.superclass!!.line, "Superclass must be a class.")
-                } ?: Result.Success(null)
-
-            superclass.flatMap { superclass ->
-                arity = arity ?: superclass?.arity ?: 0
-                val klass = Value.CLASS(stmt.name.name, arity, superclass, methods)
-                assign(classAddr, klass)
-                cont(globals1, environment1)
-            }
+                        error(stmt.superclass.line, "Superclass must be a class.")
+                }
+            else 
+                Result.Success(null)
+        return superclass.flatMap { superclass ->
+            val klass = Value.CLASS(
+                stmt.name.name, 
+                arity ?: superclass?.arity ?: 0, 
+                superclass, 
+                methods
+            )
+            assign(classAddr, klass)
+            cont(globals1, environment1)
         }
     }
 
@@ -167,7 +163,10 @@ class Interpreter {
         declaration: Decl.Function<Index>, 
         closure: Environment, 
     ): Value.CLASS.METHOD =
-        Value.CLASS.METHOD("<fn ${declaration.name.name}>") { instance, line, globals, arguments ->
+        Value.CLASS.METHOD(
+            "<fn ${declaration.name.name}>", 
+            declaration.params.size
+        ) { instance, line, globals, arguments ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val closure2 = closure.extend().define("this", instance)
                 val environment = bindArgs(closure2, arguments, declaration.params)

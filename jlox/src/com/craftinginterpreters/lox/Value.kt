@@ -18,7 +18,8 @@ sealed class Value(val printed: String) {
         val methods: Map<String, CLASS.METHOD>
     ) : Value(name) {
         data class METHOD(
-            val name: String, 
+            val name: String,
+            val arity: Int, 
             val call: (Addr, Int, Globals, List<Value>) -> Result<Value>
         ) {
             fun bind(instance: Addr): FUNCTION = 
