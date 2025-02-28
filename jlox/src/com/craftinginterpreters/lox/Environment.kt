@@ -13,9 +13,8 @@ class Environment(
 
     fun extend(): Environment = Environment(this, mapOf())
 
-    fun getAt(name: Index.Local): Result<Addr> = 
-        ancestor(name.depth).addresses[name.name]?.let { Result.Success(it) } ?:
-            Interpreter.error(name.line, "Undefined variable '${name.name}'.")
+    fun getAt(name: Index.Local): Addr? = 
+        ancestor(name.depth).addresses[name.name]
 
     private fun ancestor(distance: Int): Environment =
         if (distance == 0) this else enclosing!!.ancestor(distance - 1)

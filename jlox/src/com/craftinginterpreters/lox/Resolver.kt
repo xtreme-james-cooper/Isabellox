@@ -272,6 +272,6 @@ object Resolver {
         return Index.Global(name.name, name.line)
     }
 
-    fun error(name: String, line: Int, message: String): Result<Nothing> = 
+    private fun error(name: String, line: Int, message: String): Result<Nothing> = 
         Result.Error("[line $line] Error at $name: $message")
 }

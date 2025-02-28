@@ -95,7 +95,7 @@ class Interpreter {
     ): Result<T> {
         val scAddr = 
             stmt.superclass 
-                ?.let { lookUpVariableAddr(it, globals, environment) }
+                ?.let { lookUpVariableAddr(it, globals, environment) { Result.Success(it) } }
                 ?: Result.Success(null)
         return scAddr.flatMap { scAddr ->
             val classAddr = alloc(Value.NIL)
@@ -174,7 +174,9 @@ class Interpreter {
 
                 executeBlock(declaration.body, globals, environment) { env, value ->
                     if (declaration.name.name == "init") 
-                        closure2.getAt(Index.Local("this", 0, 0)).map { getValue(it) }
+                        lookUpVariable(Index.Local("this", 0, 0), globals, closure2) { 
+                            Result.Success(it) 
+                        }
                     else 
                         Result.Success(value ?: Value.NIL)
                 }
@@ -324,7 +326,7 @@ class Interpreter {
         cont: (Value) -> Result<T>
     ): Result<T> =
         evaluate(expr.value, globals, environment) { value -> 
-            lookUpVariableAddr(expr.name, globals, environment).flatMap { addr ->
+            lookUpVariableAddr(expr.name, globals, environment) { addr ->
                 assign(addr, value)
                 cont(value)
             }
@@ -424,7 +426,8 @@ class Interpreter {
     ): Result<T> =
         lookUpVariable(expr.name, globals, environment) { sc -> 
             val superclass = (sc as Value.CLASS).superclass!!
-            environment.getAt(Index.Local("this", expr.name.depth - 1, 0)).flatMap { objAddr ->
+            val thisIndex = Index.Local("this", expr.name.depth - 1, 0)
+            lookUpVariableAddr(thisIndex, globals, environment) { objAddr ->
                 superclass.findMethod(expr.method.name, objAddr)
                     ?.let { cont(it) } 
                     ?: error(
@@ -452,15 +455,18 @@ class Interpreter {
         else 
             Result.Success(op(left.value, right.value))
 
-    private fun lookUpVariableAddr(
+    private fun <T> lookUpVariableAddr(
         name: Index, 
         globals: Globals, 
-        environment: Environment
-    ): Result<Addr> =
+        environment: Environment,
+        cont: (Addr) -> Result<T>
+    ): Result<T> =
         when (name) {
-        is Index.Local -> environment.getAt(name)
+        is Index.Local -> 
+            environment.getAt(name)?.let { cont(it) } 
+                ?: error(name.line, "Undefined variable '${name.name}'.")
         is Index.Global -> 
-            globals[name.name]?.let { Result.Success(it) } 
+            globals[name.name]?.let { cont(it) } 
                 ?: error(name.line, "Undefined variable '${name.name}'.")
         }
 
@@ -470,27 +476,25 @@ class Interpreter {
         environment: Environment,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        lookUpVariableAddr(name, globals, environment).flatMap { cont(getValue(it)) }
+        lookUpVariableAddr(name, globals, environment) { cont(getValue(it)) }
 
-    fun alloc(value: Value): Addr {
+    private fun alloc(value: Value): Addr {
         memory.add(value)
         return Addr(memory.size - 1)
     }
 
-    fun getValue(addr: Addr): Value = rootValue(memory[addr.rawAddr]!!)
+    private fun getValue(addr: Addr): Value = rootValue(memory[addr.rawAddr]!!)
 
-    fun rootValue(value: Value): Value =
+    private fun rootValue(value: Value): Value =
         when (value) {
             is Value.POINTER -> getValue(value.value)
             else -> value
         }
 
-    fun assign(addr: Addr, value: Value) {
+    private fun assign(addr: Addr, value: Value) {
         memory[addr.rawAddr] = value
     }
 
-    companion object {
-        fun error(line: Int, message: String): Result<Nothing> = 
-            Result.Error("$message\n[line $line]")
-    }
+    private fun error(line: Int, message: String): Result<Nothing> = 
+        Result.Error("$message\n[line $line]")
 }
