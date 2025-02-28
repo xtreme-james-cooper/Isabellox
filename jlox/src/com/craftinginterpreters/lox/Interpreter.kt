@@ -9,10 +9,13 @@ object Interpreter {
         }
     }
 
-    val initialMem = Memory(1, mutableMapOf(Addr(0) to clockFun))
-
     fun interpret(decls: List<Decl<Index>>): Result<Unit> =
-        executeGlobalBlock(decls, mapOf("clock" to Addr(0)), Environment(), initialMem)
+        executeGlobalBlock(
+            decls, 
+            mapOf("clock" to Addr(0)), 
+            Environment(), 
+            Memory(1, mapOf(Addr(0) to clockFun))
+        )
 
     private fun executeGlobalBlock(
         decls: List<Decl<Index>>, 
@@ -37,16 +40,16 @@ object Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { mem2, value ->
-                    val (addr, memory3) = mem2.add(value.copy())
-                    cont(globals + (decl.name.name to addr), memory3)
+                    val (addr, mem3) = mem2.alloc(value.copy())
+                    cont(globals + (decl.name.name to addr), mem3)
                 }
             is Decl.Class -> 
-                visitClassDecl(decl, globals, environment, memory, true) { glbs, _, mem2-> 
+                visitClassDecl(decl, globals, environment, memory, true) { glbs, _, mem2 -> 
                     cont(glbs, mem2) 
                 }
             is Decl.Function -> {
-                val (addr, memory2) = memory.add(makeFunction(decl, environment))
-                cont(globals + (decl.name.name to addr), memory2)
+                val (addr, mem2) = memory.alloc(makeFunction(decl, environment))
+                cont(globals + (decl.name.name to addr), mem2)
             }
             is Decl.Statement -> 
                 executeStatement(decl.stmt, globals, environment, memory) { _, mem2, _ -> 
@@ -82,7 +85,7 @@ object Interpreter {
         when (decl) {
             is Decl.Var ->         
                 evaluate(decl.initializer, globals, environment, memory) { mem2, value ->
-                    val (addr, mem3) = mem2.add(value.copy())
+                    val (addr, mem3) = mem2.alloc(value.copy())
                     cont(environment.define(decl.name.name, addr), mem3, null)
                 }
             is Decl.Class -> 
@@ -90,10 +93,10 @@ object Interpreter {
                     cont(env, mem2, null) 
                 } 
             is Decl.Function -> {
-                val addr = Addr(memory.size)
+                val addr = memory.next()
                 val env = environment.define(decl.name.name, addr)
-                memory.add(makeFunction(decl, env))
-                cont(env, memory, null)
+                val (_, mem2) = memory.alloc(makeFunction(decl, env))
+                cont(env, mem2, null)
             }
             is Decl.Statement -> executeStatement(decl.stmt, globals, environment, memory, cont)
         }
@@ -106,7 +109,7 @@ object Interpreter {
         isGlobal: Boolean,
         cont: (Globals, Environment, Memory) -> Result<Unit>
     ): Result<Unit> {
-        val classAddr = Addr(memory.size)
+        val classAddr = memory.next()
         val environment1 = 
             if (isGlobal) environment else environment.define(stmt.name.name, classAddr)
         val globals1 = 
@@ -121,7 +124,7 @@ object Interpreter {
             stmt.methods.associate { method -> 
                 (method.name.name to makeMethod(method, environment2)) 
             }
-        var arity: Int? = methods["init"]?.arity
+        val arity: Int? = methods["init"]?.arity
 
         val superclass: Result<Value.CLASS?> = 
             if (stmt.superclass != null)
@@ -141,8 +144,8 @@ object Interpreter {
                 superclass, 
                 methods
             )
-            memory.add(klass)
-            cont(globals1, environment1, memory)
+            val (x, mem2) = memory.alloc(klass)
+            cont(globals1, environment1, mem2)
         }
     }
 
@@ -157,10 +160,10 @@ object Interpreter {
         memory: Memory,
         arguments: List<Value>, 
         params: List<Name>
-    ): Environment = 
-        params.zip(arguments).fold(environment.extend()) { env, pa -> 
-            val (addr, memory2) = memory.add(pa.second.copy())
-            env.define(pa.first.name, addr)
+    ): Pair<Environment, Memory> = 
+        params.zip(arguments).fold(Pair(environment.extend(), memory)) { envMem, pa -> 
+            val (addr, mem2) = envMem.second.alloc(pa.second.copy())
+            Pair(envMem.first.define(pa.first.name, addr), mem2)
         }
 
     private fun makeFunction(
@@ -169,9 +172,9 @@ object Interpreter {
     ): Value.FUNCTION =
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, globals, memory, arguments, cont ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
-                val environment = bindArgs(closure, memory, arguments, declaration.params)
-                executeBlock(declaration.body, globals, environment, memory) { env, mem2, value -> 
-                    cont(mem2, value ?: Value.NIL) }
+                val (environment, mem2) = bindArgs(closure, memory, arguments, declaration.params)
+                executeBlock(declaration.body, globals, environment, mem2) { env, mem3, value -> 
+                    cont(mem3, value ?: Value.NIL) }
             }
         }
 
@@ -185,15 +188,15 @@ object Interpreter {
         ) { instance, line, globals, memory, arguments, cont ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val closure2 = closure.extend().define("this", instance)
-                val environment = bindArgs(closure2, memory, arguments, declaration.params)
+                val (environment, mem2) = bindArgs(closure2, memory, arguments, declaration.params)
 
-                executeBlock(declaration.body, globals, environment, memory) { env, mem2, value ->
+                executeBlock(declaration.body, globals, environment, mem2) { env, mem3, value ->
                     if (declaration.name.name == "init") 
-                        lookUpVariable(Index.Local("this", 0, 0), globals, closure2, mem2) {
-                            cont(mem2, it)
+                        lookUpVariable(Index.Local("this", 0, 0), globals, closure2, mem3) {
+                            cont(mem3, it)
                         }
                     else 
-                        cont(mem2, value ?: Value.NIL)
+                        cont(mem3, value ?: Value.NIL)
                 }
             }
         }
@@ -355,8 +358,8 @@ object Interpreter {
     ): Result<Unit> =
         evaluate(expr.value, globals, environment, memory) { mem2, value -> 
             lookUpVariableAddr(expr.name, globals, environment) { addr ->
-                mem2.update(addr, value)
-                cont(mem2, value)
+                val mem3 = mem2.update(addr, value)
+                cont(mem3, value)
             }
         }
 
@@ -396,11 +399,11 @@ object Interpreter {
                             "Expected ${callee.arity} arguments but got ${args.size}."
                         )
                     else {
-                        val instanceAddr = Addr(mem3.size)
+                        val instanceAddr = mem3.next()
                         val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
-                        mem3.add(instance)
-                        callee.construct(instanceAddr, expr.line, globals, mem3, args) { mem4, _ ->
-                            cont(mem4, instance) 
+                        val (_, mem4) = mem3.alloc(instance)
+                        callee.construct(instanceAddr, expr.line, globals, mem4, args) { mem5, _ ->
+                            cont(mem5, instance) 
                         } 
                     }
                 else -> error(expr.line, "Can only call functions and classes.")
@@ -454,8 +457,8 @@ object Interpreter {
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
-                    mem3.update(updated.thisAddr, updated)
-                    cont(mem3, value)
+                    val mem4 = mem3.update(updated.thisAddr, updated)
+                    cont(mem4, value)
                 }
                 else -> error(expr.name.line, "Only instances have fields.")
                 }
@@ -523,7 +526,9 @@ object Interpreter {
         memory: Memory,
         cont: (Value) -> Result<T>
     ): Result<T> =
-        lookUpVariableAddr(name, globals, environment) { cont(memory.getValue(it)) }
+        lookUpVariableAddr(name, globals, environment) { 
+            cont(memory.getValue(it))
+        }
 
     private fun error(line: Int, message: String): Result<Nothing> = 
         Result.Error("$message\n[line $line]")

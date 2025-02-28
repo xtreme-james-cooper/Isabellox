@@ -2,19 +2,15 @@ package com.craftinginterpreters.lox
 
 data class Addr(val rawAddr: Int)
 
-class Memory(var size: Int, private val mem: MutableMap<Addr, Value>) {
+class Memory(private val size: Int, private val mem: Map<Addr, Value>) {
 
-    fun add(value: Value): Pair<Addr, Memory> {
-        val addr = Addr(size)
-        mem[addr] = value
-        size = size + 1
-        return Pair(addr, this)
-    }
+    fun next(): Addr = Addr(size)
 
-    fun update(addr: Addr, value: Value): Memory {
-        mem[addr] = value
-        return this
-    }
+    fun alloc(value: Value): Pair<Addr, Memory> =
+        Pair(Addr(size), Memory(size + 1, mem + (Addr(size) to value)))
+
+    fun update(addr: Addr, value: Value): Memory =
+        Memory(size, mem + (addr to value))
 
     fun getValue(addr: Addr): Value = rootValue(mem[addr]!!)
 
