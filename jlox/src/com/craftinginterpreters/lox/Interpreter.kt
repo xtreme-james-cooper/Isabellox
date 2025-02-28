@@ -3,9 +3,9 @@ package com.craftinginterpreters.lox
 typealias Globals = Map<String, Addr>
 
 object Interpreter {
-    private val clockFun = Value.FUNCTION("<native fn>") { line, _, _, args, cont ->
+    private val clockFun = Value.FUNCTION("<native fn>") { line, _, memory, args, cont ->
         checkArgs(line, args, listOf()).map { _ ->
-            cont(Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
+            cont(memory, Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
         }
     }
 
@@ -23,8 +23,8 @@ object Interpreter {
         if (decls.size == 0) 
             Result.Success(Unit)
         else
-            executeGlobalDeclaration(decls.first(), globals, environment, memory) { glbs ->
-                executeGlobalBlock(decls.drop(1), glbs, environment, memory)
+            executeGlobalDeclaration(decls.first(), globals, environment, memory) { glbs, mem2 ->
+                executeGlobalBlock(decls.drop(1), glbs, environment, mem2)
             } 
 
     private fun executeGlobalDeclaration(
@@ -32,22 +32,26 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Globals) -> Result<Unit>
+        cont: (Globals, Memory) -> Result<Unit>
     ): Result<Unit> =
         when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory) { value ->
-                    val (addr, memory2) = memory.add(value.copy())
-                    cont(globals + (decl.name.name to addr))
+                evaluate(decl.initializer, globals, environment, memory) { mem2, value ->
+                    val (addr, memory3) = mem2.add(value.copy())
+                    cont(globals + (decl.name.name to addr), memory3)
                 }
             is Decl.Class -> 
-                visitClassDecl(decl, globals, environment, memory, true) { glbs, _ -> cont(glbs) }
+                visitClassDecl(decl, globals, environment, memory, true) { glbs, _, mem2-> 
+                    cont(glbs, mem2) 
+                }
             is Decl.Function -> {
                 val (addr, memory2) = memory.add(makeFunction(decl, environment))
-                cont(globals + (decl.name.name to addr))
+                cont(globals + (decl.name.name to addr), memory2)
             }
             is Decl.Statement -> 
-                executeStatement(decl.stmt, globals, environment, memory) { _, _ -> cont(globals) }
+                executeStatement(decl.stmt, globals, environment, memory) { _, mem2, _ -> 
+                    cont(globals, mem2) 
+                }
         }
 
     private fun executeBlock(
@@ -55,16 +59,16 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory, 
-        cont: (Environment, Value?) -> Result<Unit>
+        cont: (Environment, Memory, Value?) -> Result<Unit>
     ): Result<Unit> = 
         if (decls.size == 0) 
-            cont(environment, null)
+            cont(environment, memory, null)
         else {
-            executeDeclaration(decls.first(), globals, environment, memory) { env, value ->
+            executeDeclaration(decls.first(), globals, environment, memory) { env, mem2, value ->
                 if (value == null) 
-                    executeBlock(decls.drop(1), globals, env, memory, cont)
+                    executeBlock(decls.drop(1), globals, env, mem2, cont)
                 else 
-                    cont(env, value)
+                    cont(env, mem2, value)
             } 
         }
 
@@ -73,23 +77,23 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Environment, Value?) -> Result<Unit>
+        cont: (Environment, Memory, Value?) -> Result<Unit>
     ): Result<Unit> =
         when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory) { value ->
-                    val (addr, memory2) = memory.add(value.copy())
-                    cont(environment.define(decl.name.name, addr), null)
+                evaluate(decl.initializer, globals, environment, memory) { mem2, value ->
+                    val (addr, mem3) = mem2.add(value.copy())
+                    cont(environment.define(decl.name.name, addr), mem3, null)
                 }
             is Decl.Class -> 
-                visitClassDecl(decl, globals, environment, memory, false) { _, env -> 
-                    cont(env, null) 
+                visitClassDecl(decl, globals, environment, memory, false) { _, env, mem2 -> 
+                    cont(env, mem2, null) 
                 } 
             is Decl.Function -> {
                 val addr = Addr(memory.size)
                 val env = environment.define(decl.name.name, addr)
                 memory.add(makeFunction(decl, env))
-                cont(env, null)
+                cont(env, memory, null)
             }
             is Decl.Statement -> executeStatement(decl.stmt, globals, environment, memory, cont)
         }
@@ -100,7 +104,7 @@ object Interpreter {
         environment: Environment,
         memory: Memory, 
         isGlobal: Boolean,
-        cont: (Globals, Environment) -> Result<Unit>
+        cont: (Globals, Environment, Memory) -> Result<Unit>
     ): Result<Unit> {
         val classAddr = Addr(memory.size)
         val environment1 = 
@@ -138,7 +142,7 @@ object Interpreter {
                 methods
             )
             memory.add(klass)
-            cont(globals1, environment1)
+            cont(globals1, environment1, memory)
         }
     }
 
@@ -166,8 +170,8 @@ object Interpreter {
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, globals, memory, arguments, cont ->
             checkArgs(line, arguments, declaration.params).flatMap { _ ->
                 val environment = bindArgs(closure, memory, arguments, declaration.params)
-                executeBlock(declaration.body, globals, environment, memory) { env, value -> 
-                    cont(value ?: Value.NIL) }
+                executeBlock(declaration.body, globals, environment, memory) { env, mem2, value -> 
+                    cont(mem2, value ?: Value.NIL) }
             }
         }
 
@@ -183,11 +187,13 @@ object Interpreter {
                 val closure2 = closure.extend().define("this", instance)
                 val environment = bindArgs(closure2, memory, arguments, declaration.params)
 
-                executeBlock(declaration.body, globals, environment, memory) { env, value ->
+                executeBlock(declaration.body, globals, environment, memory) { env, mem2, value ->
                     if (declaration.name.name == "init") 
-                        lookUpVariable(Index.Local("this", 0, 0), globals, closure2, memory, cont)
+                        lookUpVariable(Index.Local("this", 0, 0), globals, closure2, mem2) {
+                            cont(mem2, it)
+                        }
                     else 
-                        cont(value ?: Value.NIL)
+                        cont(mem2, value ?: Value.NIL)
                 }
             }
         }
@@ -197,28 +203,30 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory, 
-        cont: (Environment, Value?) -> Result<Unit>
+        cont: (Environment, Memory, Value?) -> Result<Unit>
     ): Result<Unit> {
         return when (stmt) {
             is Stmt.Expression -> 
-                evaluate(stmt.expression, globals, environment, memory) { _ -> 
-                    cont(environment, null)
+                evaluate(stmt.expression, globals, environment, memory) { mem2, _ -> 
+                    cont(environment, mem2, null)
                 }
             is Stmt.Print ->
-                evaluate(stmt.expression, globals, environment, memory) { result -> 
+                evaluate(stmt.expression, globals, environment, memory) { mem2, result -> 
                     println(result.printed)
-                    cont(environment, null)
+                    cont(environment, mem2, null)
                 }
             is Stmt.Block -> 
-                executeBlock(stmt.statements, globals, environment.extend(), memory) { _, value ->
-                    cont(environment, value)
+                executeBlock(
+                    stmt.statements, globals, environment.extend(), memory
+                ) { _, mem2, value ->
+                    cont(environment, mem2, value)
                 }
             is Stmt.If -> visitIfStmt(stmt, globals, environment, memory, cont)
             is Stmt.While -> visitWhileStmt(stmt, globals, environment, memory, cont)
             is Stmt.Return -> 
-                stmt.value?.let { evaluate(it, globals, environment, memory) { 
-                    cont(environment, it) } }
-                    ?: cont(environment, Value.NIL)
+                stmt.value?.let { evaluate(it, globals, environment, memory) { mem2, value ->
+                    cont(environment, mem2, value) } }
+                    ?: cont(environment, memory, Value.NIL)
         }
     }
 
@@ -227,13 +235,13 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory, 
-        cont: (Environment, Value?) -> Result<Unit>
+        cont: (Environment, Memory, Value?) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(stmt.condition, globals, environment, memory) { cond -> 
+        evaluate(stmt.condition, globals, environment, memory) { mem2, cond -> 
             if (isTruthy(cond))
-                executeStatement(stmt.thenBranch, globals, environment, memory, cont)
+                executeStatement(stmt.thenBranch, globals, environment, mem2, cont)
             else
-                executeStatement(stmt.elseBranch, globals, environment, memory, cont)
+                executeStatement(stmt.elseBranch, globals, environment, mem2, cont)
         }
 
     private fun visitWhileStmt(
@@ -241,16 +249,16 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory, 
-        cont: (Environment, Value?) -> Result<Unit>
+        cont: (Environment, Memory, Value?) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(stmt.condition, globals, environment, memory) { cond -> 
+        evaluate(stmt.condition, globals, environment, memory) { mem2, cond -> 
             if (isTruthy(cond))
-                executeStatement(stmt.body, globals, environment, memory) { _, value -> 
-                    if (value != null) cont(environment, value)
-                    else visitWhileStmt(stmt, globals, environment, memory, cont)
+                executeStatement(stmt.body, globals, environment, mem2) { _, mem3, value -> 
+                    if (value != null) cont(environment, mem3, value)
+                    else visitWhileStmt(stmt, globals, environment, mem3, cont)
                 }
             else
-                cont(environment, null)
+                cont(environment, mem2, null)
         }
 
     private fun evaluate(
@@ -258,20 +266,22 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
         when (expr) {
-            is Expr.Literal -> cont(Value.fromLiteral(expr.value))
+            is Expr.Literal -> cont(memory, Value.fromLiteral(expr.value))
             is Expr.Grouping -> evaluate(expr.expression, globals, environment, memory, cont)
             is Expr.Unary -> visitUnaryExpr(expr, globals, environment, memory, cont)
             is Expr.Binary -> visitBinaryExpr(expr, globals, environment, memory, cont)
-            is Expr.Variable -> lookUpVariable(expr.name, globals, environment, memory, cont)
+            is Expr.Variable -> 
+                lookUpVariable(expr.name, globals, environment, memory) { cont(memory, it) }
             is Expr.Assign -> visitAssignExpr(expr, globals, environment, memory, cont)
             is Expr.Logical -> visitLogicalExpr(expr, globals, environment, memory, cont)
             is Expr.Call -> visitCallExpr(expr, globals, environment, memory, cont)
             is Expr.Get -> visitGetExpr(expr, globals, environment, memory, cont)
             is Expr.Set -> visitSetExpr(expr, globals, environment, memory, cont)
-            is Expr.This -> lookUpVariable(expr.name, globals, environment, memory, cont)
+            is Expr.This -> 
+                lookUpVariable(expr.name, globals, environment, memory) { cont(memory, it) }
             is Expr.Super -> visitSuperExpr(expr, globals, environment, memory, cont)
         }
 
@@ -280,15 +290,15 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.right, globals, environment, memory) { right -> 
+        evaluate(expr.right, globals, environment, memory) { mem2, right -> 
             when (expr.operator) {
             Unop.Neg ->
                 checkNumberOperand(expr.line, right).flatMap { _ ->
-                    cont(Value.NUMBER(-(right as Value.NUMBER).value))
+                    cont(mem2, Value.NUMBER(-(right as Value.NUMBER).value))
                 }
-            Unop.Not -> cont(Value.BOOLEAN(!isTruthy(right)))
+            Unop.Not -> cont(mem2, Value.BOOLEAN(!isTruthy(right)))
             }
         }
 
@@ -297,41 +307,41 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.left, globals, environment, memory) { left -> 
-            evaluate(expr.right, globals, environment, memory) { right ->
+        evaluate(expr.left, globals, environment, memory) { mem2, left -> 
+            evaluate(expr.right, globals, environment, mem2) { mem3, right ->
                 when (expr.operator) {
                 Binop.Plus ->
                     if (left is Value.NUMBER && right is Value.NUMBER)
-                        cont(Value.NUMBER(left.value + right.value))
+                        cont(mem3, Value.NUMBER(left.value + right.value))
                     else if (left is Value.STRING && right is Value.STRING)
-                        cont(Value.STRING(left.value + right.value))
+                        cont(mem3, Value.STRING(left.value + right.value))
                     else 
                         error(expr.line, "Operands must be two numbers or two strings.")
                 Binop.Minus ->
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a - b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.Div ->
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a / b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.Times ->
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.NUMBER(a * b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.GT ->
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a > b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.GTE ->
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a >= b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.LT -> 
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a < b) })
-                        .flatMap(cont)
+                        .flatMap { cont(mem3, it) }
                 Binop.LTE -> 
                     (checkNumberOperands(expr.line, left, right) { a, b -> Value.BOOLEAN(a <= b) })
-                        .flatMap(cont)
-                Binop.Neq -> cont(Value.BOOLEAN(left != right))
-                Binop.Eq -> cont(Value.BOOLEAN(left == right))
+                        .flatMap { cont(mem3, it) }
+                Binop.Neq -> cont(mem3, Value.BOOLEAN(left != right))
+                Binop.Eq -> cont(mem3, Value.BOOLEAN(left == right))
                 }
             }
         }
@@ -341,12 +351,12 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.value, globals, environment, memory) { value -> 
+        evaluate(expr.value, globals, environment, memory) { mem2, value -> 
             lookUpVariableAddr(expr.name, globals, environment) { addr ->
-                memory.update(addr, value)
-                cont(value)
+                mem2.update(addr, value)
+                cont(mem2, value)
             }
         }
 
@@ -355,16 +365,16 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.left, globals, environment, memory) { left -> 
+        evaluate(expr.left, globals, environment, memory) { mem2, left -> 
             when (expr.operator) {
                 LogicalOp.And -> 
-                    if (!isTruthy(left)) cont(left) 
-                    else evaluate(expr.right, globals, environment, memory, cont)
+                    if (!isTruthy(left)) cont(mem2, left) 
+                    else evaluate(expr.right, globals, environment, mem2, cont)
                 LogicalOp.Or -> 
-                    if (isTruthy(left)) cont(left) 
-                    else evaluate(expr.right, globals, environment, memory, cont)
+                    if (isTruthy(left)) cont(mem2, left) 
+                    else evaluate(expr.right, globals, environment, mem2, cont)
             }
         }
 
@@ -373,12 +383,12 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.callee, globals, environment, memory) { callee -> 
-            evaluateArgs(expr.arguments, globals, environment, memory) { args -> 
+        evaluate(expr.callee, globals, environment, memory) { mem2, callee -> 
+            evaluateArgs(expr.arguments, globals, environment, mem2) { mem3, args -> 
                 when (callee) {
-                is Value.FUNCTION -> callee.call(expr.line, globals, memory, args, cont)
+                is Value.FUNCTION -> callee.call(expr.line, globals, mem3, args, cont)
                 is Value.CLASS -> 
                     if (args.size != callee.arity)
                         error(
@@ -386,11 +396,11 @@ object Interpreter {
                             "Expected ${callee.arity} arguments but got ${args.size}."
                         )
                     else {
-                        val instanceAddr = Addr(memory.size)
+                        val instanceAddr = Addr(mem3.size)
                         val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
-                        memory.add(instance)
-                        callee.construct(instanceAddr, expr.line, globals, memory, args) { _ ->
-                            cont(instance) 
+                        mem3.add(instance)
+                        callee.construct(instanceAddr, expr.line, globals, mem3, args) { mem4, _ ->
+                            cont(mem4, instance) 
                         } 
                     }
                 else -> error(expr.line, "Can only call functions and classes.")
@@ -403,14 +413,14 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (List<Value>) -> Result<Unit>
+        cont: (Memory, List<Value>) -> Result<Unit>
     ): Result<Unit> =
         if (args.size == 0) 
-            cont(listOf())
+            cont(memory, listOf())
         else
-            evaluate(args.first(), globals, environment, memory) { value ->
-                evaluateArgs(args.drop(1), globals, environment, memory) { values -> 
-                    cont(listOf(value) + values)
+            evaluate(args.first(), globals, environment, memory) { mem2, value ->
+                evaluateArgs(args.drop(1), globals, environment, mem2) { mem3, values -> 
+                    cont(mem3, listOf(value) + values)
                 }
             } 
 
@@ -420,13 +430,13 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.obj, globals, environment, memory) { obj -> 
+        evaluate(expr.obj, globals, environment, memory) { mem2, obj -> 
             when (obj) {
             is Value.INSTANCE ->
                 obj.get(expr.name.name, expr.name.line)
-                    ?.let { cont(memory.rootValue(it)) }
+                    ?.let { cont(mem2, mem2.rootValue(it)) }
                     ?: error(expr.name.line, "Undefined property '${expr.name.name}'.")
             else -> error(expr.name.line, "Only instances have properties.")
             }
@@ -437,15 +447,15 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
-        evaluate(expr.obj, globals, environment, memory) { obj -> 
-            evaluate(expr.value, globals, environment, memory) { value -> 
+        evaluate(expr.obj, globals, environment, memory) { mem2, obj -> 
+            evaluate(expr.value, globals, environment, mem2) { mem3, value -> 
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
-                    memory.update(updated.thisAddr, updated)
-                    cont(value)
+                    mem3.update(updated.thisAddr, updated)
+                    cont(mem3, value)
                 }
                 else -> error(expr.name.line, "Only instances have fields.")
                 }
@@ -458,14 +468,14 @@ object Interpreter {
         globals: Globals,
         environment: Environment,
         memory: Memory,
-        cont: (Value) -> Result<Unit>
+        cont: (Memory, Value) -> Result<Unit>
     ): Result<Unit> =
         lookUpVariable(expr.name, globals, environment, memory) { sc -> 
             val superclass = (sc as Value.CLASS).superclass!!
             val thisIndex = Index.Local("this", expr.name.depth - 1, 0)
             lookUpVariableAddr(thisIndex, globals, environment) { objAddr ->
                 superclass.findMethod(expr.method.name, objAddr)
-                    ?.let { cont(it) } 
+                    ?.let { cont(memory, it) } 
                     ?: error(
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."

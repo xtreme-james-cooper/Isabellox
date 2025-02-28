@@ -161,7 +161,7 @@ object Resolver {
             is Expr.Assign -> visitAssignExpr(expr, context)
             is Expr.Binary -> visitBinaryExpr(expr, context)
             is Expr.Call -> visitCallExpr(expr, context)
-            is Expr.Grouping -> resolve(expr.expression, context)
+            is Expr.Grouping -> resolve(expr.expression, context).map { Expr.Grouping(it) }
             is Expr.Literal -> Result.Success(Expr.Literal(expr.value))
             is Expr.Logical -> visitLogicalExpr(expr, context)
             is Expr.Unary -> 
