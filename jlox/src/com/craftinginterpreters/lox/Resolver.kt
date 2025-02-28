@@ -234,7 +234,7 @@ object Resolver {
             error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
 
     private fun <T> withNewScope(context: Context): (() -> T) -> T = { action ->
-        context.scopes.push(HashMap<String, Boolean>())
+        context.scopes.push(mutableMapOf())
         val t = action()
         context.scopes.pop()
         t

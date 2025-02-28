@@ -1,23 +1,12 @@
 package com.craftinginterpreters.lox
 
-import kotlin.collections.ArrayList
-
 class Parser(private val tokens: List<Token>) {
     private class ParseError : RuntimeException()
 
     private var current = 0
 
-    fun parse(): List<Decl<Name>> = parsep(ArrayList())
-
-    private fun parsep(statements: MutableList<Decl<Name>>): List<Decl<Name>> {
-        if (!isAtEnd()) {
-            val decl = declaration()
-            statements.add(decl)
-            return parsep(statements)
-        } else {
-            return statements
-        }
-    }
+    fun parse(): List<Decl<Name>> = 
+        if (check(TokenType.EOF)) listOf() else listOf(declaration()) + parse()
 
     private fun declaration(): Decl<Name> {
         try {
@@ -45,7 +34,7 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
         val params: List<Name> = 
-            if (!check(TokenType.RIGHT_PAREN)) parameters(ArrayList()) else ArrayList()
+            if (!check(TokenType.RIGHT_PAREN)) parameters(0) else listOf()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after parameters.")
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before $kind body.")
@@ -53,15 +42,13 @@ class Parser(private val tokens: List<Token>) {
         return Decl.Function(name, params, body)
     }
 
-    private fun parameters(params: MutableList<Name>): List<Name> {
-        if (params.size >= 255) {
-            error(peek(), "Can't have more than 255 parameters.")
+    private fun parameters(size: Int): List<Name> =
+        if (size >= 255)
+            error(tokens[current], "Can't have more than 255 parameters.")
+        else {
+            val token = consumeID("Expect parameter name.")
+            if (match(TokenType.COMMA)) listOf(token) + parameters(size + 1) else listOf(token)
         }
-
-        val token = consumeID("Expect parameter name.")
-        params.add(token)
-        return if (match(TokenType.COMMA)) parameters(params) else params
-    }
 
     private fun classDeclaration(): Decl<Name> {
         val name = consumeID("Expect class name.")
@@ -72,21 +59,18 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
 
-        val methods: List<Decl.Function<Name>> = methods(ArrayList())
+        val methods: List<Decl.Function<Name>> = methods()
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
 
         return Decl.Class(name, superclass, methods)
     }
 
-    private fun methods(meths: MutableList<Decl.Function<Name>>): List<Decl.Function<Name>> {
-        if (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
-            meths.add(function("method"))
-            return methods(meths)
-        } else {
-            return meths
-        }
-    }
+    private fun methods(): List<Decl.Function<Name>> =
+        if (!check(TokenType.RIGHT_BRACE) && !check(TokenType.EOF))
+            listOf(function("method")) + methods()
+        else
+            listOf()
 
     private fun statement(): Stmt<Name> =
         if (match(TokenType.PRINT)) printStatement()
@@ -104,21 +88,17 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun block(): List<Decl<Name>> {
-        val statements: List<Decl<Name>> = blockDecls(ArrayList())
+        val statements: List<Decl<Name>> = blockDecls()
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after block.")
         return statements
     }
 
-    private fun blockDecls(statements: MutableList<Decl<Name>>): List<Decl<Name>> {
-        if (!check(TokenType.RIGHT_BRACE) && !isAtEnd()) {
-            val decl = declaration()
-            statements.add(decl)
-            return blockDecls(statements)
-        } else {
-            return statements
-        }
-    }
+    private fun blockDecls(): List<Decl<Name>> =
+        if (!check(TokenType.RIGHT_BRACE) && !check(TokenType.EOF))
+            listOf(declaration()) + blockDecls()
+        else
+            listOf()
 
     private fun expressionStatement(): Stmt<Name> {
         val expr = expression()
@@ -221,7 +201,6 @@ class Parser(private val tokens: List<Token>) {
 
     private fun orp(expr: Expr<Name>): Expr<Name> =
         if (match(TokenType.OR)) {
-            val operator = previous()
             val right: Expr<Name> = and()
             orp(Expr.Logical(expr, LogicalOp.Or, right))
         } else {
@@ -235,7 +214,6 @@ class Parser(private val tokens: List<Token>) {
 
     private fun andp(expr: Expr<Name>): Expr<Name> =
         if (match(TokenType.AND)) {
-            val operator = previous()
             val right = equality()
             andp(Expr.Logical(expr, LogicalOp.And, right))
         } else {
@@ -342,19 +320,19 @@ class Parser(private val tokens: List<Token>) {
         }
 
     private fun finishCall(callee: Expr<Name>): Expr<Name> {
-        val arguments = if (!check(TokenType.RIGHT_PAREN)) finishCallp(ArrayList()) else ArrayList()
+        val arguments = if (!check(TokenType.RIGHT_PAREN)) finishCallp(0) else listOf()
         val paren = consume(TokenType.RIGHT_PAREN, "Expect ')' after arguments.")
         return Expr.Call(callee, paren.line, arguments)
     }
 
-    private fun finishCallp(arguments: MutableList<Expr<Name>>): List<Expr<Name>> {
-        if (arguments.size >= 255) {
-            error(peek(), "Can't have more than 255 arguments.")
+    private fun finishCallp(size: Int): List<Expr<Name>> =
+        if (size >= 255) {
+            error(tokens[current], "Can't have more than 255 arguments.")
+        } else {
+            val expr = expression()
+            if (match(TokenType.COMMA)) listOf(expr) + finishCallp(size + 1) else listOf(expr)
         }
-        arguments.add(expression())
-        return if (match(TokenType.COMMA)) finishCallp(arguments) else arguments
-    }
-
+    
     private fun primary(): Expr<Name> =
         if (match(TokenType.FALSE)) Expr.Literal(LiteralValue.BOOLEAN(false))
         else if (match(TokenType.TRUE)) Expr.Literal(LiteralValue.BOOLEAN(true))
@@ -385,14 +363,14 @@ class Parser(private val tokens: List<Token>) {
             if (id != null) {
                 Expr.Variable(id)
             } else {
-                error(peek(), "Expect expression.")
+                error(tokens[current], "Expect expression.")
             }
         }
 
     private fun match(vararg types: TokenType): Boolean {
         for (type in types) {
             if (check(type)) {
-                advance()
+                current++
                 return true
             }
         }
@@ -401,8 +379,9 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun matchID(): Name? {
-        if (!isAtEnd() && peek().type is TokenType.IDENTIFIER) {
-            val tok = advance()
+        if (tokens[current].type is TokenType.IDENTIFIER) {
+            current++
+            val tok = previous()
             return Name((tok.type as TokenType.IDENTIFIER).name, tok.line)
         } else
             return null
@@ -410,7 +389,7 @@ class Parser(private val tokens: List<Token>) {
 
     private fun matchNUM(): Boolean {
         if (checkNUM()) {
-            advance()
+            current++
             return true
         }
 
@@ -419,7 +398,7 @@ class Parser(private val tokens: List<Token>) {
 
     private fun matchSTR(): Boolean {
         if (checkSTR()) {
-            advance()
+            current++
             return true
         }
 
@@ -427,31 +406,22 @@ class Parser(private val tokens: List<Token>) {
     }
 
     private fun consume(type: TokenType, message: String): Token =
-        if (check(type)) advance() else error(peek(), message)
+        if (check(type)) { 
+            current++ 
+            previous()
+        } else error(tokens[current], message)
 
     private fun consumeID(message: String): Name =
-        if (!isAtEnd() && peek().type is TokenType.IDENTIFIER) {
-            val tok = advance()
+        if (tokens[current].type is TokenType.IDENTIFIER) {
+            current++
+            val tok = previous()
             Name((tok.type as TokenType.IDENTIFIER).name, tok.line)
-        } else error(peek(), message)
+        } else error(tokens[current], message)
 
-    private fun check(type: TokenType): Boolean = !isAtEnd() && peek().type == type
+    private fun check(type: TokenType): Boolean = tokens[current].type == type
 
-    private fun checkNUM(): Boolean = !isAtEnd() && peek().type is TokenType.NUMBER
-    private fun checkSTR(): Boolean = !isAtEnd() && peek().type is TokenType.STRING
-
-    private fun advance(): Token {
-        if (!isAtEnd()) current++
-        return previous()
-    }
-
-    private fun isAtEnd(): Boolean {
-        return peek().type == TokenType.EOF
-    }
-
-    private fun peek(): Token {
-        return tokens[current]
-    }
+    private fun checkNUM(): Boolean = tokens[current].type is TokenType.NUMBER
+    private fun checkSTR(): Boolean = tokens[current].type is TokenType.STRING
 
     private fun previous(): Token {
         return tokens[current - 1]
@@ -462,17 +432,15 @@ class Parser(private val tokens: List<Token>) {
         throw ParseError()
     }
 
-    private fun synchronize() {
-        advance()
-
-        while (!isAtEnd()) {
-            if (previous().type == TokenType.SEMICOLON) return
-
-            when (peek().type) {
-                TokenType.CLASS, TokenType.FUN, TokenType.VAR, TokenType.FOR, TokenType.IF, TokenType.WHILE, TokenType.PRINT, TokenType.RETURN -> return
-                else -> advance()
+    private fun synchronize(): Unit =
+        if (check(TokenType.SEMICOLON)) current = current + 1
+        else if (check(TokenType.EOF)) Unit
+        else {
+            current++
+            when (tokens[current].type) {
+                TokenType.CLASS, TokenType.FUN, TokenType.VAR, TokenType.FOR, TokenType.IF, TokenType.WHILE, TokenType.PRINT, TokenType.RETURN, TokenType.EOF -> Unit
+                else -> synchronize()
             }
         }
-    }
 
 }

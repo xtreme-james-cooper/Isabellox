@@ -2,7 +2,7 @@ package com.craftinginterpreters.lox
 
 class Scanner(private val source: String) {
 
-    private val tokens: MutableList<Token> = ArrayList()
+    private val tokens: MutableList<Token> = mutableListOf()
     private var start = 0
     private var current = 0
     private var line = 1
