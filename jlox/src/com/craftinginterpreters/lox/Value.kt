@@ -10,8 +10,8 @@ sealed class Value(val printed: String) {
     data class FUNCTION(
         val name: String, 
         val call: 
-            (Int, Environment, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> 
-                Result<Unit>
+            (Int, Environment, Memory, List<Value>, 
+            (Int, String) -> Unit, (Memory, Value) -> Unit) -> Unit
     ): Value(name)
     data class CLASS(
         val name: String,
@@ -23,12 +23,12 @@ sealed class Value(val printed: String) {
             val name: String,
             val arity: Int, 
             val call: 
-                (Addr, Int, Environment, Memory, List<Value>, (Memory, Value) -> Result<Unit>) -> 
-                    Result<Unit>
+                (Addr, Int, Environment, Memory, List<Value>, 
+                (Int, String) -> Unit, (Memory, Value) -> Unit) -> Unit
         ) {
             fun bind(instance: Addr): FUNCTION = 
-                FUNCTION(name) { line, globals, memory, args, cont -> 
-                    call(instance, line, globals, memory, args, cont) 
+                FUNCTION(name) { line, globals, memory, args, econt, cont -> 
+                    call(instance, line, globals, memory, args, econt, cont) 
                 }
         }
 
@@ -38,9 +38,12 @@ sealed class Value(val printed: String) {
             globals: Environment, 
             memory: Memory,
             args: List<Value>,
-            cont: (Memory, Value) -> Result<Unit>
-        ): Result<Unit> = 
-            findMethod("init", instance)?.call(line, globals, memory, args, cont) ?: cont(memory, NIL)
+            econt: (Int, String) -> Unit,
+            cont: (Memory, Value) -> Unit
+        ): Unit = 
+            findMethod("init", instance)
+                ?.call(line, globals, memory, args, econt, cont) 
+                ?: cont(memory, NIL)
 
         fun findMethod(name2: String, instance: Addr): FUNCTION? = 
             methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
