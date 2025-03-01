@@ -59,7 +59,7 @@ object Lox {
         // Stop if there was a syntax error.
         if (hadError) return
 
-        val resolved = Resolver.resolve(statements, Resolver.Context(Stack(), null, null))
+        val resolved = Resolver.resolve(statements)
 
         when (resolved) {
             is Result.Success -> {

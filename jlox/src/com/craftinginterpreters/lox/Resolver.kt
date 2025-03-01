@@ -1,56 +1,68 @@
 package com.craftinginterpreters.lox
 
-import java.util.Stack
+typealias Scope = List<Map<String, Boolean>>
 
 object Resolver {
 
-    public enum class FunctionType {
+    private enum class FunctionType {
         FUNCTION,
         INITIALIZER,
         METHOD
     }
 
-    public enum class ClassType {
+    private enum class ClassType {
         CLASS,
         SUBCLASS
     }
 
-    public data class Context(
-        val scopes: Stack<MutableMap<String, Boolean>>,
+    private data class Context(
+        val scopes: Scope,
         val currentClass: ClassType?,
         val currentFunction: FunctionType?
     ) {
+        fun withScope(scope: Scope): Context = Context(scope, currentClass, currentFunction)
         fun withClass(cls: ClassType): Context = Context(scopes, cls, currentFunction)
         fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
     }
 
-    fun resolve(decls: List<Decl>, context: Context): Result<Unit> = 
-        decls.map { resolve(it, context) }.these().map { _ -> Unit}
+    fun resolve(decls: List<Decl>): Result<Unit> =
+        visitDecls(decls, Context(listOf(), null, null)).map { _ -> Unit }
 
-    private fun resolve(decl: Decl, context: Context): Result<Unit> =
+    private fun visitDecls(decls: List<Decl>, context: Context): Result<Scope> =
+        if (decls.size == 0) 
+            Result.Success(context.scopes)
+        else
+            visitDecl(decls.first(), context).flatMap { scp ->
+                visitDecls(decls.drop(1), context.withScope(scp))
+        }
+
+    private fun visitDecl(decl: Decl, context: Context): Result<Scope> =
         when (decl) {
             is Decl.Class -> visitClassStmt(decl, context)
             is Decl.Var -> visitVarStmt(decl, context)
             is Decl.Function -> visitFunctionStmt(decl, context)
-            is Decl.Statement -> resolve(decl.stmt, context)
+            is Decl.Statement -> visitStatement(decl.stmt, context).map { _ -> context.scopes }
         }
 
-    private fun visitVarStmt(stmt: Decl.Var, context: Context): Result<Unit> =
-        declare(stmt.name, context).flatMap { _ -> 
-            resolve(stmt.initializer, context).map { initializer -> 
-                define(stmt.name, context)
+    private fun visitVarStmt(stmt: Decl.Var, context: Context): Result<Scope> =
+        declare(stmt.name, context).flatMap { scp -> 
+            visitExpression(stmt.initializer, context.withScope(scp)).map { _ -> 
+                define(stmt.name, context.withScope(scp))
             }
         }
 
-    private fun visitFunctionStmt(stmt: Decl.Function, context: Context): Result<Unit> =
-        declare(stmt.name, context).flatMap { _ -> 
-            define(stmt.name, context)
-            resolveFunction(stmt, context.withFunction(FunctionType.FUNCTION))
+    private fun visitFunctionStmt(stmt: Decl.Function, context: Context): Result<Scope> =
+        declare(stmt.name, context).flatMap { scp -> 
+            val scp1 = define(stmt.name, context.withScope(scp))
+            resolveFunction(stmt, context.withScope(scp1).withFunction(FunctionType.FUNCTION))
+                .map { _ -> scp1 }
         }
 
-    private fun visitClassStmt(stmt: Decl.Class, context: Context): Result<Unit> =
-        declare(stmt.name, context).flatMap { _ ->
-            define(stmt.name, context)
+    private fun visitClassStmt(stmt: Decl.Class, ctx: Context): Result<Scope> =
+        declare(stmt.name, ctx).flatMap { scp ->
+            val ctx1 = ctx.withScope(scp)
+            val scp1 = define(stmt.name, ctx1)
+            val context = ctx1.withScope(scp1)
 
             if (stmt.superclass != null) {
                 if (stmt.name.name == stmt.superclass.name)
@@ -61,71 +73,72 @@ object Resolver {
                     )
                 else {
 
-                    val enclosedContext = context.withClass(ClassType.SUBCLASS)
-
-                    visitVariableExpr(stmt.superclass, enclosedContext).flatMap { superclass ->
-                        withNewScope(enclosedContext) {
-                            enclosedContext.scopes.peek()["super"] = true
-                            withNewScope(enclosedContext) {
-                                enclosedContext.scopes.peek()["this"] = true
-
-                                stmt.methods
-                                    .map {
-                                        val declaration = 
-                                            if (it.name.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
-                                        resolveFunction(it, enclosedContext.withFunction(declaration))
-                                    }.these()
-                                    .map { _ -> Unit}
-                            }
-                        }
+                    visitVariableExpr(stmt.superclass, context).flatMap { superclass ->
+                        val ctx = 
+                            context.withScope(
+                                listOf(mapOf("this" to true, "super" to true)) + 
+                                context.scopes
+                            ).withClass(ClassType.SUBCLASS)
+                        visitMethods(stmt.methods, ctx).map { context.scopes }
                     }
                 }
             } else {
-                val enclosedContext = context.withClass(ClassType.CLASS )
-                withNewScope(enclosedContext) {
-                    enclosedContext.scopes.peek()["this"] = true
-
-                    stmt.methods
-                        .map {
-                            val declaration = 
-                                if (it.name.name == "init") FunctionType.INITIALIZER else FunctionType.METHOD
-                            resolveFunction(it, enclosedContext.withFunction(declaration))
-                        }.these()
-                        .map { _ -> Unit}
-                }
+                val ctx = context
+                            .withScope(listOf(mapOf("this" to true)) + context.scopes)
+                            .withClass(ClassType.CLASS)
+                visitMethods(stmt.methods, ctx)
+                    .map { context.scopes }
             }
+        }
+
+    private fun visitMethods(meths: List<Decl.Function>, context: Context): Result<Unit> =
+        if (meths.size == 0) 
+            Result.Success(Unit)
+        else {
+            val declaration = 
+                if (meths.first().name.name == "init") FunctionType.INITIALIZER 
+                else FunctionType.METHOD
+            resolveFunction(meths.first(), context.withFunction(declaration)).flatMap { _ ->
+                visitMethods(meths.drop(1), context)
+            } 
         }
 
     private fun resolveFunction(
         function: Decl.Function, 
         context: Context
-    ): Result<Unit> =
-        withNewScope(context) {
-            function.params.map { param -> 
-                    declare(param, context).map { _ -> define(param, context) }
-                }
-                .these()
-                .flatMap { _ -> 
-                    resolve(function.body, context)
-                }
+    ): Result<Unit> {
+        val ctx = context.withScope(listOf(mapOf<String, Boolean>()) + context.scopes)
+        return visitParams(function.params, ctx).flatMap { scp -> 
+            visitDecls(function.body, ctx.withScope(scp)).map { _ -> Unit }
         }
+    }
 
-    private fun resolve(stmt: Stmt, context: Context): Result<Unit> =
+    private fun visitParams(params: List<Name>, context: Context): Result<Scope> =
+        if (params.size == 0) 
+            Result.Success(context.scopes)
+        else
+            declare(params.first(), context).flatMap { scp ->
+                val scp1 = define(params.first(), context.withScope(scp))
+                visitParams(params.drop(1), context.withScope(scp1))
+            }
+
+    private fun visitStatement(stmt: Stmt, context: Context): Result<Unit> =
         when (stmt) {
             is Stmt.If -> visitIfStmt(stmt, context)
             is Stmt.While -> visitWhileStmt(stmt, context)
-            is Stmt.Block -> withNewScope(context) { 
-                resolve(stmt.statements, context)
+            is Stmt.Block -> {
+                val ctx = context.withScope(listOf(mapOf<String, Boolean>()) + context.scopes)
+                visitDecls(stmt.statements, ctx).map { _ -> Unit }
             }
-            is Stmt.Expression -> resolve(stmt.expression, context)
-            is Stmt.Print -> resolve(stmt.expression, context)
+            is Stmt.Expression -> visitExpression(stmt.expression, context)
+            is Stmt.Print -> visitExpression(stmt.expression, context)
             is Stmt.Return -> visitReturnStmt(stmt, context)
         }
 
     private fun visitIfStmt(stmt: Stmt.If, context: Context): Result<Unit> =
-        resolve(stmt.condition, context).flatMap { _ -> 
-            resolve(stmt.thenBranch, context).flatMap { _ -> 
-                resolve(stmt.elseBranch, context)
+        visitExpression(stmt.condition, context).flatMap { _ -> 
+            visitStatement(stmt.thenBranch, context).flatMap { _ -> 
+                visitStatement(stmt.elseBranch, context)
             }
         }
 
@@ -134,33 +147,35 @@ object Resolver {
             if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null)
                 error("'return'", stmt.line, "Can't return a value from an initializer.")
             else
-                stmt.value?.let { resolve(it, context) } ?: Result.Success(Unit)
+                stmt.value
+                    ?.let { visitExpression(it, context) } 
+                    ?: Result.Success(Unit)
         else
             error("'return'", stmt.line, "Can't return from top-level code.")
 
     private fun visitWhileStmt(stmt: Stmt.While, context: Context): Result<Unit> =
-        resolve(stmt.condition, context).flatMap { _ ->
-            resolve(stmt.body, context)
+        visitExpression(stmt.condition, context).flatMap { _ ->
+            visitStatement(stmt.body, context).map { _ -> Unit }
         }
 
-    private fun resolve(expr: Expr, context: Context): Result<Unit> =
+    private fun visitExpression(expr: Expr, context: Context): Result<Unit> =
         when (expr) {
             is Expr.Variable -> visitVariableExpr(expr.name, context)
-            is Expr.Get -> resolve(expr.obj, context)
+            is Expr.Get -> visitExpression(expr.obj, context)
             is Expr.Set -> visitSetExpr(expr, context)
             is Expr.This -> visitThisExpr(expr, context)
             is Expr.Super -> visitSuperExpr(expr, context)
-            is Expr.Assign -> visitAssignExpr(expr, context)
+            is Expr.Assign -> visitExpression(expr.value, context)
             is Expr.Binary -> visitBinaryExpr(expr, context)
             is Expr.Call -> visitCallExpr(expr, context)
-            is Expr.Grouping -> resolve(expr.expression, context)
+            is Expr.Grouping -> visitExpression(expr.expression, context)
             is Expr.Literal -> Result.Success(Unit)
             is Expr.Logical -> visitLogicalExpr(expr, context)
-            is Expr.Unary -> resolve(expr.right, context)
+            is Expr.Unary -> visitExpression(expr.right, context)
         }
 
     private fun visitVariableExpr(expr: Name, context: Context): Result<Unit> =
-        if (!context.scopes.isEmpty() && context.scopes.peek()[expr.name] == false)
+        if (!context.scopes.isEmpty() && context.scopes.first()[expr.name] == false)
             error(
                 "'${expr.name}'", 
                 expr.line, 
@@ -169,28 +184,32 @@ object Resolver {
         else
             Result.Success(Unit)
     
-
-    private fun visitAssignExpr(expr: Expr.Assign, context: Context): Result<Unit> =
-        resolve(expr.value, context)
-
     private fun visitBinaryExpr(expr: Expr.Binary, context: Context): Result<Unit> =
-        resolve(expr.left, context).flatMap { left -> 
-            resolve(expr.right, context)
+        visitExpression(expr.left, context).flatMap { _ -> 
+            visitExpression(expr.right, context)
         }
 
     private fun visitCallExpr(expr: Expr.Call, context: Context): Result<Unit> =
-        resolve(expr.callee, context).flatMap { callee -> 
-            expr.arguments.map { resolve(it, context) }.these().map { _ -> Unit }
+        visitExpression(expr.callee, context).flatMap { _ -> 
+            visitArguments(expr.arguments, context)
         }
 
+    private fun visitArguments(args: List<Expr>, context: Context): Result<Unit> =
+        if (args.size == 0) 
+            Result.Success(Unit)
+        else
+            visitExpression(args.first(), context).flatMap { _ ->
+                visitArguments(args.drop(1), context)
+            } 
+
     private fun visitLogicalExpr(expr: Expr.Logical, context: Context): Result<Unit> =
-        resolve(expr.left, context).flatMap { left -> 
-            resolve(expr.right, context)
+        visitExpression(expr.left, context).flatMap { _ -> 
+            visitExpression(expr.right, context)
         }
 
     private fun visitSetExpr(expr: Expr.Set, context: Context): Result<Unit> =
-        resolve(expr.value, context).flatMap { _ -> 
-            resolve(expr.obj, context)
+        visitExpression(expr.value, context).flatMap { _ -> 
+            visitExpression(expr.obj, context)
         }
 
     private fun visitThisExpr(expr: Expr.This, context: Context): Result<Unit> =
@@ -212,34 +231,27 @@ object Resolver {
         else 
             error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
 
-    private fun withNewScope(context: Context, action: () -> Result<Unit>): Result<Unit> { 
-        context.scopes.push(mutableMapOf())
-        val t = action()
-        context.scopes.pop()
-        return t
-    }
-
-    private fun declare(name: Name, context: Context): Result<Unit> {
-        if (context.scopes.isEmpty()) return Result.Success(Unit)
+    private fun declare(name: Name, context: Context): Result<Scope> =
+        if (context.scopes.isEmpty()) Result.Success(context.scopes)
         else {
-
-            val scope: MutableMap<String, Boolean> = context.scopes.peek()
-            return if (scope.containsKey(name.name)) {
+            val scope: Map<String, Boolean> = context.scopes.first()
+            if (scope.containsKey(name.name))
                 error(
                     "'${name.name}'", 
                     name.line, 
                     "Already a variable with this name in this scope."
                 )
-            } else {
-                scope[name.name] = false
-                Result.Success(Unit)
-            }
+            else
+                Result.Success(
+                    listOf(context.scopes.first() + (name.name to false)) + context.scopes.drop(1)
+                )
         }
-    }
 
-    private fun define(name: Name, context: Context) = 
-        if (!context.scopes.isEmpty()) context.scopes.peek()[name.name] = true else Unit
+    private fun define(name: Name, context: Context): Scope = 
+        if (context.scopes.isEmpty()) context.scopes
+        else listOf(context.scopes.first() + (name.name to true)) + context.scopes.drop(1)
 
     private fun error(name: String, line: Int, message: String): Result<Nothing> = 
         Result.Error("[line $line] Error at $name: $message")
 }
+

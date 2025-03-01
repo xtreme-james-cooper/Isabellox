@@ -17,8 +17,3 @@ sealed class Result<out V> {
     }
 
 }
-
-fun <T> List<Result<T>>.these(): Result<List<T>> = 
-    this.fold(Result.Success(listOf())) { acc, t -> 
-        acc.flatMap { accv -> t.map { accv + listOf(it) }  }
-    }
