@@ -1,0 +1,9 @@
+fun main() {
+  print 5; 
+  print "Hello"; 
+  print x; // expect runtime error: Undefined variable 'x'.
+}
+
+main(); // expect: 5
+        // expect: Hello
+        

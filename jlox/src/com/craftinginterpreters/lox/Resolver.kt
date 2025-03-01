@@ -23,6 +23,9 @@ object Resolver {
         fun withScope(scope: Scope): Context = Context(scope, currentClass, currentFunction)
         fun withClass(cls: ClassType): Context = Context(scopes, cls, currentFunction)
         fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
+
+        fun update(name: String, flag: Boolean): Scope = 
+            listOf(scopes.first() + (name to flag)) + scopes.drop(1)
     }
 
     fun resolve(decls: List<Decl>): Result<Unit> =
@@ -242,14 +245,12 @@ object Resolver {
                     "Already a variable with this name in this scope."
                 )
             else
-                Result.Success(
-                    listOf(context.scopes.first() + (name.name to false)) + context.scopes.drop(1)
-                )
+                Result.Success(context.update(name.name, false))
         }
 
     private fun define(name: Name, context: Context): Scope = 
         if (context.scopes.isEmpty()) context.scopes
-        else listOf(context.scopes.first() + (name.name to true)) + context.scopes.drop(1)
+        else context.update(name.name, true)
 
     private fun error(name: String, line: Int, message: String): Result<Nothing> = 
         Result.Error("[line $line] Error at $name: $message")

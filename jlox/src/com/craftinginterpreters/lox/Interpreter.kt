@@ -5,17 +5,18 @@ typealias Environment = Map<String, Addr>
 object Interpreter {
     private val clockFun = Value.FUNCTION("<native fn>") { line, _, memory, args, econt, cont ->
         checkArgs(line, args, listOf(), econt) { _ ->
-            cont(memory, Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0))
+            cont(memory, Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0), "")
         }
     }
 
-    fun interpret(decls: List<Decl>, econt: (Int, String) -> Unit): Unit =
+    fun interpret(decls: List<Decl>, econt: (String, Int, String) -> Unit, cont: (String) -> Unit): Unit =
         executeGlobalBlock(
             decls, 
             mapOf("clock" to Addr(0)), 
             mapOf(), 
             Memory(1, mapOf(Addr(0) to clockFun)),
-            econt
+            econt,
+            cont
         )
 
     private fun executeGlobalBlock(
@@ -23,15 +24,20 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (String) -> Unit
     ): Unit = 
         if (decls.size == 0) 
-            Unit
+            cont("")
         else
             executeGlobalDeclaration(
                 decls.first(), globals, environment, memory, econt
-            ) { glbs, mem2 ->
-                executeGlobalBlock(decls.drop(1), glbs, environment, mem2, econt)
+            ) { glbs, mem2, s1 ->
+                executeGlobalBlock(
+                    decls.drop(1), glbs, environment, mem2, extendEcont(s1, econt)
+                ) { s2 -> 
+                    cont(s1 + s2)
+                }
             } 
 
     private fun executeGlobalDeclaration(
@@ -39,26 +45,28 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, String) -> Unit
     ): Unit =
         when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value ->
+                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value, s ->
                     val (addr, mem3) = mem2.alloc(value.copy())
-                    cont(globals + (decl.name.name to addr), mem3)
+                    cont(globals + (decl.name.name to addr), mem3, s)
                 }
             is Decl.Class -> 
-                visitClassDecl(decl, globals, environment, memory, true, econt) { glbs, _, mem2 -> 
-                    cont(glbs, mem2) 
+                visitClassDecl(
+                    decl, globals, environment, memory, true, econt
+                ) { glbs, _, mem2, s -> 
+                    cont(glbs, mem2, s) 
                 }
             is Decl.Function -> {
                 val (addr, mem2) = memory.alloc(makeFunction(decl, environment))
-                cont(globals + (decl.name.name to addr), mem2)
+                cont(globals + (decl.name.name to addr), mem2, "")
             }
             is Decl.Statement -> 
-                executeStatement(decl.stmt, globals, environment, memory, econt) { _, mem2, _ -> 
-                    cont(globals, mem2) 
+                executeStatement(decl.stmt, globals, environment, memory, econt) { _, mem2, _, s -> 
+                    cont(globals, mem2, s) 
                 }
         }
 
@@ -67,19 +75,23 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory, 
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory, Value?) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit = 
         if (decls.size == 0) 
-            cont(environment, memory, null)
+            cont(environment, memory, null, "")
         else {
             executeDeclaration(
                 decls.first(), globals, environment, memory, econt
-            ) { env, mem2, value ->
+            ) { env, mem2, value, s1 ->
                 if (value == null) 
-                    executeBlock(decls.drop(1), globals, env, mem2, econt, cont)
+                    executeBlock(
+                        decls.drop(1), globals, env, mem2, extendEcont(s1, econt)
+                    ) { env2, mem3, v2, s2 ->
+                        cont(env2, mem3, v2, s1 + s2)
+                    }
                 else 
-                    cont(env, mem2, value)
+                    cont(env, mem2, value, s1)
             } 
         }
 
@@ -88,24 +100,26 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory, Value?) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit =
         when (decl) {
             is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value ->
+                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value, s ->
                     val (addr, mem3) = mem2.alloc(value.copy())
-                    cont(environment + (decl.name.name to addr), mem3, null)
+                    cont(environment + (decl.name.name to addr), mem3, null, s)
                 }
             is Decl.Class -> 
-                visitClassDecl(decl, globals, environment, memory, false, econt) { _, env, mem2 -> 
-                    cont(env, mem2, null) 
+                visitClassDecl(
+                    decl, globals, environment, memory, false, econt
+                ) { _, env, mem2, s -> 
+                    cont(env, mem2, null, s) 
                 } 
             is Decl.Function -> {
                 val addr = memory.next()
                 val env = environment + (decl.name.name to addr)
                 val (_, mem2) = memory.alloc(makeFunction(decl, env))
-                cont(env, mem2, null)
+                cont(env, mem2, null, "")
             }
             is Decl.Statement -> 
                 executeStatement(decl.stmt, globals, environment, memory, econt, cont)
@@ -117,8 +131,8 @@ object Interpreter {
         environment: Environment,
         memory: Memory, 
         isGlobal: Boolean,
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Environment, Memory) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Environment, Memory, String) -> Unit
     ): Unit {
         val classAddr = memory.next()
         val environment1 = 
@@ -147,9 +161,9 @@ object Interpreter {
                         methods
                     )
                     val (_, mem2) = memory.alloc(klass)
-                    cont(globals1, environment1, mem2)
+                    cont(globals1, environment1, mem2, "")
                 } else
-                    econt(stmt.superclass.line, "Superclass must be a class.")
+                    econt("", stmt.superclass.line, "Superclass must be a class.")
             }
         else {
             val klass = Value.CLASS(
@@ -159,7 +173,7 @@ object Interpreter {
                 methods
             )
             val (_, mem2) = memory.alloc(klass)
-            cont(globals1, environment1, mem2)
+            cont(globals1, environment1, mem2, "")
         }
     }
 
@@ -167,11 +181,11 @@ object Interpreter {
         line: Int, 
         args: List<Value>, 
         params: List<Name>,
-        econt: (Int, String) -> Unit,
+        econt: (String, Int, String) -> Unit,
         cont: (Unit) -> Unit
     ): Unit = 
         if (args.size != params.size)
-            econt(line, "Expected ${params.size} arguments but got ${args.size}.")
+            econt("", line, "Expected ${params.size} arguments but got ${args.size}.")
         else 
             cont(Unit)
 
@@ -197,8 +211,9 @@ object Interpreter {
                 val (environment, mem2) = bindArgs(closure, memory, arguments, declaration.params)
                 executeBlock(
                     declaration.body, globals, environment, mem2, econt
-                ) { env, mem3, value -> 
-                    cont(mem3, value ?: Value.NIL) }
+                ) { env, mem3, value, s -> 
+                    cont(mem3, value ?: Value.NIL, s)
+                }
             }
         }
 
@@ -216,13 +231,15 @@ object Interpreter {
 
                 executeBlock(
                     declaration.body, globals, environment, mem2, econt
-                ) { env, mem3, value ->
+                ) { env, mem3, value, s ->
                     if (declaration.name.name == "init") 
-                        lookUpVariable(Name("this", 0), globals, closure2, mem3, econt) {
-                            cont(mem3, it)
+                        lookUpVariable(
+                            Name("this", 0), globals, closure2, mem3, extendEcont(s, econt)
+                        ) {
+                            cont(mem3, it, s)
                         }
                     else 
-                        cont(mem3, value ?: Value.NIL)
+                        cont(mem3, value ?: Value.NIL, s)
                 }
             }
         }
@@ -232,31 +249,32 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory, 
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory, Value?) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit {
         return when (stmt) {
             is Stmt.Expression -> 
-                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, _ -> 
-                    cont(environment, mem2, null)
+                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, _, s -> 
+                    cont(environment, mem2, null, s)
                 }
             is Stmt.Print ->
-                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, result -> 
-                    println(result.printed)
-                    cont(environment, mem2, null)
+                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, result, s -> 
+                    cont(environment, mem2, null, s + result.printed + "\n")
                 }
             is Stmt.Block -> 
                 executeBlock(
                     stmt.statements, globals, environment, memory, econt
-                ) { _, mem2, value ->
-                    cont(environment, mem2, value)
+                ) { _, mem2, value, s ->
+                    cont(environment, mem2, value, s)
                 }
             is Stmt.If -> visitIfStmt(stmt, globals, environment, memory, econt, cont)
             is Stmt.While -> visitWhileStmt(stmt, globals, environment, memory, econt, cont)
             is Stmt.Return -> 
-                stmt.value?.let { evaluate(it, globals, environment, memory, econt) { mem2, value ->
-                    cont(environment, mem2, value) } }
-                    ?: cont(environment, memory, Value.NIL)
+                stmt.value?.let { 
+                    evaluate(it, globals, environment, memory, econt) { mem2, value, s ->
+                        cont(environment, mem2, value, s)
+                    } 
+                } ?: cont(environment, memory, Value.NIL, "")
         }
     }
 
@@ -265,14 +283,22 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory, 
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory, Value?) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit =
-        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond -> 
+        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond, s1 -> 
             if (isTruthy(cond))
-                executeStatement(stmt.thenBranch, globals, environment, mem2, econt, cont)
+                executeStatement(
+                    stmt.thenBranch, globals, environment, mem2, extendEcont(s1, econt)
+                ) { env, mem3, v, s2 ->
+                    cont(env, mem3, v, s1 + s2)
+                }
             else
-                executeStatement(stmt.elseBranch, globals, environment, mem2, econt, cont)
+                executeStatement(
+                    stmt.elseBranch, globals, environment, mem2, extendEcont(s1, econt)
+                ) { env, mem3, v, s2 ->
+                    cont(env, mem3, v, s1 + s2)
+                }
         }
 
     private fun visitWhileStmt(
@@ -280,17 +306,23 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory, 
-        econt: (Int, String) -> Unit,
-        cont: (Environment, Memory, Value?) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit =
-        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond -> 
+        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond, s1 -> 
             if (isTruthy(cond))
-                executeStatement(stmt.body, globals, environment, mem2, econt) { _, mem3, value -> 
-                    if (value != null) cont(environment, mem3, value)
-                    else visitWhileStmt(stmt, globals, environment, mem3, econt, cont)
+                executeStatement(
+                    stmt.body, globals, environment, mem2, extendEcont(s1, econt)
+                ) { _, mem3, value, s2 -> 
+                    if (value != null) cont(environment, mem3, value, s1 + s2)
+                    else visitWhileStmt(
+                        stmt, globals, environment, mem3, extendEcont(s1 + s2, econt)
+                    ) { env, mem4, v2, s3 ->
+                        cont(env, mem4, v2, s1 + s2 + s3)
+                    }
                 }
             else
-                cont(environment, mem2, null)
+                cont(environment, mem2, null, s1)
         }
 
     private fun evaluate(
@@ -298,23 +330,27 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
         when (expr) {
-            is Expr.Literal -> cont(memory, Value.fromLiteral(expr.value))
+            is Expr.Literal -> cont(memory, Value.fromLiteral(expr.value), "")
             is Expr.Grouping -> evaluate(expr.expression, globals, environment, memory, econt, cont)
             is Expr.Unary -> visitUnaryExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Binary -> visitBinaryExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Variable -> 
-                lookUpVariable(expr.name, globals, environment, memory, econt) { cont(memory, it) }
+                lookUpVariable(expr.name, globals, environment, memory, econt) { 
+                    cont(memory, it, "")
+                }
             is Expr.Assign -> visitAssignExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Logical -> visitLogicalExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Call -> visitCallExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Get -> visitGetExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Set -> visitSetExpr(expr, globals, environment, memory, econt, cont)
             is Expr.This -> 
-                lookUpVariable(expr.name, globals, environment, memory, econt) { cont(memory, it) }
+                lookUpVariable(expr.name, globals, environment, memory, econt) { 
+                    cont(memory, it, "") 
+                }
             is Expr.Super -> visitSuperExpr(expr, globals, environment, memory, econt, cont)
         }
 
@@ -323,16 +359,16 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.right, globals, environment, memory, econt) { mem2, right -> 
+        evaluate(expr.right, globals, environment, memory, econt) { mem2, right, s -> 
             when (expr.operator) {
             Unop.Neg ->
-                checkNumberOperand(expr.line, right, econt) { v ->
-                    cont(mem2, Value.NUMBER(-v))
+                checkNumberOperand(expr.line, right, extendEcont(s, econt)) { v ->
+                    cont(mem2, Value.NUMBER(-v), s)
                 }
-            Unop.Not -> cont(mem2, Value.BOOLEAN(!isTruthy(right)))
+            Unop.Not -> cont(mem2, Value.BOOLEAN(!isTruthy(right)), s)
             }
         }
 
@@ -341,49 +377,65 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.left, globals, environment, memory, econt) { mem2, left -> 
-            evaluate(expr.right, globals, environment, mem2, econt) { mem3, right ->
+        evaluate(expr.left, globals, environment, memory, econt) { mem2, left, s1 -> 
+            evaluate(
+                expr.right, globals, environment, mem2, extendEcont(s1, econt)
+            ) { mem3, right, s2 ->
                 when (expr.operator) {
                 Binop.Plus ->
                     if (left is Value.NUMBER && right is Value.NUMBER)
-                        cont(mem3, Value.NUMBER(left.value + right.value))
+                        cont(mem3, Value.NUMBER(left.value + right.value), s1 + s2)
                     else if (left is Value.STRING && right is Value.STRING)
-                        cont(mem3, Value.STRING(left.value + right.value))
+                        cont(mem3, Value.STRING(left.value + right.value), s1 + s2)
                     else 
-                        econt(expr.line, "Operands must be two numbers or two strings.")
+                        econt(s1 + s2, expr.line, "Operands must be two numbers or two strings.")
                 Binop.Minus ->
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.NUMBER(a - b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.NUMBER(a - b), s1 + s2)
                     }
                 Binop.Div ->
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.NUMBER(a / b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.NUMBER(a / b), s1 + s2)
                     }
                 Binop.Times ->
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.NUMBER(a * b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.NUMBER(a * b), s1 + s2)
                     }
                 Binop.GT ->
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a > b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.BOOLEAN(a > b), s1 + s2)
                     }
                 Binop.GTE ->
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a >= b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.BOOLEAN(a >= b), s1 + s2)
                     }
                 Binop.LT -> 
-                    checkNumberOperands(expr.line, left, right, econt) { a, b ->
-                        cont(mem3, Value.BOOLEAN(a < b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.BOOLEAN(a < b), s1 + s2)
                     }
                 Binop.LTE -> 
-                    checkNumberOperands(expr.line, left, right, econt) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a <= b))
+                    checkNumberOperands(
+                        expr.line, left, right, extendEcont(s1 + s2, econt)
+                    ) { a, b -> 
+                        cont(mem3, Value.BOOLEAN(a <= b), s1 + s2)
                     }
-                Binop.Neq -> cont(mem3, Value.BOOLEAN(left != right))
-                Binop.Eq -> cont(mem3, Value.BOOLEAN(left == right))
+                Binop.Neq -> cont(mem3, Value.BOOLEAN(left != right), s1 + s2)
+                Binop.Eq -> cont(mem3, Value.BOOLEAN(left == right), s1 + s2)
                 }
             }
         }
@@ -393,13 +445,13 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.value, globals, environment, memory, econt) { mem2, value -> 
-            lookUpVariableAddr(expr.name, globals, environment, econt) { addr ->
+        evaluate(expr.value, globals, environment, memory, econt) { mem2, value, s -> 
+            lookUpVariableAddr(expr.name, globals, environment, extendEcont(s, econt)) { addr ->
                 val mem3 = mem2.update(addr, value)
-                cont(mem3, value)
+                cont(mem3, value, s)
             }
         }
 
@@ -408,17 +460,27 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.left, globals, environment, memory, econt) { mem2, left -> 
+        evaluate(expr.left, globals, environment, memory, econt) { mem2, left, s1 -> 
             when (expr.operator) {
                 LogicalOp.And -> 
-                    if (!isTruthy(left)) cont(mem2, left) 
-                    else evaluate(expr.right, globals, environment, mem2, econt, cont)
+                    if (!isTruthy(left)) cont(mem2, left, s1)
+                    else 
+                        evaluate(
+                            expr.right, globals, environment, mem2, extendEcont(s1, econt)
+                        ) { mem3, right, s2 -> 
+                            cont(mem3, right, s1 + s2)
+                        }
                 LogicalOp.Or -> 
-                    if (isTruthy(left)) cont(mem2, left) 
-                    else evaluate(expr.right, globals, environment, mem2, econt, cont)
+                    if (isTruthy(left)) cont(mem2, left, s1) 
+                    else 
+                        evaluate(
+                            expr.right, globals, environment, mem2, extendEcont(s1, econt)
+                        ) { mem3, right, s2 -> 
+                            cont(mem3, right, s1 + s2)
+                        }
             }
         }
 
@@ -427,16 +489,20 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.callee, globals, environment, memory, econt) { mem2, callee -> 
-            evaluateArgs(expr.arguments, globals, environment, mem2, econt) { mem3, args -> 
+        evaluate(expr.callee, globals, environment, memory, econt) { mem2, callee, s1 -> 
+            evaluateArgs(
+                expr.arguments, globals, environment, mem2, extendEcont(s1, econt)
+            ) { mem3, args, s2 -> 
                 when (callee) {
-                is Value.FUNCTION -> callee.call(expr.line, globals, mem3, args, econt, cont)
+                is Value.FUNCTION -> 
+                    callee.call(expr.line, globals, mem3, args, extendEcont(s1 + s2, econt), cont)
                 is Value.CLASS -> 
                     if (args.size != callee.arity)
                         econt(
+                            s1 + s2,
                             expr.line, 
                             "Expected ${callee.arity} arguments but got ${args.size}."
                         )
@@ -445,12 +511,12 @@ object Interpreter {
                         val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
                         val (_, mem4) = mem3.alloc(instance)
                         callee.construct(
-                            instanceAddr, expr.line, globals, mem4, args, econt
-                        ) { mem5, _ ->
-                            cont(mem5, instance) 
+                            instanceAddr, expr.line, globals, mem4, args, extendEcont(s1 + s2, econt)
+                        ) { mem5, _, s3 ->
+                            cont(mem5, instance, s1 + s2 + s3) 
                         } 
                     }
-                else -> econt(expr.line, "Can only call functions and classes.")
+                else -> econt(s1 + s2, expr.line, "Can only call functions and classes.")
                 }
             }
         }
@@ -460,15 +526,17 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, List<Value>) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, List<Value>, String) -> Unit
     ): Unit =
         if (args.size == 0) 
-            cont(memory, listOf())
+            cont(memory, listOf(), "")
         else
-            evaluate(args.first(), globals, environment, memory, econt) { mem2, value ->
-                evaluateArgs(args.drop(1), globals, environment, mem2, econt) { mem3, values -> 
-                    cont(mem3, listOf(value) + values)
+            evaluate(args.first(), globals, environment, memory, econt) { mem2, value, s1 ->
+                evaluateArgs(
+                    args.drop(1), globals, environment, mem2, extendEcont(s1, econt)
+                ) { mem3, values, s2 -> 
+                    cont(mem3, listOf(value) + values, s1 + s2)
                 }
             } 
 
@@ -477,16 +545,16 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj -> 
+        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s -> 
             when (obj) {
             is Value.INSTANCE ->
                 obj.get(expr.name.name, expr.name.line)
-                    ?.let { cont(mem2, mem2.rootValue(it)) }
-                    ?: econt(expr.name.line, "Undefined property '${expr.name.name}'.")
-            else -> econt(expr.name.line, "Only instances have properties.")
+                    ?.let { cont(mem2, mem2.rootValue(it), s) }
+                    ?: econt(s, expr.name.line, "Undefined property '${expr.name.name}'.")
+            else -> econt(s, expr.name.line, "Only instances have properties.")
             }
         }
 
@@ -495,18 +563,20 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj -> 
-            evaluate(expr.value, globals, environment, mem2, econt) { mem3, value -> 
+        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s1 -> 
+            evaluate(
+                expr.value, globals, environment, mem2, extendEcont(s1, econt)
+            ) { mem3, value, s2 -> 
                 when (obj) {
                 is Value.INSTANCE -> {
                     val updated = obj.set(expr.name.name, value.copy())
                     val mem4 = mem3.update(updated.thisAddr, updated)
-                    cont(mem4, value)
+                    cont(mem4, value, s1 + s2)
                 }
-                else -> econt(expr.name.line, "Only instances have fields.")
+                else -> econt(s1 + s2, expr.name.line, "Only instances have fields.")
                 }
                 
             }
@@ -517,16 +587,17 @@ object Interpreter {
         globals: Environment,
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
-        cont: (Memory, Value) -> Unit
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
     ): Unit =
         lookUpVariable(expr.name, globals, environment, memory, econt) { sc -> 
             val superclass = (sc as Value.CLASS).superclass!!
             val thisName = Name("this", 0)
             lookUpVariableAddr(thisName, globals, environment, econt) { objAddr ->
                 superclass.findMethod(expr.method.name, objAddr)
-                    ?.let { cont(memory, it) } 
+                    ?.let { cont(memory, it, "") } 
                     ?: econt(
+                        "",
                         expr.method.line, 
                         "Undefined property '${expr.method.name}'."
                     )
@@ -539,21 +610,21 @@ object Interpreter {
     private fun checkNumberOperand(
         line: Int, 
         operand: Value,
-        econt: (Int, String) -> Unit,
+        econt: (String, Int, String) -> Unit,
         cont: (Double) -> Unit
     ): Unit =
-        if (operand !is Value.NUMBER) econt(line, "Operand must be a number.")
+        if (operand !is Value.NUMBER) econt("", line, "Operand must be a number.")
         else cont(operand.value)
 
     private fun checkNumberOperands(
         line: Int, 
         left: Value, 
         right: Value, 
-        econt: (Int, String) -> Unit,
+        econt: (String, Int, String) -> Unit,
         cont: (Double, Double) -> Unit,
     ): Unit =
         if (left !is Value.NUMBER || right !is Value.NUMBER)
-            econt(line, "Operands must be numbers.")
+            econt("", line, "Operands must be numbers.")
         else 
             cont(left.value, right.value)
 
@@ -561,23 +632,29 @@ object Interpreter {
         name: Name, 
         globals: Environment, 
         environment: Environment,
-        econt: (Int, String) -> Unit,
+        econt: (String, Int, String) -> Unit,
         cont: (Addr) -> Unit
     ): Unit =
         environment[name.name]?.let { cont(it) } 
             ?: globals[name.name]?.let { cont(it) }
-            ?: econt(name.line, "Undefined variable '${name.name}'.")
+            ?: econt("", name.line, "Undefined variable '${name.name}'.")
 
     private fun lookUpVariable(
         name: Name, 
         globals: Environment, 
         environment: Environment,
         memory: Memory,
-        econt: (Int, String) -> Unit,
+        econt: (String, Int, String) -> Unit,
         cont: (Value) -> Unit
     ): Unit =
         lookUpVariableAddr(name, globals, environment, econt) { 
             cont(memory.getValue(it))
         }
+
+    private fun extendEcont(
+        s: String, 
+        econt: (String, Int, String) -> Unit
+    ): (String, Int, String) -> Unit =
+        { s2, line, message -> econt(s + s2, line, message) }
 
 }

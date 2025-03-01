@@ -63,10 +63,13 @@ object Lox {
 
         when (resolved) {
             is Result.Success -> {
-                Interpreter.interpret(statements) { line, message ->
+                Interpreter.interpret(statements, { s, line, message ->
+                    print(s)
                     System.err.println("$message\n[line $line]")
                     hadRuntimeError = true
-                }
+                }, {
+                    s -> print(s)
+                })
             }
             is Result.Error -> {
                 System.err.println(resolved.message)
