@@ -2,68 +2,68 @@ package com.craftinginterpreters.lox
 
 class Name(val name: String, val line: Int)
 
-sealed class Decl<Binder> {
-    data class Class<Binder>(
+sealed class Decl {
+    data class Class(
         val name: Name, 
-        val superclass: Binder?, 
-        val methods: List<Function<Binder>>
-    ) : Decl<Binder>()
-    data class Function<Binder>(
+        val superclass: Name?, 
+        val methods: List<Function>
+    ) : Decl()
+    data class Function(
         val name: Name, 
         val params: List<Name>, 
-        val body: List<Decl<Binder>>
-    ) : Decl<Binder>()
-    data class Var<Binder>(val name: Name, val initializer: Expr<Binder>) : Decl<Binder>()
-    data class Statement<Binder>(val stmt: Stmt<Binder>) : Decl<Binder>()
+        val body: List<Decl>
+    ) : Decl()
+    data class Var(val name: Name, val initializer: Expr) : Decl()
+    data class Statement(val stmt: Stmt) : Decl()
 }
 
-sealed class Stmt<Binder> {
-    data class Block<Binder>(val statements: List<Decl<Binder>>) : Stmt<Binder>()
-    data class Expression<Binder>(val expression: Expr<Binder>) : Stmt<Binder>()
-    data class If<Binder>(
-        val condition: Expr<Binder>, 
-        val thenBranch: Stmt<Binder>, 
-        val elseBranch: Stmt<Binder>
-    ) : Stmt<Binder>()
-    data class Print<Binder>(val expression: Expr<Binder>) : Stmt<Binder>()
-    data class Return<Binder>(val line: Int, val value: Expr<Binder>?) : Stmt<Binder>()
-    data class While<Binder>(val condition: Expr<Binder>, val body: Stmt<Binder>) : Stmt<Binder>()
+sealed class Stmt {
+    data class Block(val statements: List<Decl>) : Stmt()
+    data class Expression(val expression: Expr) : Stmt()
+    data class If(
+        val condition: Expr, 
+        val thenBranch: Stmt, 
+        val elseBranch: Stmt
+    ) : Stmt()
+    data class Print(val expression: Expr) : Stmt()
+    data class Return(val line: Int, val value: Expr?) : Stmt()
+    data class While(val condition: Expr, val body: Stmt) : Stmt()
 }
 
-sealed class Expr<Binder> {
-    data class Assign<Binder>(val name: Binder, val value: Expr<Binder>) : Expr<Binder>()
-    data class Binary<Binder>(
-        val left: Expr<Binder>, 
+sealed class Expr {
+    data class Assign(val name: Name, val value: Expr) : Expr()
+    data class Binary(
+        val left: Expr, 
         val operator: Binop, 
         val line: Int, 
-        val right: Expr<Binder>
-    ) : Expr<Binder>()
-    data class Call<Binder>(
-        val callee: Expr<Binder>, 
+        val right: Expr
+    ) : Expr()
+    data class Call(
+        val callee: Expr, 
         val line: Int, 
-        val arguments: List<Expr<Binder>>
-    ) : Expr<Binder>()
-    data class Get<Binder>(val obj: Expr<Binder>, val name: Name) : Expr<Binder>()
-    data class Grouping<Binder>(val expression: Expr<Binder>) : Expr<Binder>()
-    data class Literal<Binder>(val value: LiteralValue) : Expr<Binder>()
-    data class Logical<Binder>(
-        val left: Expr<Binder>, 
+        val arguments: List<Expr>
+    ) : Expr()
+    data class Get(val obj: Expr, val name: Name) : Expr()
+    data class Grouping(val expression: Expr) : Expr()
+    data class Literal(val value: LiteralValue) : Expr()
+    data class Logical(
+        val left: Expr, 
         val operator: LogicalOp, 
-        val right: Expr<Binder>
-    ) : Expr<Binder>()
-    data class Set<Binder>(
-        val obj: Expr<Binder>, 
+        val right: Expr
+    ) : Expr()
+    data class Set(
+        val obj: Expr, 
         val name: Name, 
-        val value: Expr<Binder>
-    ) : Expr<Binder>()
-    data class Super<Binder>(val name: Binder, val method: Name) : Expr<Binder>()
-    data class This<Binder>(val name: Binder) : Expr<Binder>()
-    data class Unary<Binder>(
+        val value: Expr
+    ) : Expr()
+    data class Super(val name: Name, val method: Name) : Expr()
+    data class This(val name: Name) : Expr()
+    data class Unary(
         val operator: Unop, 
         val line: Int, 
-        val right: Expr<Binder>
-    ) : Expr<Binder>()
-    data class Variable<Binder>(val name: Binder) : Expr<Binder>()
+        val right: Expr
+    ) : Expr()
+    data class Variable(val name: Name) : Expr()
 }
 
 sealed class LiteralValue {

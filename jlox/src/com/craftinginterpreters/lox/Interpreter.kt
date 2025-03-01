@@ -9,7 +9,7 @@ object Interpreter {
         }
     }
 
-    fun interpret(decls: List<Decl<Name>>): Result<Unit> =
+    fun interpret(decls: List<Decl>): Result<Unit> =
         executeGlobalBlock(
             decls, 
             mapOf("clock" to Addr(0)), 
@@ -18,7 +18,7 @@ object Interpreter {
         )
 
     private fun executeGlobalBlock(
-        decls: List<Decl<Name>>, 
+        decls: List<Decl>, 
         globals: Environment,
         environment: Environment,
         memory: Memory
@@ -31,7 +31,7 @@ object Interpreter {
             } 
 
     private fun executeGlobalDeclaration(
-        decl: Decl<Name>, 
+        decl: Decl, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -58,7 +58,7 @@ object Interpreter {
         }
 
     private fun executeBlock(
-        decls: List<Decl<Name>>, 
+        decls: List<Decl>, 
         globals: Environment,
         environment: Environment,
         memory: Memory, 
@@ -76,7 +76,7 @@ object Interpreter {
         }
 
     private fun executeDeclaration(
-        decl: Decl<Name>, 
+        decl: Decl, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -102,7 +102,7 @@ object Interpreter {
         }
             
     private fun visitClassDecl(
-        stmt: Decl.Class<Name>, 
+        stmt: Decl.Class, 
         globals: Environment,
         environment: Environment,
         memory: Memory, 
@@ -167,7 +167,7 @@ object Interpreter {
         }
 
     private fun makeFunction(
-        declaration: Decl.Function<Name>, 
+        declaration: Decl.Function, 
         closure: Environment
     ): Value.FUNCTION =
         Value.FUNCTION("<fn ${declaration.name.name}>") { line, globals, memory, arguments, cont ->
@@ -179,7 +179,7 @@ object Interpreter {
         }
 
     private fun makeMethod(
-        declaration: Decl.Function<Name>, 
+        declaration: Decl.Function, 
         closure: Environment, 
     ): Value.CLASS.METHOD =
         Value.CLASS.METHOD(
@@ -202,7 +202,7 @@ object Interpreter {
         }
 
     private fun executeStatement(
-        stmt: Stmt<Name>, 
+        stmt: Stmt, 
         globals: Environment,
         environment: Environment,
         memory: Memory, 
@@ -234,7 +234,7 @@ object Interpreter {
     }
 
     private fun visitIfStmt(
-        stmt: Stmt.If<Name>, 
+        stmt: Stmt.If, 
         globals: Environment,
         environment: Environment,
         memory: Memory, 
@@ -248,7 +248,7 @@ object Interpreter {
         }
 
     private fun visitWhileStmt(
-        stmt: Stmt.While<Name>, 
+        stmt: Stmt.While, 
         globals: Environment,
         environment: Environment,
         memory: Memory, 
@@ -265,7 +265,7 @@ object Interpreter {
         }
 
     private fun evaluate(
-        expr: Expr<Name>, 
+        expr: Expr, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -289,7 +289,7 @@ object Interpreter {
         }
 
     private fun visitUnaryExpr(
-        expr: Expr.Unary<Name>, 
+        expr: Expr.Unary, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -306,7 +306,7 @@ object Interpreter {
         }
 
     private fun visitBinaryExpr(
-        expr: Expr.Binary<Name>, 
+        expr: Expr.Binary, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -350,7 +350,7 @@ object Interpreter {
         }
 
     private fun visitAssignExpr(
-        expr: Expr.Assign<Name>, 
+        expr: Expr.Assign, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -364,7 +364,7 @@ object Interpreter {
         }
 
     private fun visitLogicalExpr(
-        expr: Expr.Logical<Name>, 
+        expr: Expr.Logical, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -382,7 +382,7 @@ object Interpreter {
         }
 
     private fun visitCallExpr(
-        expr: Expr.Call<Name>, 
+        expr: Expr.Call, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -412,7 +412,7 @@ object Interpreter {
         }
 
     private fun evaluateArgs(
-        args: List<Expr<Name>>, 
+        args: List<Expr>, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -429,7 +429,7 @@ object Interpreter {
 
 
     private fun visitGetExpr(
-        expr: Expr.Get<Name>, 
+        expr: Expr.Get, 
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -446,7 +446,7 @@ object Interpreter {
         }
 
     private fun visitSetExpr(
-        expr: Expr.Set<Name>,  
+        expr: Expr.Set,  
         globals: Environment,
         environment: Environment,
         memory: Memory,
@@ -467,7 +467,7 @@ object Interpreter {
         }
 
     private fun visitSuperExpr(
-        expr: Expr.Super<Name>, 
+        expr: Expr.Super, 
         globals: Environment,
         environment: Environment,
         memory: Memory,

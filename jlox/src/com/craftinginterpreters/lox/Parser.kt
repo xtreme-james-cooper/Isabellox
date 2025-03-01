@@ -5,10 +5,10 @@ class Parser(private val tokens: List<Token>) {
 
     private var current = 0
 
-    fun parse(): List<Decl<Name>> = 
+    fun parse(): List<Decl> = 
         if (check(TokenType.EOF)) listOf() else listOf(declaration()) + parse()
 
-    private fun declaration(): Decl<Name> {
+    private fun declaration(): Decl {
         try {
             return if (match(TokenType.VAR)) varDeclaration()
             else if (match(TokenType.FUN)) function("function")
@@ -20,7 +20,7 @@ class Parser(private val tokens: List<Token>) {
         }
     }
 
-    private fun varDeclaration(): Decl<Name> {
+    private fun varDeclaration(): Decl {
         val name = consumeID("Expect variable name.")
         val initializer = 
             if (match(TokenType.EQUAL)) expression() else Expr.Literal(LiteralValue.NIL)
@@ -29,7 +29,7 @@ class Parser(private val tokens: List<Token>) {
         return Decl.Var(name, initializer)
     }
 
-    private fun function(kind: String): Decl.Function<Name> {
+    private fun function(kind: String): Decl.Function {
         val name = consumeID("Expect $kind name.")
 
         consume(TokenType.LEFT_PAREN, "Expect '(' after $kind name.")
@@ -50,7 +50,7 @@ class Parser(private val tokens: List<Token>) {
             if (match(TokenType.COMMA)) listOf(token) + parameters(size + 1) else listOf(token)
         }
 
-    private fun classDeclaration(): Decl<Name> {
+    private fun classDeclaration(): Decl {
         val name = consumeID("Expect class name.")
 
         val superclass: Name? = 
@@ -59,20 +59,20 @@ class Parser(private val tokens: List<Token>) {
 
         consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
 
-        val methods: List<Decl.Function<Name>> = methods()
+        val methods: List<Decl.Function> = methods()
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
 
         return Decl.Class(name, superclass, methods)
     }
 
-    private fun methods(): List<Decl.Function<Name>> =
+    private fun methods(): List<Decl.Function> =
         if (!check(TokenType.RIGHT_BRACE) && !check(TokenType.EOF))
             listOf(function("method")) + methods()
         else
             listOf()
 
-    private fun statement(): Stmt<Name> =
+    private fun statement(): Stmt =
         if (match(TokenType.PRINT)) printStatement()
         else if (match(TokenType.LEFT_BRACE)) Stmt.Block(block())
         else if (match(TokenType.IF)) ifStatement()
@@ -81,32 +81,32 @@ class Parser(private val tokens: List<Token>) {
         else if (match(TokenType.RETURN)) returnStatement()
         else expressionStatement()
 
-    private fun printStatement(): Stmt<Name> {
+    private fun printStatement(): Stmt {
         val value = expression()
         consume(TokenType.SEMICOLON, "Expect ';' after value.")
         return Stmt.Print(value)
     }
 
-    private fun block(): List<Decl<Name>> {
-        val statements: List<Decl<Name>> = blockDecls()
+    private fun block(): List<Decl> {
+        val statements: List<Decl> = blockDecls()
 
         consume(TokenType.RIGHT_BRACE, "Expect '}' after block.")
         return statements
     }
 
-    private fun blockDecls(): List<Decl<Name>> =
+    private fun blockDecls(): List<Decl> =
         if (!check(TokenType.RIGHT_BRACE) && !check(TokenType.EOF))
             listOf(declaration()) + blockDecls()
         else
             listOf()
 
-    private fun expressionStatement(): Stmt<Name> {
+    private fun expressionStatement(): Stmt {
         val expr = expression()
         consume(TokenType.SEMICOLON, "Expect ';' after expression.")
         return Stmt.Expression(expr)
     }
 
-    private fun ifStatement(): Stmt<Name> {
+    private fun ifStatement(): Stmt {
         consume(TokenType.LEFT_PAREN, "Expect '(' after 'if'.")
         val condition = expression()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after if condition.")
@@ -117,7 +117,7 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.If(condition, thenBranch, elseBranch)
     }
 
-    private fun whileStatement(): Stmt<Name> {
+    private fun whileStatement(): Stmt {
         consume(TokenType.LEFT_PAREN, "Expect '(' after 'while'.")
         val condition = expression()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after condition.")
@@ -126,7 +126,7 @@ class Parser(private val tokens: List<Token>) {
         return Stmt.While(condition, body)
     }
 
-    private fun forStatement(): Stmt<Name> {
+    private fun forStatement(): Stmt {
         consume(TokenType.LEFT_PAREN, "Expect '(' after 'for'.")
 
         val initializer = if (match(TokenType.VAR)) {
@@ -142,7 +142,7 @@ class Parser(private val tokens: List<Token>) {
             else Expr.Literal(LiteralValue.BOOLEAN(true))
         consume(TokenType.SEMICOLON, "Expect ';' after loop condition.")
 
-        val increment: Expr<Name>? = 
+        val increment: Expr? = 
             if (check(TokenType.RIGHT_PAREN)) null
             else expression()
         consume(TokenType.RIGHT_PAREN, "Expect ')' after for clauses.")
@@ -163,20 +163,20 @@ class Parser(private val tokens: List<Token>) {
             body3
     }
 
-    private fun returnStatement(): Stmt<Name> {
+    private fun returnStatement(): Stmt {
         val keyword = previous()
-        val value: Expr<Name>? = if (check(TokenType.SEMICOLON)) null else expression()
+        val value: Expr? = if (check(TokenType.SEMICOLON)) null else expression()
 
         consume(TokenType.SEMICOLON, "Expect ';' after return value.")
         return Stmt.Return(keyword.line, value)
     }
 
-    private fun expression(): Expr<Name> {
+    private fun expression(): Expr {
         return assignment()
     }
 
-    private fun assignment(): Expr<Name> {
-        val expr: Expr<Name> = or()
+    private fun assignment(): Expr {
+        val expr: Expr = or()
 
         if (match(TokenType.EQUAL)) {
             val equals = previous()
@@ -194,25 +194,25 @@ class Parser(private val tokens: List<Token>) {
         return expr
     }
 
-    private fun or(): Expr<Name> {
+    private fun or(): Expr {
         val expr = and()
         return orp(expr)
     }
 
-    private fun orp(expr: Expr<Name>): Expr<Name> =
+    private fun orp(expr: Expr): Expr =
         if (match(TokenType.OR)) {
-            val right: Expr<Name> = and()
+            val right: Expr = and()
             orp(Expr.Logical(expr, LogicalOp.Or, right))
         } else {
             expr
         }
 
-    private fun and(): Expr<Name> {
+    private fun and(): Expr {
         val expr = equality()
         return andp(expr)
     }
 
-    private fun andp(expr: Expr<Name>): Expr<Name> =
+    private fun andp(expr: Expr): Expr =
         if (match(TokenType.AND)) {
             val right = equality()
             andp(Expr.Logical(expr, LogicalOp.And, right))
@@ -220,57 +220,57 @@ class Parser(private val tokens: List<Token>) {
             expr
         }
 
-    private fun equality(): Expr<Name> {
-        val expr: Expr<Name> = comparison()
+    private fun equality(): Expr {
+        val expr: Expr = comparison()
         return equalityp(expr)
     }
 
-    private fun equalityp(expr: Expr<Name>): Expr<Name> =
+    private fun equalityp(expr: Expr): Expr =
         if (match(TokenType.BANG_EQUAL, TokenType.EQUAL_EQUAL)) {
             val operator: Token = previous()
-            val right: Expr<Name> = comparison()
+            val right: Expr = comparison()
             equalityp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
 
-    private fun comparison(): Expr<Name> {
-        val expr: Expr<Name> = term()
+    private fun comparison(): Expr {
+        val expr: Expr = term()
         return comparisonp(expr)
     }
 
-    private fun comparisonp(expr: Expr<Name>): Expr<Name> =
+    private fun comparisonp(expr: Expr): Expr =
         if (match(TokenType.GREATER, TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL)) {
             val operator = previous()
-            val right: Expr<Name> = term()
+            val right: Expr = term()
             comparisonp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
 
-    private fun term(): Expr<Name> {
-        val expr: Expr<Name> = factor()
+    private fun term(): Expr {
+        val expr: Expr = factor()
         return termp(expr)
     }
 
-    private fun termp(expr: Expr<Name>): Expr<Name> =
+    private fun termp(expr: Expr): Expr =
         if (match(TokenType.MINUS, TokenType.PLUS)) {
             val operator = previous()
-            val right: Expr<Name> = factor()
+            val right: Expr = factor()
             termp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
         }
 
-    private fun factor(): Expr<Name> {
-        val expr: Expr<Name> = unary()
+    private fun factor(): Expr {
+        val expr: Expr = unary()
         return factorp(expr)
     }
 
-    private fun factorp(expr: Expr<Name>): Expr<Name> =
+    private fun factorp(expr: Expr): Expr =
         if (match(TokenType.SLASH, TokenType.STAR)) {
             val operator = previous()
-            val right: Expr<Name> = unary()
+            val right: Expr = unary()
             factorp(Expr.Binary(expr, tokenToBinop(operator), operator.line, right))
         } else {
             expr
@@ -292,7 +292,7 @@ class Parser(private val tokens: List<Token>) {
         }
     }
 
-    private fun unary(): Expr<Name> =
+    private fun unary(): Expr =
         if (match(TokenType.BANG)) {
             val right = unary()
             Expr.Unary(Unop.Not, previous().line, right)
@@ -303,12 +303,12 @@ class Parser(private val tokens: List<Token>) {
             call()
         }
 
-    private fun call(): Expr<Name> {
+    private fun call(): Expr {
         val expr = primary()
         return callp(expr)
     }
 
-    private fun callp(expr: Expr<Name>): Expr<Name> =
+    private fun callp(expr: Expr): Expr =
         if (match(TokenType.LEFT_PAREN)) {
             val expr2 = finishCall(expr)
             callp(expr2)
@@ -319,13 +319,13 @@ class Parser(private val tokens: List<Token>) {
             expr
         }
 
-    private fun finishCall(callee: Expr<Name>): Expr<Name> {
+    private fun finishCall(callee: Expr): Expr {
         val arguments = if (!check(TokenType.RIGHT_PAREN)) finishCallp(0) else listOf()
         val paren = consume(TokenType.RIGHT_PAREN, "Expect ')' after arguments.")
         return Expr.Call(callee, paren.line, arguments)
     }
 
-    private fun finishCallp(size: Int): List<Expr<Name>> =
+    private fun finishCallp(size: Int): List<Expr> =
         if (size >= 255) {
             error(tokens[current], "Can't have more than 255 arguments.")
         } else {
@@ -333,7 +333,7 @@ class Parser(private val tokens: List<Token>) {
             if (match(TokenType.COMMA)) listOf(expr) + finishCallp(size + 1) else listOf(expr)
         }
     
-    private fun primary(): Expr<Name> =
+    private fun primary(): Expr =
         if (match(TokenType.FALSE)) Expr.Literal(LiteralValue.BOOLEAN(false))
         else if (match(TokenType.TRUE)) Expr.Literal(LiteralValue.BOOLEAN(true))
         else if (match(TokenType.NIL)) Expr.Literal(LiteralValue.NIL)
