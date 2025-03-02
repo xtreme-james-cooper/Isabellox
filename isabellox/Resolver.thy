@@ -1,266 +1,153 @@
 theory Resolver
-  imports Main
+  imports AbstractSyntax
 begin
 
+section \<open>Resolver\<close>
 
-package com.craftinginterpreters.lox
+text \<open>At this point, it seems like we could simply begin defining the meaning of program execution. 
+However, the jlox interpreter has a variable-resolution step that statically eliminates certain 
+programs _before_ interpretation begins: \<open>print 3; fun foo() { var x = x; }\<close>, for example, 
+immediately prints "[line 3] Error at 'x': Can't read local variable in its own initializer." to 
+stderr without printing anything to stdout. (Indeed, if run, the dynamic flow of the program would 
+never even enter the body of the function \<open>foo\<close>; the resolver flags \<open>x\<close>'s initialization as invalid 
+anyways.) Likewise, the program \<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even 
+though execution would have aborted before the function definition was reached. So we need one 
+initial pass to gather up these errors.\<close>
 
-typealias Scope = List<Map<String, Boolean>>
+text \<open>The jlox resolver also, as its name suggests, gives every (lexically-bound) variable an index
+into the runtime environment stack, speeding variable lookup. This is purely an optimization, 
+though, and does not observably affect the semantics. Our semantic definition will use strings as 
+its names all the way through.\<close>
 
-object Resolver {
+text \<open>We define a function context for the resolver to work with: at top-level, in a block but not 
+in a function or class, in a function, in a class constructor, or in a method, and for the last two,
+whether there's a superclass or not.\<close>
 
-    private enum class FunctionType {
-        FUNCTION,
-        INITIALIZER,
-        METHOD
-    }
+datatype superclass = HasSuperclass | NoSuperclass
+datatype function_context = 
+  TopLevel | TopLevelBlock | TopLevelFunction | Constructor superclass | Method superclass 
 
-    private enum class ClassType {
-        CLASS,
-        SUBCLASS
-    }
+text \<open>We also define some error messaging helpers: the types of errors the resolver can throw, and 
+their representations as strings, plus a function to print out the full error message.\<close>
 
-    private data class Context(
-        val scopes: Scope,
-        val currentClass: ClassType?,
-        val currentFunction: FunctionType?
-    ) {
-        fun withScope(scope: Scope): Context = Context(scope, currentClass, currentFunction)
-        fun withClass(cls: ClassType): Context = Context(scopes, cls, currentFunction)
-        fun withFunction(func: FunctionType): Context = Context(scopes, currentClass, func)
+datatype error = 
+  VarInOwnInit | ThisOutOfClass | SuperOutOfClass | SuperNotSubclass | TopLevelReturn 
+  | ReturnFromCtor | RedeclareVar | SubclassOfSelf
 
-        fun update(name: String, flag: Boolean): Scope = 
-            listOf(scopes.first() + (name to flag)) + scopes.drop(1)
-    }
+primrec error_message :: "error \<Rightarrow> string" where
+  "error_message VarInOwnInit = ''Can't read local variable in its own initializer.''"
+| "error_message ThisOutOfClass = ''Can't use '' @ sq @ ''this'' @ sq @ '' outside of a class.''"
+| "error_message SuperOutOfClass = ''Can't use '' @ sq @ ''super'' @ sq @ '' outside of a class.''"
+| "error_message SuperNotSubclass = 
+    ''Can't use '' @ sq @ ''super'' @ sq @ '' in a class with no superclass.''"
+| "error_message TopLevelReturn = ''Can't return from top-level code.''"
+| "error_message ReturnFromCtor = ''Can't return a value from an initializer.''"
+| "error_message RedeclareVar = ''Already a variable with this name in this scope.''"
+| "error_message SubclassOfSelf = ''A class can't inherit from itself.''"
 
-    fun resolve(decls: List<Decl>): Result<Unit> =
-        visitDecls(decls, Context(listOf(), null, null)).map { _ -> Unit }
+primrec print_error :: "error \<times> identifier \<Rightarrow> string" where
+  "print_error (e, x) = 
+    ''[line '' @ nat_to_string (id_line x) @ ''] Error at '' @ sq @ id_name x @ sq @ '': '' @ 
+      error_message e @ nl"
 
-    private fun visitDecls(decls: List<Decl>, context: Context): Result<Scope> =
-        if (decls.size == 0) 
-            Result.Success(context.scopes)
-        else
-            visitDecl(decls.first(), context).flatMap { scp ->
-                visitDecls(decls.drop(1), context.withScope(scp))
-        }
+text \<open>Now, the resolver itself. Resolving an expression is mostly walking the tree down to where 
+errors can occur: variables, including the special "variables" \<open>this\<close> and \<open>super\<close>. For this purpose 
+we need our function context, and also an indicator of which, if any, variable we're initializing.\<close>
 
-    private fun visitDecl(decl: Decl, context: Context): Result<Scope> =
-        when (decl) {
-            is Decl.Class -> visitClassStmt(decl, context)
-            is Decl.Var -> visitVarStmt(decl, context)
-            is Decl.Function -> visitFunctionStmt(decl, context)
-            is Decl.Statement -> visitStatement(decl.stmt, context).map { _ -> context.scopes }
-        }
+primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Rightarrow> expr \<Rightarrow> (error \<times> identifier) list" 
+    where
+  "resolve\<^sub>e y fc (Literal l) = []"
+| "resolve\<^sub>e y fc (Variable x) = (if y = Some (id_name x) then [(VarInOwnInit, x)] else [])"
+| "resolve\<^sub>e y fc (Operation _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
+| "resolve\<^sub>e y fc (Assign _ e) = resolve\<^sub>e y fc e"
+| "resolve\<^sub>e y fc (Call _ e es) = resolve\<^sub>e y fc e @ concat (map (resolve\<^sub>e y fc) es)"
+| "resolve\<^sub>e y fc (Get _ e _) = resolve\<^sub>e y fc e"
+| "resolve\<^sub>e y fc (Set e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
+| "resolve\<^sub>e y fc (This l) = (case fc of
+      TopLevel \<Rightarrow> [(ThisOutOfClass, Name ''this'' l)] 
+    | TopLevelBlock \<Rightarrow> [(ThisOutOfClass, Name ''this'' l)] 
+    | TopLevelFunction \<Rightarrow> [(ThisOutOfClass, Name ''this'' l)] 
+    | Constructor _ \<Rightarrow> []
+    | Method _ \<Rightarrow> [])"
+| "resolve\<^sub>e y fc (Super x) = (case fc of
+      TopLevel \<Rightarrow> [(SuperOutOfClass, x)]
+    | TopLevelBlock \<Rightarrow> [(SuperOutOfClass, x)]
+    | TopLevelFunction \<Rightarrow> [(SuperOutOfClass, x)]
+    | Constructor HasSuperclass \<Rightarrow> []
+    | Constructor NoSuperclass \<Rightarrow> [(SuperNotSubclass, x)]
+    | Method HasSuperclass \<Rightarrow> []
+    | Method NoSuperclass \<Rightarrow> [(SuperNotSubclass, x)])"
 
-    private fun visitVarStmt(stmt: Decl.Var, context: Context): Result<Scope> =
-        declare(stmt.name, context).flatMap { scp -> 
-            visitExpression(stmt.initializer, context.withScope(scp)).map { _ -> 
-                define(stmt.name, context.withScope(scp))
-            }
-        }
+text \<open>Statements are similarly simple, although \<open>return\<close> provides one point of interest: the 
+resolver considers \<open>class Foo { init() { return; } }\<close> and \<open>class Foo { init() { return nil; } }\<close> to 
+be distinct, the former fine and the latter illegal, so we must too, hence our inability to simplify 
+the \<open>Return\<close> constructor last time.\<close>
 
-    private fun visitFunctionStmt(stmt: Decl.Function, context: Context): Result<Scope> =
-        declare(stmt.name, context).flatMap { scp -> 
-            val scp1 = define(stmt.name, context.withScope(scp))
-            resolveFunction(stmt, context.withScope(scp1).withFunction(FunctionType.FUNCTION))
-                .map { _ -> scp1 }
-        }
+text \<open>Compared to expressions and statements, resolving a declaration is quite complex. We have to 
+keep track of which names have already been declared in the current scope, and if we are _not_ at 
+the top level, report an error on variable redeclaration. (This distinct treatment of the topmost 
+scope will be a feature of the main semantics as well.) This also means we can't just gather up the 
+errors, but must return a set of names as well. Similarly, when passing into a function or class 
+definition, we must determine the correct function context for the body. All this bookkeeping means 
+we have separate resolution functions for parameter lists, declaration lists, and method lists, as 
+well as a a helper (\<open>ctorize\<close>) to determine if a method is a constructor.\<close>
 
-    private fun visitClassStmt(stmt: Decl.Class, ctx: Context): Result<Scope> =
-        declare(stmt.name, ctx).flatMap { scp ->
-            val ctx1 = ctx.withScope(scp)
-            val scp1 = define(stmt.name, ctx1)
-            val context = ctx1.withScope(scp1)
+fun ctorize :: "function_context \<Rightarrow> func \<Rightarrow> function_context" where
+  "ctorize (Method hasSc) (Function x as ds) = 
+    (if id_name x = ''init'' then Constructor else Method) hasSc"
+| "ctorize fc f = fc"
 
-            if (stmt.superclass != null) {
-                if (stmt.name.name == stmt.superclass.name)
-                    error(
-                        "'${stmt.superclass.name}'",
-                        stmt.superclass.line,
-                        "A class can't inherit from itself."
-                    )
-                else {
+primrec resolve\<^sub>p\<^sub>s :: "string set \<Rightarrow> identifier list \<Rightarrow> (error \<times> identifier) list" where
+  "resolve\<^sub>p\<^sub>s xs [] = []"
+| "resolve\<^sub>p\<^sub>s xs (y # ys) = (if id_name y \<in> xs then [(RedeclareVar, y)] else []) @ resolve\<^sub>p\<^sub>s xs ys"
 
-                    visitVariableExpr(stmt.superclass, context).flatMap { superclass ->
-                        val ctx = 
-                            context.withScope(
-                                listOf(mapOf("this" to true, "super" to true)) + 
-                                context.scopes
-                            ).withClass(ClassType.SUBCLASS)
-                        visitMethods(stmt.methods, ctx).map { context.scopes }
-                    }
-                }
-            } else {
-                val ctx = context
-                            .withScope(listOf(mapOf("this" to true)) + context.scopes)
-                            .withClass(ClassType.CLASS)
-                visitMethods(stmt.methods, ctx)
-                    .map { context.scopes }
-            }
-        }
+primrec resolve\<^sub>s :: "function_context \<Rightarrow> stmt \<Rightarrow> (error \<times> identifier) list"
+and resolve\<^sub>d :: "function_context \<Rightarrow> string set \<Rightarrow> decl \<Rightarrow> string set \<times> (error \<times> identifier) list" 
+and resolve\<^sub>d\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> decl list \<Rightarrow> (error \<times> identifier) list" 
+and resolve\<^sub>f :: "function_context \<Rightarrow> func \<Rightarrow> (error \<times> identifier) list" 
+and resolve\<^sub>m\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> func list \<Rightarrow> (error \<times> identifier) list" where
+  "resolve\<^sub>s fc (Expression e) = resolve\<^sub>e None fc e"
+| "resolve\<^sub>s fc (Print e) = resolve\<^sub>e None fc e"
+| "resolve\<^sub>s fc (Return l e) = (case fc of
+      TopLevel \<Rightarrow> [(TopLevelReturn, Name ''return'' l)] 
+    | TopLevelBlock \<Rightarrow> [(TopLevelReturn, Name ''return'' l)] 
+    | TopLevelFunction \<Rightarrow> []
+    | Constructor _ \<Rightarrow> if e \<noteq> None then [(ReturnFromCtor, Name ''return'' l)] else []
+    | Method _ \<Rightarrow> []) @ (case e of 
+        Some e \<Rightarrow> resolve\<^sub>e None fc e
+      | None \<Rightarrow> [])"
+| "resolve\<^sub>s fc (If e s\<^sub>1 s\<^sub>2) = resolve\<^sub>e None fc e @ resolve\<^sub>s fc s\<^sub>1 @ resolve\<^sub>s fc s\<^sub>2"
+| "resolve\<^sub>s fc (While e s) = resolve\<^sub>e None fc e @ resolve\<^sub>s fc s"
+| "resolve\<^sub>s fc (Block ds) = resolve\<^sub>d\<^sub>s (if fc = TopLevel then TopLevelBlock else fc) {} ds"
 
-    private fun visitMethods(meths: List<Decl.Function>, context: Context): Result<Unit> =
-        if (meths.size == 0) 
-            Result.Success(Unit)
-        else {
-            val declaration = 
-                if (meths.first().name.name == "init") FunctionType.INITIALIZER 
-                else FunctionType.METHOD
-            resolveFunction(meths.first(), context.withFunction(declaration)).flatMap { _ ->
-                visitMethods(meths.drop(1), context)
-            } 
-        }
+| "resolve\<^sub>d fc xs (Statement s) = (xs, resolve\<^sub>s fc s)"
+| "resolve\<^sub>d fc xs (VarDecl x e) = 
+    (insert (id_name x) xs, (if fc \<noteq> TopLevel \<and> id_name x \<in> xs then [(RedeclareVar, x)] else []) @ 
+      resolve\<^sub>e (Some (id_name x)) fc e)"
+| "resolve\<^sub>d fc xs (ClassDecl x y fs) = 
+    (insert (id_name x) xs, (if fc \<noteq> TopLevel \<and> id_name x \<in> xs then [(RedeclareVar, x)] else []) @ 
+      (case y of 
+        Some sc \<Rightarrow> if id_name sc = id_name x then [(SubclassOfSelf, sc)] else [] 
+      | None \<Rightarrow> []) @ resolve\<^sub>m\<^sub>s (Method (if y = None then NoSuperclass else HasSuperclass)) {} fs)"
+| "resolve\<^sub>d fc xs (FunDecl f) =     
+    (insert (id_name (fun_name f)) xs, 
+      (if fc \<noteq> TopLevel \<and> id_name (fun_name f) \<in> xs then [(RedeclareVar, fun_name f)] else []) @ 
+        resolve\<^sub>f TopLevelFunction f)"
 
-    private fun resolveFunction(
-        function: Decl.Function, 
-        context: Context
-    ): Result<Unit> {
-        val ctx = context.withScope(listOf(mapOf<String, Boolean>()) + context.scopes)
-        return visitParams(function.params, ctx).flatMap { scp -> 
-            visitDecls(function.body, ctx.withScope(scp)).map { _ -> Unit }
-        }
-    }
+| "resolve\<^sub>d\<^sub>s fc xs [] = []"
+| "resolve\<^sub>d\<^sub>s fc xs (d # ds) = (let (xs', errs) = resolve\<^sub>d fc xs d in errs @ resolve\<^sub>d\<^sub>s fc xs' ds)"
 
-    private fun visitParams(params: List<Name>, context: Context): Result<Scope> =
-        if (params.size == 0) 
-            Result.Success(context.scopes)
-        else
-            declare(params.first(), context).flatMap { scp ->
-                val scp1 = define(params.first(), context.withScope(scp))
-                visitParams(params.drop(1), context.withScope(scp1))
-            }
+| "resolve\<^sub>f fc (Function x ps ds) = resolve\<^sub>p\<^sub>s {} ps @ resolve\<^sub>d\<^sub>s fc {} ds"
 
-    private fun visitStatement(stmt: Stmt, context: Context): Result<Unit> =
-        when (stmt) {
-            is Stmt.If -> visitIfStmt(stmt, context)
-            is Stmt.While -> visitWhileStmt(stmt, context)
-            is Stmt.Block -> {
-                val ctx = context.withScope(listOf(mapOf<String, Boolean>()) + context.scopes)
-                visitDecls(stmt.statements, ctx).map { _ -> Unit }
-            }
-            is Stmt.Expression -> visitExpression(stmt.expression, context)
-            is Stmt.Print -> visitExpression(stmt.expression, context)
-            is Stmt.Return -> visitReturnStmt(stmt, context)
-        }
+| "resolve\<^sub>m\<^sub>s fc xs [] = []"
+| "resolve\<^sub>m\<^sub>s fc xs (m # ms) = 
+    (if id_name (fun_name m) \<in> xs then [(RedeclareVar, fun_name m)] else []) @ 
+      resolve\<^sub>f (ctorize fc m) m @ resolve\<^sub>m\<^sub>s fc (insert (id_name (fun_name m)) xs) ms"
 
-    private fun visitIfStmt(stmt: Stmt.If, context: Context): Result<Unit> =
-        visitExpression(stmt.condition, context).flatMap { _ -> 
-            visitStatement(stmt.thenBranch, context).flatMap { _ -> 
-                visitStatement(stmt.elseBranch, context)
-            }
-        }
+text \<open>Now that the hard part of resolution is done, we resolve the top-level and assemble the errors
+(if any) into a single report message.\<close>
 
-    private fun visitReturnStmt(stmt: Stmt.Return, context: Context): Result<Unit> =
-        if (context.currentFunction != null)
-            if (context.currentFunction == FunctionType.INITIALIZER && stmt.value != null)
-                error("'return'", stmt.line, "Can't return a value from an initializer.")
-            else
-                stmt.value
-                    ?.let { visitExpression(it, context) } 
-                    ?: Result.Success(Unit)
-        else
-            error("'return'", stmt.line, "Can't return from top-level code.")
-
-    private fun visitWhileStmt(stmt: Stmt.While, context: Context): Result<Unit> =
-        visitExpression(stmt.condition, context).flatMap { _ ->
-            visitStatement(stmt.body, context).map { _ -> Unit }
-        }
-
-    private fun visitExpression(expr: Expr, context: Context): Result<Unit> =
-        when (expr) {
-            is Expr.Variable -> visitVariableExpr(expr.name, context)
-            is Expr.Get -> visitExpression(expr.obj, context)
-            is Expr.Set -> visitSetExpr(expr, context)
-            is Expr.This -> visitThisExpr(expr, context)
-            is Expr.Super -> visitSuperExpr(expr, context)
-            is Expr.Assign -> visitExpression(expr.value, context)
-            is Expr.Binary -> visitBinaryExpr(expr, context)
-            is Expr.Call -> visitCallExpr(expr, context)
-            is Expr.Grouping -> visitExpression(expr.expression, context)
-            is Expr.Literal -> Result.Success(Unit)
-            is Expr.Logical -> visitLogicalExpr(expr, context)
-            is Expr.Unary -> visitExpression(expr.right, context)
-        }
-
-    private fun visitVariableExpr(expr: Name, context: Context): Result<Unit> =
-        if (!context.scopes.isEmpty() && context.scopes.first()[expr.name] == false)
-            error(
-                "'${expr.name}'", 
-                expr.line, 
-                "Can't read local variable in its own initializer."
-            )
-        else
-            Result.Success(Unit)
-    
-    private fun visitBinaryExpr(expr: Expr.Binary, context: Context): Result<Unit> =
-        visitExpression(expr.left, context).flatMap { _ -> 
-            visitExpression(expr.right, context)
-        }
-
-    private fun visitCallExpr(expr: Expr.Call, context: Context): Result<Unit> =
-        visitExpression(expr.callee, context).flatMap { _ -> 
-            visitArguments(expr.arguments, context)
-        }
-
-    private fun visitArguments(args: List<Expr>, context: Context): Result<Unit> =
-        if (args.size == 0) 
-            Result.Success(Unit)
-        else
-            visitExpression(args.first(), context).flatMap { _ ->
-                visitArguments(args.drop(1), context)
-            } 
-
-    private fun visitLogicalExpr(expr: Expr.Logical, context: Context): Result<Unit> =
-        visitExpression(expr.left, context).flatMap { _ -> 
-            visitExpression(expr.right, context)
-        }
-
-    private fun visitSetExpr(expr: Expr.Set, context: Context): Result<Unit> =
-        visitExpression(expr.value, context).flatMap { _ -> 
-            visitExpression(expr.obj, context)
-        }
-
-    private fun visitThisExpr(expr: Expr.This, context: Context): Result<Unit> =
-        if (context.currentClass != null) 
-            Result.Success(Unit)
-        else
-            error("'${expr.name.name}'", expr.name.line, "Can't use 'this' outside of a class.")
-
-    private fun visitSuperExpr(expr: Expr.Super, context: Context): Result<Unit> =
-        if (context.currentClass != null)
-            if (context.currentClass == ClassType.SUBCLASS)
-                Result.Success(Unit)
-            else
-                error(
-                    "'${expr.name.name}'", 
-                    expr.name.line, 
-                    "Can't use 'super' in a class with no superclass."
-                )
-        else 
-            error("'${expr.name.name}'", expr.name.line, "Can't use 'super' outside of a class.")
-
-    private fun declare(name: Name, context: Context): Result<Scope> =
-        if (context.scopes.isEmpty()) Result.Success(context.scopes)
-        else {
-            val scope: Map<String, Boolean> = context.scopes.first()
-            if (scope.containsKey(name.name))
-                error(
-                    "'${name.name}'", 
-                    name.line, 
-                    "Already a variable with this name in this scope."
-                )
-            else
-                Result.Success(context.update(name.name, false))
-        }
-
-    private fun define(name: Name, context: Context): Scope = 
-        if (context.scopes.isEmpty()) context.scopes
-        else context.update(name.name, true)
-
-    private fun error(name: String, line: Int, message: String): Result<Nothing> = 
-        Result.Error("[line $line] Error at $name: $message")
-}
-
-
+primrec resolve\<^sub>p :: "prog \<Rightarrow> string" where
+  "resolve\<^sub>p (Program ds) = concat (map print_error (resolve\<^sub>d\<^sub>s TopLevel {} ds))"
 
 end

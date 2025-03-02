@@ -6,11 +6,11 @@ section \<open>Syntax\<close>
 
 text \<open>We begin by defining the abstract syntax of a Lox program. This follows the BNF given in 
 Appendix A of the book exactly, with two exceptions. First, a few single-use productions are 
-inlined, to help keep the number of mutually-recursive datatypes down. Second, names and primitive 
-operators are tagged with the line number they came from, to ensure our error messages can display 
-it properly.\<close>
+inlined, to help keep the number of mutually-recursive datatypes down. Second, names, primitive 
+operators, field accesses, function calls, and return statements are all tagged with the line number 
+they came from, to ensure our error messages can display it properly.\<close>
 
-datatype identifier = Name string nat
+datatype identifier = Name (id_name: string) (id_line: nat)
 
 datatype equality_op = EQ | NEQ
 datatype comparison_op = GT | GTE | LT | LTE
@@ -22,9 +22,9 @@ datatype expression =
   EAssign "call option" identifier expression
   | EOr logic_or
 
-and logic_or = LOAnd logic_and "logic_and list"
+and logic_or = LOAnd logic_and "(nat \<times> logic_and) list"
 
-and logic_and = LAEq equality "equality list"
+and logic_and = LAEq equality "(nat \<times> equality) list"
 
 and equality = EQCompare comparison "(nat \<times> equality_op \<times> comparison) list"
 
@@ -41,13 +41,13 @@ and unary =
 and call = CCall primary "call_arg list"
 
 and call_arg = 
-  CACall "arguments option"
-| CAField identifier
+  CACall nat "arguments option"
+| CAField nat identifier
 
 and primary = 
   PBool bool
   | PNil 
-  | PThis
+  | PThis nat
   | PNumber double
   | PString string
   | PVar identifier
@@ -70,7 +70,7 @@ datatype statement =
   | SFor for_initializer "expression option" "expression option" statement
   | SIf expression statement "statement option"
   | SPrint expression
-  | SReturn "expression option"
+  | SReturn nat "expression option"
   | SWhile expression statement
   | SBlock "declaration list"
 
@@ -129,9 +129,9 @@ and print\<^sub>a\<^sub>g :: "arguments \<Rightarrow> string" where
 | "print\<^sub>e (EAssign None x e) = print\<^sub>i\<^sub>d x @ '' = '' @ print\<^sub>e e"
 | "print\<^sub>e (EOr or) = print\<^sub>o or"
 
-| "print\<^sub>o (LOAnd a as) = foldl (\<lambda>s a'. s @ '' or '' @ print\<^sub>a a') (print\<^sub>a a) as"
+| "print\<^sub>o (LOAnd a as) = foldl (\<lambda>s (_, a'). s @ '' or '' @ print\<^sub>a a') (print\<^sub>a a) as"
 
-| "print\<^sub>a (LAEq e es) = foldl (\<lambda>s e'. s @ '' and '' @ print\<^sub>e\<^sub>q e') (print\<^sub>e\<^sub>q e) es"
+| "print\<^sub>a (LAEq e es) = foldl (\<lambda>s (_, e'). s @ '' and '' @ print\<^sub>e\<^sub>q e') (print\<^sub>e\<^sub>q e) es"
 
 | "print\<^sub>e\<^sub>q (EQCompare c cs) = 
     foldl (\<lambda>s (_, op, c'). s @ '' '' @ print\<^sub>e\<^sub>_\<^sub>o\<^sub>p op @ '' '' @ print\<^sub>c\<^sub>m c') (print\<^sub>c\<^sub>m c) cs"
@@ -150,14 +150,14 @@ and print\<^sub>a\<^sub>g :: "arguments \<Rightarrow> string" where
 
 | "print\<^sub>c (CCall p as) = foldl (\<lambda>s a. s @ print\<^sub>c\<^sub>a a) (print\<^sub>p\<^sub>r p) as"
 
-| "print\<^sub>c\<^sub>a (CACall (Some as)) = ''('' @ print\<^sub>a\<^sub>g as @ '')''"
-| "print\<^sub>c\<^sub>a (CACall None) = ''()''"
-| "print\<^sub>c\<^sub>a (CAField x) = ''.'' @ print\<^sub>i\<^sub>d x"
+| "print\<^sub>c\<^sub>a (CACall _ (Some as)) = ''('' @ print\<^sub>a\<^sub>g as @ '')''"
+| "print\<^sub>c\<^sub>a (CACall _ None) = ''()''"
+| "print\<^sub>c\<^sub>a (CAField _ x) = ''.'' @ print\<^sub>i\<^sub>d x"
 
 | "print\<^sub>p\<^sub>r (PBool True) = ''true''"
 | "print\<^sub>p\<^sub>r (PBool False) = ''false''"
 | "print\<^sub>p\<^sub>r PNil = ''nil''"
-| "print\<^sub>p\<^sub>r PThis = ''this''"
+| "print\<^sub>p\<^sub>r (PThis _) = ''this''"
 | "print\<^sub>p\<^sub>r (PNumber d) = double_to_string d"
 | "print\<^sub>p\<^sub>r (PString s) = ''\"'' @ s @ ''\"''"
 | "print\<^sub>p\<^sub>r (PVar x) = print\<^sub>i\<^sub>d x"
@@ -173,7 +173,7 @@ fun print\<^sub>v\<^sub>d :: "var_decl \<Rightarrow> string" where
   "print\<^sub>v\<^sub>d (VDecl x (Some e)) = ''var '' @ print\<^sub>i\<^sub>d x @ '' = '' @ print\<^sub>e e @ '';''"
 | "print\<^sub>v\<^sub>d (VDecl x None) = ''var '' @ print\<^sub>i\<^sub>d x @ '';''"
 
-fun print\<^sub>f\<^sub>i :: "for_initializer \<Rightarrow> string" where
+primrec print\<^sub>f\<^sub>i :: "for_initializer \<Rightarrow> string" where
   "print\<^sub>f\<^sub>i (FIVar vd) = print\<^sub>v\<^sub>d vd"
 | "print\<^sub>f\<^sub>i (FIExpr e) = print\<^sub>e e @ '';''"
 | "print\<^sub>f\<^sub>i FIEmpty = '';''"
@@ -185,33 +185,32 @@ primrec indent :: "nat \<Rightarrow> string" where
 fun print\<^sub>s :: "nat \<Rightarrow> statement \<Rightarrow> string" 
 and print\<^sub>d :: "nat \<Rightarrow> declaration \<Rightarrow> string" 
 and print\<^sub>f :: "nat \<Rightarrow> function \<Rightarrow> string" where
-  "print\<^sub>s n (SExpr e) = indent n @ print\<^sub>e e @ '';'' @ [CHR 10]"
+  "print\<^sub>s n (SExpr e) = indent n @ print\<^sub>e e @ '';'' @ nl"
 | "print\<^sub>s n (SFor fi et es s) = 
     indent n @ ''for ('' @ print\<^sub>f\<^sub>i fi @ case_option '''' print\<^sub>e et @ '';'' @ 
-      case_option '''' print\<^sub>e es @ '')'' @ CHR 10 # print\<^sub>s (n + 2) s"
+      case_option '''' print\<^sub>e es @ '')'' @ nl @ print\<^sub>s (n + 2) s"
 | "print\<^sub>s n (SIf e st sf) = 
-    indent n @ ''if ('' @ print\<^sub>e e @ '')'' @ CHR 10 # print\<^sub>s (n + 2) st @ 
-      case_option '''' (\<lambda>s. ''else'' @ CHR 10 # print\<^sub>s (n + 2) s) sf"
-| "print\<^sub>s n (SPrint e) = indent n @ ''print '' @ print\<^sub>e e @ '';'' @ [CHR 10]"
-| "print\<^sub>s n (SReturn e) = indent n @ ''return '' @ case_option '''' print\<^sub>e e @ '';'' @ [CHR 10]"
+    indent n @ ''if ('' @ print\<^sub>e e @ '')'' @ nl @ print\<^sub>s (n + 2) st @ 
+      case_option '''' (\<lambda>s. ''else'' @ nl @ print\<^sub>s (n + 2) s) sf"
+| "print\<^sub>s n (SPrint e) = indent n @ ''print '' @ print\<^sub>e e @ '';'' @ nl"
+| "print\<^sub>s n (SReturn _ e) = indent n @ ''return '' @ case_option '''' print\<^sub>e e @ '';'' @ nl"
 | "print\<^sub>s n (SWhile e s) = 
-    indent n @ ''while ('' @ print\<^sub>e e @ '')'' @ CHR 10 # print\<^sub>s (n + 2) s"
+    indent n @ ''while ('' @ print\<^sub>e e @ '')'' @ nl @ print\<^sub>s (n + 2) s"
 | "print\<^sub>s n (SBlock ds) = 
-    indent n @ ''{'' @ CHR 10 # concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ [CHR 10]"
+    indent n @ ''{'' @ nl @ concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ nl"
 
 | "print\<^sub>d n (DClass x s fs) = 
-    indent n @ ''class '' @ print\<^sub>i\<^sub>d x @ case_option '''' (\<lambda>s. '' < '' @ print\<^sub>i\<^sub>d s) s @
-      ''{'' @ CHR 10 # concat (map (\<lambda>f. indent (n + 2) @ print\<^sub>f (n + 2) f) fs) @ indent n @ ''}'' @ 
-        [CHR 10]"
+    indent n @ ''class '' @ print\<^sub>i\<^sub>d x @ case_option '''' (\<lambda>s. '' < '' @ print\<^sub>i\<^sub>d s) s @ ''{'' @ nl @ 
+      concat (map (\<lambda>f. indent (n + 2) @ print\<^sub>f (n + 2) f) fs) @ indent n @ ''}'' @ nl"
 | "print\<^sub>d n (DFun f) = indent n @ ''fun '' @ print\<^sub>f n f"
-| "print\<^sub>d n (DVar vd) = indent n @ print\<^sub>v\<^sub>d vd @ [CHR 10]"
+| "print\<^sub>d n (DVar vd) = indent n @ print\<^sub>v\<^sub>d vd @ nl"
 | "print\<^sub>d n (DStat s) = print\<^sub>s n s"
 
 | "print\<^sub>f n (Function x ps ds) = 
-    print\<^sub>i\<^sub>d x @ ''('' @ case_option '''' print\<^sub>p\<^sub>s ps @ '') {'' @ CHR 10 # 
-      concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ [CHR 10]"
+    print\<^sub>i\<^sub>d x @ ''('' @ case_option '''' print\<^sub>p\<^sub>s ps @ '') {'' @ nl @ 
+      concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ nl"
 
-fun print\<^sub>p :: "program \<Rightarrow> string" where 
+primrec print\<^sub>p :: "program \<Rightarrow> string" where 
   "print\<^sub>p (Prog ds) = concat (map (print\<^sub>d 0) ds)"
 
 end
