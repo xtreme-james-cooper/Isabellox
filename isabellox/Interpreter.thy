@@ -1,6 +1,8 @@
 theory Interpreter
-  imports Main
+  imports Value
 begin
+
+(*
 
 package com.craftinginterpreters.lox
 
@@ -662,6 +664,8 @@ object Interpreter {
         { s2, line, message -> econt(s + s2, line, message) }
 
 }
+
+*)
 
 
 end

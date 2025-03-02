@@ -1,6 +1,8 @@
 theory Lox
-  imports Main
+  imports Interpreter
 begin
+
+(*
 
         val resolved = Resolver.resolve(statements)
 
@@ -25,16 +27,11 @@ begin
         report("[line $line] Error: $message")
     }
 
-    fun error(token: Token, message: String) {
-        val lexeme = if (token.type == TokenType.EOF) "end" else "'${token.type.printed}'"
-        report("[line ${token.line}] Error at $lexeme: $message")
-    }
-
     private fun report(message: String) {
         System.err.println(message)
         hadError = true
     }
 
-
+*)
 
 end

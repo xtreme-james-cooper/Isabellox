@@ -1,16 +1,41 @@
 theory Value
-  imports Main
+  imports Memory
 begin
+
+section \<open>Values\<close>
+
+text \<open>Now, we can finally define our semantic domain. The types of values we can have are the same
+as the \<open>Value\<close> subclasses in jlox: nil, booleans, doubles, strings, functions, classes, and object 
+instances.\<close>
+
+datatype method = Method string nat stmt
+
+datatype "class" = CClass (class_name: string) nat "class option" "string \<rightharpoonup> method"
+
+datatype "value" =
+  VNil
+  | VBool bool
+  | VNum double
+  | VStr string
+  | VFunc string stmt
+  | VClass "class"
+  | VInstance "class" addr "string \<rightharpoonup> addr"
+
+primrec print_value :: "value \<Rightarrow> string" where
+  "print_value VNil = ''nil''"
+| "print_value (VBool b) = (if b then ''true'' else ''false'')"
+| "print_value (VNum d) = double_to_string d"
+| "print_value (VStr s) = s"
+| "print_value (VFunc name _) = name"
+| "print_value (VClass c) = class_name c"
+| "print_value (VInstance c _ _) = class_name c @ '' instance''"
+
+(*
 
 package com.craftinginterpreters.lox
 
 sealed class Value(val printed: String) {
     open fun copy(): Value = this
-
-    data class BOOLEAN(val value: Boolean): Value(value.toString())
-    data class NUMBER(val value: Double): Value(value.printed())
-    data class STRING(val value: String): Value(value)
-    data object NIL: Value("nil")
     data class FUNCTION(
         val name: String, 
         val call: 
@@ -66,7 +91,6 @@ sealed class Value(val printed: String) {
 
         override fun copy(): Value = POINTER(thisAddr)
     }
-    data class POINTER(val value: Addr): Value("*${value.rawAddr}")
 
     companion object {
         fun fromLiteral(literal: LiteralValue): Value =
@@ -80,13 +104,6 @@ sealed class Value(val printed: String) {
 
 }
 
-fun Double.printed(): String {
-    val text = this.toString()
-    return if (text.endsWith(".0")) {
-        text.substring(0, text.length - 2)
-    } else {
-        text
-    }
-  }
+*)
 
 end
