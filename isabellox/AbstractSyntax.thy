@@ -24,7 +24,7 @@ datatype binop =
 datatype expr = 
   Literal literal
   | Variable identifier
-  | Operation nat expr binop expr
+  | Operation nat bool expr binop expr
   | Assign identifier expr
   | Call nat expr "expr list"
   | Get nat expr identifier
@@ -35,7 +35,7 @@ datatype expr =
 datatype stmt =
   Expression expr
   | Print expr
-  | Return nat "expr option"
+  | Return nat bool expr
   | If expr stmt stmt
   | While expr stmt
   | Block "decl list"
@@ -74,11 +74,12 @@ primrec abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p :: "factor_op \<Rightarrow> bin
 | "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p DIV = Div"
 
 text \<open>A minor savings in syntax size: we include unary operations in our binary operations type, 
-replacing \<open>-n\<close> and \<open>!b\<close> with \<open>0 - n\<close> and \<open>false = b\<close> respectively.\<close>
+replacing \<open>-n\<close> and \<open>!b\<close> with \<open>0 - n\<close> and \<open>false = b\<close> respectively. We do keep a flag around to tell
+if it used to be unary, though.\<close>
 
 primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> nat \<Rightarrow> expr \<Rightarrow> expr" where
-  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NEG line e = Operation line (Literal (NUMBER 0\<^sub>d)) Minus e"
-| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NOT line e = Operation line (Literal (BOOLEAN False)) EQ e"
+  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NEG line e = Operation line True (Literal (NUMBER 0\<^sub>d)) Minus e"
+| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NOT line e = Operation line True (Literal (BOOLEAN False)) EQ e"
 
 text \<open>The core of the abstractor: converting all the expression types down into one. Most of it is 
 just flattening - all the \<open>term\<close>, \<open>factor\<close>, etc types reducing down to calls of the \<open>Operation\<close> 
@@ -103,22 +104,26 @@ and abstract\<^sub>a\<^sub>g :: "arguments \<Rightarrow> expr list" where
 | "abstract\<^sub>e (EOr or) = abstract\<^sub>o or"
 
 | "abstract\<^sub>o (LOAnd a as) = 
-    foldl (\<lambda>e (line, a'). Operation line e Or (abstract\<^sub>a a')) (abstract\<^sub>a a) as"
+    foldl (\<lambda>e (line, a'). Operation line False e Or (abstract\<^sub>a a')) (abstract\<^sub>a a) as"
 
 | "abstract\<^sub>a (LAEq eq eqs) = 
-    foldl (\<lambda>e (line, eq'). Operation line e And (abstract\<^sub>e\<^sub>q eq')) (abstract\<^sub>e\<^sub>q eq) eqs"
+    foldl (\<lambda>e (line, eq'). Operation line False e And (abstract\<^sub>e\<^sub>q eq')) (abstract\<^sub>e\<^sub>q eq) eqs"
 
 | "abstract\<^sub>e\<^sub>q (EQCompare c cs) = 
-    foldl (\<lambda>e (line, op, c'). Operation line e (abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>c\<^sub>m c')) (abstract\<^sub>c\<^sub>m c) cs"
+    foldl (\<lambda>e (line, op, c'). Operation line False e (abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>c\<^sub>m c')) 
+      (abstract\<^sub>c\<^sub>m c) cs"
 
 | "abstract\<^sub>c\<^sub>m (CTerm t ts) = 
-    foldl (\<lambda>e (line, op, t'). Operation line e (abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>t t')) (abstract\<^sub>t t) ts"
+    foldl (\<lambda>e (line, op, t'). Operation line False e (abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>t t')) 
+      (abstract\<^sub>t t) ts"
 
 | "abstract\<^sub>t (TFactor f fs) = 
-    foldl (\<lambda>e (line, op, f'). Operation line e (abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>f\<^sub>r f')) (abstract\<^sub>f\<^sub>r f) fs"
+    foldl (\<lambda>e (line, op, f'). Operation line False e (abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>f\<^sub>r f')) 
+      (abstract\<^sub>f\<^sub>r f) fs"
 
 | "abstract\<^sub>f\<^sub>r (FUnary u us) = 
-    foldl (\<lambda>e (line, op, u'). Operation line e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) (abstract\<^sub>u u) us"
+    foldl (\<lambda>e (line, op, u'). Operation line False e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) 
+      (abstract\<^sub>u u) us"
 
 | "abstract\<^sub>u (UUnary line op u) = abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p op line (abstract\<^sub>u u)"
 | "abstract\<^sub>u (UCall c) = abstract\<^sub>c c"
@@ -168,9 +173,9 @@ primrec abstract\<^sub>f\<^sub>s :: "expression option \<Rightarrow> decl" where
 text \<open>The final step is converting statements and declarations. We get rid of for-statements 
 entirely, using the equivalence 
 \<open>for (init; test; step) body \<equiv> { init; while (test) { body; step } }\<close>. If the test is empty, we 
-replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with \<open>{}\<close>.
-It would be nice if we could continue this simplification process by making empty returns into 
-explicit \<open>return nil\<close>s, but unfortunately we can't - more on this in a moment.\<close>
+replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with \<open>{}\<close>,
+and empty returns to \<open>return nil\<close>s, but we have to keep a flag around to say if it was originally 
+empty - more on this in a moment.\<close>
 
 fun abstract\<^sub>s :: "statement \<Rightarrow> stmt" 
 and abstract\<^sub>d :: "declaration \<Rightarrow> decl" 
@@ -182,7 +187,8 @@ and abstract\<^sub>f :: "function \<Rightarrow> func" where
 | "abstract\<^sub>s (SIf e st (Some sf)) = If (abstract\<^sub>e e) (abstract\<^sub>s st) (abstract\<^sub>s sf)"  
 | "abstract\<^sub>s (SIf e st None) = If (abstract\<^sub>e e) (abstract\<^sub>s st) (Block [])"  
 | "abstract\<^sub>s (SPrint e) = Print (abstract\<^sub>e e)"
-| "abstract\<^sub>s (SReturn line e) = Return line (map_option abstract\<^sub>e e)"
+| "abstract\<^sub>s (SReturn line (Some e)) = Return line False (abstract\<^sub>e e)"
+| "abstract\<^sub>s (SReturn line None) = Return line True (Literal NIL)"
 | "abstract\<^sub>s (SWhile e s) = While (abstract\<^sub>e e) (abstract\<^sub>s s)"
 | "abstract\<^sub>s (SBlock ds) = Block (map abstract\<^sub>d ds)"
 

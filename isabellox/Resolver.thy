@@ -58,7 +58,7 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
     where
   "resolve\<^sub>e y fc (Literal l) = []"
 | "resolve\<^sub>e y fc (Variable x) = (if y = Some (id_name x) then [(VarInOwnInit, x)] else [])"
-| "resolve\<^sub>e y fc (Operation _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
+| "resolve\<^sub>e y fc (Operation _ _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
 | "resolve\<^sub>e y fc (Assign _ e) = resolve\<^sub>e y fc e"
 | "resolve\<^sub>e y fc (Call _ e es) = resolve\<^sub>e y fc e @ concat (map (resolve\<^sub>e y fc) es)"
 | "resolve\<^sub>e y fc (Get _ e _) = resolve\<^sub>e y fc e"
@@ -80,8 +80,8 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
 
 text \<open>Statements are similarly simple, although \<open>return\<close> provides one point of interest: the 
 resolver considers \<open>class Foo { init() { return; } }\<close> and \<open>class Foo { init() { return nil; } }\<close> to 
-be distinct, the former fine and the latter illegal, so we must too, hence our inability to simplify 
-the \<open>Return\<close> constructor last time.\<close>
+be distinct, the former fine and the latter illegal, so we must too, hence our flag for the \<open>Return\<close>
+constructor last time.\<close>
 
 text \<open>Compared to expressions and statements, resolving a declaration is quite complex. We have to 
 keep track of which names have already been declared in the current scope, and if we are _not_ at 
@@ -108,14 +108,12 @@ and resolve\<^sub>f :: "function_context \<Rightarrow> func \<Rightarrow> (error
 and resolve\<^sub>m\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> func list \<Rightarrow> (error \<times> identifier) list" where
   "resolve\<^sub>s fc (Expression e) = resolve\<^sub>e None fc e"
 | "resolve\<^sub>s fc (Print e) = resolve\<^sub>e None fc e"
-| "resolve\<^sub>s fc (Return l e) = (case fc of
+| "resolve\<^sub>s fc (Return l f e) = (case fc of
       TopLevel \<Rightarrow> [(TopLevelReturn, Name ''return'' l)] 
     | TopLevelBlock \<Rightarrow> [(TopLevelReturn, Name ''return'' l)] 
     | TopLevelFunction \<Rightarrow> []
-    | Constructor _ \<Rightarrow> if e \<noteq> None then [(ReturnFromCtor, Name ''return'' l)] else []
-    | Method _ \<Rightarrow> []) @ (case e of 
-        Some e \<Rightarrow> resolve\<^sub>e None fc e
-      | None \<Rightarrow> [])"
+    | Constructor _ \<Rightarrow> if f then [(ReturnFromCtor, Name ''return'' l)] else []
+    | Method _ \<Rightarrow> []) @ resolve\<^sub>e None fc e"
 | "resolve\<^sub>s fc (If e s\<^sub>1 s\<^sub>2) = resolve\<^sub>e None fc e @ resolve\<^sub>s fc s\<^sub>1 @ resolve\<^sub>s fc s\<^sub>2"
 | "resolve\<^sub>s fc (While e s) = resolve\<^sub>e None fc e @ resolve\<^sub>s fc s"
 | "resolve\<^sub>s fc (Block ds) = resolve\<^sub>d\<^sub>s (if fc = TopLevel then TopLevelBlock else fc) {} ds"

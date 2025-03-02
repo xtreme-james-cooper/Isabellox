@@ -30,6 +30,22 @@ primrec print_value :: "value \<Rightarrow> string" where
 | "print_value (VClass c) = class_name c"
 | "print_value (VInstance c _ _) = class_name c @ '' instance''"
 
+text \<open>We also have another batch of errors, this time for runtime failures.\<close>
+
+datatype runtime_error = 
+  SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
+  | PropNotInstance | FieldNotInstance 
+
+primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
+  "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"
+| "runtime_error_message (ArityMismatch p a) = 
+    ''Expected '' @ nat_to_string p @ '' arguments but got '' @ nat_to_string a @ ''.''"
+| "runtime_error_message BadAddArgs = ''Operands must be two numbers or two strings.''"
+| "runtime_error_message CallNotFun = ''Can only call functions and classes.''"
+| "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
+| "runtime_error_message PropNotInstance = ''Only instances have properties.''"
+| "runtime_error_message FieldNotInstance = ''Only instances have fields.''"
+
 (*
 
 package com.craftinginterpreters.lox
@@ -273,7 +289,7 @@ object Interpreter {
                     val (_, mem2) = memory.alloc(klass)
                     cont(globals1, environment1, mem2, "")
                 } else
-                    econt("", stmt.superclass.line, "Superclass must be a class.")
+                    econt stmt.superclass.line SuperclassNotClass
             }
         else {
             val klass = Value.CLASS(
@@ -295,7 +311,8 @@ object Interpreter {
         cont: (Unit) -> Unit
     ): Unit = 
         if (args.size != params.size)
-            econt("", line, "Expected ${params.size} arguments but got ${args.size}.")
+      
+            econt line, ArityMismatch ${params.size} {args.size}
         else 
             cont(Unit)
 
@@ -501,7 +518,7 @@ object Interpreter {
                     else if (left is Value.STRING && right is Value.STRING)
                         cont(mem3, Value.STRING(left.value + right.value), s1 + s2)
                     else 
-                        econt(s1 + s2, expr.line, "Operands must be two numbers or two strings.")
+                        econt (s1 + s2) expr.line, BadAddArgs)
                 Binop.Minus ->
                     checkNumberOperands(
                         expr.line, left, right, extendEcont(s1 + s2, econt)
@@ -611,10 +628,10 @@ object Interpreter {
                     callee.call(expr.line, globals, mem3, args, extendEcont(s1 + s2, econt), cont)
                 is Value.CLASS -> 
                     if (args.size != callee.arity)
-                        econt(
-                            s1 + s2,
+                        econt
+                            (s1 + s2)
                             expr.line, 
-                            "Expected ${callee.arity} arguments but got ${args.size}."
+                            ArityMismnatch ${callee.arity} ${args.size}."
                         )
                     else {
                         val instanceAddr = mem3.next()
