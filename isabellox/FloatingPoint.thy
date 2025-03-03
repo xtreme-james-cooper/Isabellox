@@ -17,12 +17,13 @@ consts
   double_times :: "double \<Rightarrow> double \<Rightarrow> double" (infix "*\<^sub>d" 50)
   double_div :: "double \<Rightarrow> double \<Rightarrow> double" (infix "/\<^sub>d" 50)
 
-text \<open>While we're setting up, we'll predefine some number-to-string functions too, and a few 
+text \<open>While we're setting up, we'll predefine some printing/parsing functions too, and a few 
 character constants to avoid constantly saying \<open>[CHR 10]\<close> when printing things.\<close>
 
 consts 
    nat_to_string :: "nat \<Rightarrow> string"
    double_to_string :: "double \<Rightarrow> string"
+   string_to_double :: "string \<Rightarrow> double"
 
 definition nl :: string where "nl \<equiv> [CHR 10]" (* \n *)
 definition sq :: string where "sq \<equiv> [CHR 39]" (* ' *)

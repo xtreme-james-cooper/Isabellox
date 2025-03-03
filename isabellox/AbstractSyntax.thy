@@ -1,5 +1,5 @@
 theory AbstractSyntax
-  imports Syntax
+  imports Parser
 begin
 
 section \<open>Abstract Syntax\<close>
@@ -66,8 +66,8 @@ primrec abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p :: "comparison_op \<Rightarrow>
 | "abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p comparison_op.LTE = LTE"
 
 primrec abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p :: "term_op \<Rightarrow> binop" where
-  "abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p PLUS = Plus"
-| "abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p MINUS = Minus"
+  "abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p term_op.PLUS = Plus"
+| "abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p term_op.MINUS = Minus"
 
 primrec abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p :: "factor_op \<Rightarrow> binop" where
   "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p TIMES = Times"

@@ -68,8 +68,6 @@ definition lox_denotation :: "program \<Rightarrow> output" where
 
 package com.craftinginterpreters.lox
 
-typealias Environment = Map<String, Addr>
-
 object Interpreter {
     private val clockFun = Value.FUNCTION("<native fn>") { line, _, memory, args, econt, cont ->
         checkArgs(line, args, listOf(), econt) { _ ->
