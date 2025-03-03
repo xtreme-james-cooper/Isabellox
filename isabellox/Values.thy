@@ -4,9 +4,10 @@ begin
 
 section \<open>Semantics\<close>
 
-text \<open>Now, we can finally begin to define our semantics. The types of values we can have are the 
-same as the \<open>Value\<close> subclasses in jlox: nil, booleans, doubles, strings, functions, classes, and 
-object instances.\<close> 
+text \<open>Now, we can define our domain. The types of values we can have are the same as the \<open>Value\<close> 
+subclasses in jlox: nil, booleans, doubles, strings, functions, classes, and object instances. This 
+makes sense, since the types of values _are_ user-visible and so should be reflected in any 
+implementation.\<close> 
 
 text \<open>We would, of course, like to have \<open>FFunc\<close> take a \<open>value list \<Rightarrow> value\<close> argument* to represent 
 the meaning of the function, but Isabelle - correctly - doesn't allow such inconsistent recursive 
@@ -34,7 +35,7 @@ datatype "value" =
   | VInstance "class" (fields: "string \<rightharpoonup> addr")
 and "function" = 
   FFunc (func_name: string) (arity: nat) 
-        (behaviour: "(((string \<rightharpoonup> addr) \<times> value memory \<times> value list) \<times> 
+        (behaviour: "((env \<times> value memory \<times> value list) \<times> 
             (value memory \<times> value \<times> string \<times> string)) fset")
 and "class" = 
   CClass (class_name: string) (class_line: nat) (superclass: "class option") 

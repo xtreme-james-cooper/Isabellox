@@ -20,11 +20,12 @@ follow the pointers down to the root value. But they _will_ be necessary for imp
 behaviour of Lox object instances, which have a persistent, by-reference identity.\<close>
 
 text \<open>Incidentally, we'll begin introducing our notation here: following the traditional notation 
-for denotational semantics, memories are represented by \<sigma> (for store), addresses by \<alpha>, and values by 
-\<nu>. We won't be producing a fully denotational semantics like they did, but the notation is nice and 
-concise.\<close>
+for denotational semantics, memories are represented by \<sigma> (for store), addresses by \<alpha>, environments 
+by \<rho>, and values by \<nu>.\<close>
 
 datatype addr = Addr nat
+
+type_synonym env = "string \<rightharpoonup> addr"
 
 datatype 'v memory = Mem nat "addr \<Rightarrow> 'v + addr"
 

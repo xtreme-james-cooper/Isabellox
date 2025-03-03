@@ -1,16 +1,27 @@
 theory Semantics
-  imports Memory "HOL-Library.FSet"
+  imports Values
 begin
 
 section \<open>Semantics\<close>
 
 text \<open>Finally, all that behind us, we can define the semantics of Lox.\<close>
 
-text \<open>We begin with another batch of errors, this time for runtime failures.\<close>
+text \<open>First off, one last bit of our domain. We defined addresses, memories, environments, and 
+values, but Lox is a real programming language that interacts with the outside world - at least a 
+little - so we need an output type as well. Since a program can print output before it errors, we 
+have to gather up output on both the regular and error channels.\<close>
+
+datatype "output" = Out (stdout: string) (stderr: string)
+
+definition empty_output :: "output" where 
+  "empty_output \<equiv> Out '''' ''''"
+
+text \<open>We then have another batch of errors, this time for runtime failures. We also add a utility 
+function to dump an error straight to stderr with the correct message.\<close>
 
 datatype runtime_error = 
   SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
-  | PropNotInstance | FieldNotInstance 
+  | PropNotInstance | FieldNotInstance | UndefinedVariable string
 
 primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
   "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"
@@ -21,7 +32,30 @@ primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
 | "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
 | "runtime_error_message PropNotInstance = ''Only instances have properties.''"
 | "runtime_error_message FieldNotInstance = ''Only instances have fields.''"
+| "runtime_error_message (UndefinedVariable x) = ''Undefined variable '' @ sq @ x @ sq @ ''.''"
 
+definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> output" where
+  "runtime_error err line \<equiv> 
+    Out '''' (runtime_error_message err @ nl @ ''line '' @ nat_to_string line @ '']'')"
+
+text \<open>And now, the meaning of a Lox program.\<close>
+
+primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
+  "denote\<^sub>l NIL = VNil"
+| "denote\<^sub>l (BOOLEAN b) = VBool b"
+| "denote\<^sub>l (NUMBER d) = VNum d"
+| "denote\<^sub>l (STRING d) = VStr d"
+
+primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value memory \<times> value \<times> output" where
+  "denote\<^sub>e (Literal l) \<gamma> \<rho> \<sigma> = (\<sigma>, denote\<^sub>l l, empty_output)"
+| "denote\<^sub>e (Variable x) \<gamma> \<rho> \<sigma> = (case \<rho> (id_name x) of
+      Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
+    | None \<Rightarrow> (case \<gamma> (id_name x) of
+        Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
+      | None \<Rightarrow> (\<sigma>, VNil, runtime_error (UndefinedVariable (id_name x)) (id_line x))))"
+
+primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
+  "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = (\<gamma>, denote\<^sub>e e \<gamma> \<rho> \<sigma>)"
 
 (*
 
@@ -362,9 +396,6 @@ object Interpreter {
         cont: (Memory, Value, String) -> Unit
     ): Unit =
         when (expr) {
-            is Expr.Literal -> cont(memory, Value.fromLiteral(expr.value), "")
-            is Expr.Grouping -> evaluate(expr.expression, globals, environment, memory, econt, cont)
-            is Expr.Unary -> visitUnaryExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Binary -> visitBinaryExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Variable -> 
                 lookUpVariable(expr.name, globals, environment, memory, econt) { 
