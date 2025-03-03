@@ -20,7 +20,7 @@ though, and does not observably affect the semantics. Our semantic definition wi
 its names all the way through.\<close>
 
 text \<open>We define a function context for the resolver to work with: at top-level, in a block but not 
-in a function or class, in a function, in a class constructor, or in a method, and for the last two,
+in a function or class, in a function, in a class constructor, or in a method; and for the last two,
 whether there's a superclass or not.\<close>
 
 datatype superclass = HasSuperclass | NoSuperclass

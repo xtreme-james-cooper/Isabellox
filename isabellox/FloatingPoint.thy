@@ -25,7 +25,7 @@ consts
    nat_to_string :: "nat \<Rightarrow> string"
    double_to_string :: "double \<Rightarrow> string"
 
-definition nl :: string where "nl \<equiv> [CHR 10]"
-definition sq :: string where "sq \<equiv> [CHR 39]"
+definition nl :: string where "nl \<equiv> [CHR 10]" (* \n *)
+definition sq :: string where "sq \<equiv> [CHR 39]" (* ' *)
 
 end
