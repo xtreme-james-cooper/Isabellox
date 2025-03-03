@@ -4,24 +4,26 @@ begin
 
 section \<open>Memory\<close>
 
-text \<open>We need one useful abstraction before we can define the Isabellox semantics. Lox is an 
+text \<open>We need one useful abstraction before we can define the Isabellox semantics proper. Lox is an 
 imperative language, with variables that can change their value over the course of execution, and 
 object instances passed and assigned with by-reference semantics. Thus, when we finally build our 
 semantics for Lox, we will need not just an environment mapping names to values, like a 
-purely-functional language might have, but two parts: an environment mapping names to addresses, and 
-a memory, with some fairly sophisticated behaviours attached. The environment can (and will) be 
-represented just by a simple function; the memory needs an abstraction, which we now provide.\<close>
+purely-functional language might have, but two separate parts: an environment mapping names to 
+addresses, and a memory, mapping addresses to values with some fairly sophisticated behaviours 
+attached. The environment can (and will) be represented just by a simple function; the memory needs 
+a proper definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 
 implementation-level use of pointers in Java or Python - or Lox - the user of the memory does not 
 need to be aware of the existence of the latter. Our memory lookup operation will automatically 
 follow the pointers down to the root value. But they _will_ be necessary for implementing the 
-behaviour of Lox object instances, which have a persistent, by-reference identity.\<close>
+behaviour of Lox object instances, which have a persistent, by-reference, identity.\<close>
 
 text \<open>Incidentally, we'll begin introducing our notation here: following the traditional notation 
-for denotational semantics, memories are represented by \<sigma> (for store), addresses by \<alpha>, environments 
-by \<rho>, and values by \<nu>.\<close>
+for denotational semantics, memories are represented by \<sigma> (for Store), addresses by \<alpha> (for Address), 
+environments by \<rho> (for enviRonment), and values by \<nu> (because the nu looks sort of like a v, 
+possibly).\<close>
 
 datatype addr = Addr nat
 
@@ -44,7 +46,7 @@ primrec update :: "'v memory \<Rightarrow> addr \<Rightarrow> 'v \<Rightarrow> '
   "update (Mem hm mem) \<alpha> \<nu> = Mem hm (mem(\<alpha> := Inl \<nu>))"
 
 text \<open>The existence of pointers makes \<open>lookup\<close> nontrivial. We must chase the pointers down to the 
-root value; but this is a process not ever guaranteed to end. (Consider the memory 
+root value; but in general this process may not ever ever end. (Consider the memory 
 \<open>Mem 2 [0 \<mapsto> Inr (Addr 1), 1 \<mapsto> Inr (Addr 0)]\<close>, for instance.) Rather, we must make sure that we 
 have constructed our memories so that the process terminates automatically. Fortunately, since the 
 Lox language provides no way for a program to manipulate the underlying pointers directly, we can 
@@ -95,8 +97,8 @@ lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_memory
 text \<open>The memory is also the reasonable place to define our calling conventions. We can make another 
 simplification here: since the only things we pass by value are immutable (even classes can't be 
 changed once declared), we can just pass _everything_ by reference without changing the behaviour of
-the program. So we just need a \<open>copy\<close> method that, given an address, returns a (possibly new) 
-pointer to the underlying value.\<close>
+the program. So we just need a \<open>copy\<close> method that, given an address, returns a new pointer to the 
+underlying value.\<close>
 
 primrec copy :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> 'v memory" where
   "copy (Mem hm mem) \<alpha> = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inr (case mem \<alpha> of

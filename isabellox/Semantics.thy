@@ -4,18 +4,6 @@ begin
 
 section \<open>Semantics\<close>
 
-text \<open>Finally, all that behind us, we can define the semantics of Lox.\<close>
-
-text \<open>First off, one last bit of our domain. We defined addresses, memories, environments, and 
-values, but Lox is a real programming language that interacts with the outside world - at least a 
-little - so we need an output type as well. Since a program can print output before it errors, we 
-have to gather up output on both the regular and error channels.\<close>
-
-datatype "output" = Out (stdout: string) (stderr: string)
-
-definition empty_output :: "output" where 
-  "empty_output \<equiv> Out '''' ''''"
-
 text \<open>We then have another batch of errors, this time for runtime failures. We also add a utility 
 function to dump an error straight to stderr with the correct message.\<close>
 
@@ -38,7 +26,9 @@ definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> outpu
   "runtime_error err line \<equiv> 
     Out '''' (runtime_error_message err @ nl @ ''line '' @ nat_to_string line @ '']'')"
 
-text \<open>And now, the meaning of a Lox program.\<close>
+text \<open>And now, finally, the meaning of a Lox program.\<close>
+
+text \<open>The meaning of a literal is just the obvious associated value.\<close>
 
 primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
   "denote\<^sub>l NIL = VNil"
@@ -46,16 +36,33 @@ primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
 | "denote\<^sub>l (NUMBER d) = VNum d"
 | "denote\<^sub>l (STRING d) = VStr d"
 
+text \<open>The meaning of a binary operation is straightforward, but we \<close>
+
 primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value memory \<times> value \<times> output" where
   "denote\<^sub>e (Literal l) \<gamma> \<rho> \<sigma> = (\<sigma>, denote\<^sub>l l, empty_output)"
-| "denote\<^sub>e (Variable x) \<gamma> \<rho> \<sigma> = (case \<rho> (id_name x) of
+| "denote\<^sub>e (Variable x) \<gamma> \<rho> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
       Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
-    | None \<Rightarrow> (case \<gamma> (id_name x) of
-        Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
-      | None \<Rightarrow> (\<sigma>, VNil, runtime_error (UndefinedVariable (id_name x)) (id_line x))))"
+    | None \<Rightarrow> (\<sigma>, VNil, runtime_error (UndefinedVariable (id_name x)) (id_line x)))"
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
   "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = (\<gamma>, denote\<^sub>e e \<gamma> \<rho> \<sigma>)"
+
+primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
+  "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = denote\<^sub>s s \<gamma> \<rho> \<sigma>"
+
+primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" 
+    where
+  "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = (\<gamma>, \<sigma>, VNil, empty_output)"
+
+primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
+  "denote\<^sub>p (Program ds) = (case denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem of 
+      (\<gamma>, \<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
+
+definition lox_denotation :: "program \<Rightarrow> output" where
+  "lox_denotation p \<equiv> (
+    let p' = abstract\<^sub>p p
+    in let re = resolve\<^sub>p p'
+    in if re \<noteq> '''' then Out '''' re else denote\<^sub>p p')"
 
 (*
 
@@ -717,6 +724,78 @@ object Interpreter {
         { s2, line, message -> econt(s + s2, line, message) }
 
 }
+
+*)
+
+(* 
+
+sealed class Value(val printed: String) {
+    open fun copy(): Value = this
+    data class FUNCTION(
+        val name: String, 
+        val call: 
+            (Int, Environment, Memory, List<Value>, 
+            (String, Int, String) -> Unit, (Memory, Value, String) -> Unit) -> Unit
+    ): Value(name)
+    data class CLASS(
+        val name: String,
+        val arity: Int,
+        val superclass: CLASS?,
+        val methods: Map<String, CLASS.METHOD>
+    ) : Value(name) {
+        data class METHOD(
+            val name: String,
+            val arity: Int, 
+            val call: 
+                (Addr, Int, Environment, Memory, List<Value>, 
+                (String, Int, String) -> Unit, (Memory, Value, String) -> Unit) -> Unit
+        ) {
+            fun bind(instance: Addr): FUNCTION = 
+                FUNCTION(name) { line, globals, memory, args, econt, cont -> 
+                    call(instance, line, globals, memory, args, econt, cont) 
+                }
+        }
+
+        fun construct(
+            instance: Addr, 
+            line: Int, 
+            globals: Environment, 
+            memory: Memory,
+            args: List<Value>,
+            econt: (String, Int, String) -> Unit,
+            cont: (Memory, Value, String) -> Unit
+        ): Unit = 
+            findMethod("init", instance)
+                ?.call(line, globals, memory, args, econt, cont) 
+                ?: cont(memory, NIL, "")
+
+        fun findMethod(name2: String, instance: Addr): FUNCTION? = 
+            methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
+    }
+    data class INSTANCE(
+        val klass: CLASS, 
+        val thisAddr: Addr, 
+        val fields: Map<String, Value>
+    ): Value(klass.name + " instance") {
+
+        fun get(name: String, line: Int): Value? =
+            fields[name] ?: klass.findMethod(name, thisAddr)
+
+        fun set(name: String, value: Value): Value.INSTANCE = 
+            INSTANCE(klass, thisAddr, fields + (name to value))
+
+        override fun copy(): Value = POINTER(thisAddr)
+    }
+
+    companion object {
+        fun fromLiteral(literal: LiteralValue): Value =
+            when (literal) {
+                LiteralValue.NIL -> NIL
+                is LiteralValue.BOOLEAN -> BOOLEAN(literal.value)
+                is LiteralValue.STRING -> STRING(literal.value)
+                is LiteralValue.NUMBER -> NUMBER(literal.value)
+            }
+    }
 
 *)
 

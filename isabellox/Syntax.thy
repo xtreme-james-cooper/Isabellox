@@ -4,11 +4,11 @@ begin
 
 section \<open>Syntax\<close>
 
-text \<open>We begin by defining the abstract syntax of a Lox program. This follows the BNF given in 
-Appendix A of the book exactly, with two exceptions. First, a few single-use productions are 
-inlined, to help keep the number of mutually-recursive datatypes down. Second, names, primitive 
-operators, field accesses, function calls, and return statements are all tagged with the line number 
-they came from, to ensure our error messages can display it properly.\<close>
+text \<open>We begin by defining the syntax of a Lox program. This follows the BNF given in Appendix A of 
+the book exactly, with two exceptions. First, a few single-use productions are inlined, to help keep 
+the number of mutually-recursive datatypes down. Second, names, primitive operators, field accesses, 
+function calls, and return statements are all tagged with the line number they came from, to ensure 
+our error messages can display it properly.\<close>
 
 datatype identifier = Name (id_name: string) (id_line: nat)
 
