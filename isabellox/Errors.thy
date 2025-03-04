@@ -1,0 +1,52 @@
+theory Errors
+  imports FloatingPoint
+begin           
+
+text \<open>We begin the development proper, as is often the case, with something isolated but required 
+all over: in our case, error reporting. Lox has three different sources of errors: parsing errors, 
+compile-time errors, and runtime errors (although, for reasons explained later, we call the second 
+"resolver errors"). We define a datatype for each of these, and functions to turn them into the
+appropriate strings.\<close>
+
+definition scan_error :: "nat \<Rightarrow> string \<Rightarrow> string" where
+  "scan_error line message = ''[line '' @ nat_to_string line @ ''] Error: '' @ message"
+
+datatype resolver_error = 
+  VarInOwnInit | ThisOutOfClass | SuperOutOfClass | SuperNotSubclass | TopLevelReturn 
+  | ReturnFromCtor | RedeclareVar | SubclassOfSelf
+
+primrec resolver_error_message :: "resolver_error \<Rightarrow> string" where
+  "resolver_error_message VarInOwnInit = ''Can't read local variable in its own initializer.''"
+| "resolver_error_message ThisOutOfClass = ''Can't use 'this' outside of a class.''"
+| "resolver_error_message SuperOutOfClass = ''Can't use 'super' outside of a class.''"
+| "resolver_error_message SuperNotSubclass = ''Can't use 'super' in a class with no superclass.''"
+| "resolver_error_message TopLevelReturn = ''Can't return from top-level code.''"
+| "resolver_error_message ReturnFromCtor = ''Can't return a value from an initializer.''"
+| "resolver_error_message RedeclareVar = ''Already a variable with this name in this scope.''"
+| "resolver_error_message SubclassOfSelf = ''A class can't inherit from itself.''"
+
+definition resolver_error :: "resolver_error \<Rightarrow> nat \<Rightarrow> string \<Rightarrow> string" where
+  "resolver_error e line x \<equiv> 
+    ''[line '' @ nat_to_string line @ ''] Error at '' @ sq @ x @ sq @ '': '' @ 
+      resolver_error_message e @ nl"
+
+datatype runtime_error = 
+  SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
+  | PropNotInstance | FieldNotInstance | UndefinedVariable string
+
+primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
+  "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"
+| "runtime_error_message (ArityMismatch p a) = 
+    ''Expected '' @ nat_to_string p @ '' arguments but got '' @ nat_to_string a @ ''.''"
+| "runtime_error_message BadAddArgs = ''Operands must be two numbers or two strings.''"
+| "runtime_error_message CallNotFun = ''Can only call functions and classes.''"
+| "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
+| "runtime_error_message PropNotInstance = ''Only instances have properties.''"
+| "runtime_error_message FieldNotInstance = ''Only instances have fields.''"
+| "runtime_error_message (UndefinedVariable x) = ''Undefined variable '' @ sq @ x @ sq @ ''.''"
+
+definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> string" where
+  "runtime_error err line \<equiv> 
+    runtime_error_message err @ nl @ ''[line '' @ nat_to_string line @ '']''"
+
+end

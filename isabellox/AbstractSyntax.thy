@@ -6,13 +6,15 @@ section \<open>Abstract Syntax\<close>
 
 text \<open>Although defining our syntax as a close copy of the BNF from the book has clear correctness 
 benefits - making it obvious when a given Isabellox \<open>program\<close> really is the same as a particular Lox 
-program - it is something of a pain to work with. (Generating the complex induction scheme required 
-for twelve mutually-recursive expression types also takes Isabelle a couple of minutes, at least on 
-the author's computer.) We therefore define an abstract syntax tree type that contains the same 
-information but is easier to handle. The main point is to collapse the precedence-stratified 
-expression types into a single \<open>expr\<close> type, with precedence indicated by tree-structure; but other 
-minor improvements to the syntax will also be made. We will point these out as we pass them in the 
-conversion (\<open>abstract\<^sub>x\<close>) functions.\<close>
+program - it is something of a pain to work with. The amount of code required to define the two 
+conceptually quite simple \<open>print\<^sub>x\<close> and \<open>ignore_lines\<^sub>x\<close> functions should be proof of that. (The 
+automatic generation of the complex induction scheme required for twelve mutually-recursive 
+expression types also takes Isabelle a couple of minutes, at least on the author's computer.) We 
+therefore define an abstract syntax tree type that contains the same information but is easier to 
+handle. The main point is to collapse the precedence-stratified expression types into a single 
+\<open>expr\<close> type, with precedence indicated by tree-structure; but other minor improvements to the syntax 
+will also be made. We will point these out as we pass them in the conversion (\<open>abstract\<^sub>x\<close>) 
+functions.\<close>
 
 datatype literal = NIL | BOOLEAN bool | NUMBER double | STRING string
 
@@ -84,7 +86,7 @@ primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> nat 
 text \<open>The core of the abstractor: converting all the expression types down into one. Most of it is 
 just flattening - all the \<open>term\<close>, \<open>factor\<close>, etc types reducing down to calls of the \<open>Operation\<close> 
 constructor, the optional nonempty \<open>arguments\<close> turning into a regular list - but it's not entirely 
-automatic. In particular, notice that \<open>this\<close> looks somewhat like a variable, but \<open>Super\<close> retains a 
+automatic. In particular, notice that \<open>This\<close> looks somewhat like a variable, but \<open>Super\<close> retains a 
 mandatory field access on each use.\<close>
 
 fun abstract\<^sub>e :: "expression \<Rightarrow> expr" 
@@ -175,7 +177,7 @@ entirely, using the equivalence
 \<open>for (init; test; step) body \<equiv> { init; while (test) { body; step } }\<close>. If the test is empty, we 
 replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with 
 \<open>else {}\<close>, and empty returns with \<open>return nil\<close>s, but we have to keep a flag around to say if the 
-return was originally empty - we'll explain this in the next section.\<close>
+return was originally empty - we'll justify this in the next section.\<close>
 
 fun abstract\<^sub>s :: "statement \<Rightarrow> stmt" 
 and abstract\<^sub>d :: "declaration \<Rightarrow> decl" 

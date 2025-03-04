@@ -4,16 +4,16 @@ begin
 
 text \<open>A parser is not strictly necessary for our semantics, which operates at the level of programs
 rather than textual representations of programs, but it will be useful for testing later and, 
-besides, allows us to validate the claim made at the end of last section about the accuracy of the 
-syntax. Still, the parser isn't the main point of interest of this paper, so we blast through it 
-quickly and without much commentary, based on the scanner and parser from the jlox interpreter in 
-the book.\<close>
+besides, allows us to validate the claim in the last section about the accuracy of the syntax. 
+Still, the parser isn't the main point of interest of this paper, so we blast through it quickly and 
+without much commentary, based on the scanner and parser from the jlox interpreter in the book.\<close>
 
 text \<open>We do need a couple of non-standard-library functions, though.\<close>
 
 consts 
   char_is_digit :: "char \<Rightarrow> bool"
   char_is_alphanumeric :: "char \<Rightarrow> bool"
+  char_is_whitespace :: "char \<Rightarrow> bool"
 
 text \<open>First, the tokenizer.\<close>
 
@@ -69,9 +69,6 @@ primrec print_token :: "token_type \<Rightarrow> string" where
 | "print_token (STRING s) = s"
 | "print_token (NUMBER d) = double_to_string d"
 | "print_token EOF = ''end''"
-
-definition scan_error :: "nat \<Rightarrow> string \<Rightarrow> string" where
-  "scan_error line message = ''[line '' @ nat_to_string line @ ''] Error: '' @ message"
 
 lemma scanner_dropWhile_length_lemma [simp]: "s \<noteq> [] \<Longrightarrow> 
     length (dropWhile p (tl s)) < Suc (length s)"
@@ -192,18 +189,23 @@ definition scan_tokens :: "string \<Rightarrow> token list + string" where
 
 text \<open>Second, the parser proper.\<close>
 
+fun parse_decls :: "token list \<Rightarrow> declaration list \<times> token list + string" where
+  "parse_decls toks = (if toks = [] then Inl ([], []) else case parse_decl toks of
+      Inl (decl, toks') \<Rightarrow> (case parse_decls toks' of
+        Inl (decls, toks'') \<Rightarrow> Inl (decl # decls, toks'')
+      | Inr err \<Rightarrow> Inr err)
+    | Inr err \<Rightarrow> Inr err)"
+
+definition parse :: "string \<Rightarrow> program + string" where
+  "parse s \<equiv> (case scan_tokens s of
+      Inl toks \<Rightarrow> (case parse_decls toks of
+        Inl (decls, toks) \<Rightarrow> Inl (Prog decls)
+      | Inr err \<Rightarrow> Inr err)
+    | Inr err \<Rightarrow> Inr err)"
+
 (* 
 
-package com.craftinginterpreters.lox
-
 class Parser(private val tokens: List<Token>) {
-    private class ParseError : RuntimeException()
-
-    private var current = 0
-
-    fun parse(): List<Decl> = 
-        if (check(TokenType.EOF)) listOf() else listOf(declaration()) + parse()
-
     private fun declaration(): Decl {
         try {
             return if (match(TokenType.VAR)) varDeclaration()
@@ -642,5 +644,18 @@ class Parser(private val tokens: List<Token>) {
 }
 
 *)
+
+text \<open>Now, our parser complete, we can prove that the printed version of a parsed program is, modulo
+whitespace, the same as the original string.\<close>
+
+theorem parsing_correct [simp]: "parse s = Inl p \<Longrightarrow> 
+    filter (Not \<circ> char_is_whitespace) (print\<^sub>p p) = filter (Not \<circ> char_is_whitespace) s"
+  by simp
+
+text \<open>We can also prove the inverse: if we ignore line numbers, parsing a printed program returns 
+the original program.\<close>
+
+theorem parsing_complete [simp]: "parse (print\<^sub>p p) = Inl p' \<Longrightarrow> ignore_lines\<^sub>p p' = ignore_lines\<^sub>p p"
+  by simp
 
 end

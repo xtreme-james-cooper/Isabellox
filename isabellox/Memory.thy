@@ -4,14 +4,14 @@ begin
 
 section \<open>Memory\<close>
 
-text \<open>We need one useful abstraction before we can define the Isabellox semantics proper. Lox is an 
+text \<open>We need one significant abstraction before we can define the Lox semantics proper. Lox is an 
 imperative language, with variables that can change their value over the course of execution, and 
-object instances passed and assigned with by-reference semantics. Thus, when we finally build our 
-semantics for Lox, we will need not just an environment mapping names to values, like a 
-purely-functional language might have, but two separate parts: an environment mapping names to 
-addresses, and a memory, mapping addresses to values with some fairly sophisticated behaviours 
-attached. The environment can (and will) be represented just by a simple function; the memory needs 
-a proper definition, which we now provide.\<close>
+objects passed and assigned with by-reference semantics. Thus, when we finally build our semantics 
+for Lox, we will need not just an environment mapping names to values, like a purely-functional 
+language might have, but two separate parts: an environment mapping names to addresses, and a 
+memory, a map from addresses to values with some fairly sophisticated behaviours attached. The 
+environment can (and will) be represented just by a simple function; the memory needs a proper 
+definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 

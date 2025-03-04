@@ -4,9 +4,10 @@ begin
 
 section \<open>Floating Point Numbers\<close>
 
-text \<open>Rather than formalize the IEEE 754 double-precision floating point number system directly, a 
-task much larger than the rest of the specification and mostly irrelevant to its points of interest, 
-we abstract over it. We only need one constant and four operations on doubles anyways.\<close>
+text \<open>First, a detail. Lox uses Java/C doubles as its single numeric type. Rather than formalize the 
+IEEE 754 double-precision floating point number system directly, a task much larger than the rest of 
+the specification and mostly irrelevant to its points of interest, we abstract over it. We only need 
+one constant and four operations on doubles anyways.\<close>
 
 typedecl double
 

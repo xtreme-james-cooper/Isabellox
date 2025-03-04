@@ -4,28 +4,6 @@ begin
 
 section \<open>Semantics\<close>
 
-text \<open>We then have another batch of errors, this time for runtime failures. We also add a utility 
-function to dump an error straight to stderr with the correct message.\<close>
-
-datatype runtime_error = 
-  SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
-  | PropNotInstance | FieldNotInstance | UndefinedVariable string
-
-primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
-  "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"
-| "runtime_error_message (ArityMismatch p a) = 
-    ''Expected '' @ nat_to_string p @ '' arguments but got '' @ nat_to_string a @ ''.''"
-| "runtime_error_message BadAddArgs = ''Operands must be two numbers or two strings.''"
-| "runtime_error_message CallNotFun = ''Can only call functions and classes.''"
-| "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
-| "runtime_error_message PropNotInstance = ''Only instances have properties.''"
-| "runtime_error_message FieldNotInstance = ''Only instances have fields.''"
-| "runtime_error_message (UndefinedVariable x) = ''Undefined variable '' @ sq @ x @ sq @ ''.''"
-
-definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> output" where
-  "runtime_error err line \<equiv> 
-    Out '''' (runtime_error_message err @ nl @ ''line '' @ nat_to_string line @ '']'')"
-
 text \<open>And now, finally, the meaning of a Lox program.\<close>
 
 text \<open>The meaning of a literal is just the obvious associated value.\<close>
@@ -36,7 +14,14 @@ primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
 | "denote\<^sub>l (NUMBER d) = VNum d"
 | "denote\<^sub>l (STRING d) = VStr d"
 
-text \<open>The meaning of a binary operation is straightforward, but we \<close>
+text \<open>The meaning of a binary operation is nearly as straightforward, but we need to be careful in 
+two places: first, operations flagged as being unary originally have a slightly different error 
+message; and second, we need to make sure that the two logical operations \<open>and\<close> and \<open>or\<close> have the 
+proper short-circuiting behaviour.\<close>
+
+primrec denote\<^sub>b :: "binop \<Rightarrow> value memory \<times> value \<times> output \<Rightarrow> value memory \<times> value \<times> output \<Rightarrow>
+    value memory \<times> value \<times> output" where
+  "denote\<^sub>b Plus l r = undefined"
 
 primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value memory \<times> value \<times> output" where
   "denote\<^sub>e (Literal l) \<gamma> \<rho> \<sigma> = (\<sigma>, denote\<^sub>l l, empty_output)"
@@ -61,8 +46,8 @@ primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
 definition lox_denotation :: "program \<Rightarrow> output" where
   "lox_denotation p \<equiv> (
     let p' = abstract\<^sub>p p
-    in let re = resolve\<^sub>p p'
-    in if re \<noteq> '''' then Out '''' re else denote\<^sub>p p')"
+    in let res_err = resolve\<^sub>p p'
+    in if res_err \<noteq> '''' then Out '''' res_err else denote\<^sub>p p')"
 
 (*
 

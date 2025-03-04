@@ -4,10 +4,10 @@ begin
 
 section \<open>Values\<close>
 
-text \<open>First need one more helper for our domain. We have defined addresses, memories, and 
-environments, and are about to define values, but Lox is a real programming language that interacts 
-with the outside world - at least a little - so we need an output type as well. Since a program can 
-print regular output before it errors, we have to gather up output on both the standard and error 
+text \<open>First one more helper for our domain. We have defined addresses, memories, and environments, 
+and are about to define values, but Lox is a real programming language that interacts with the 
+outside world - at least a little - so we need an output type as well. Since a program can print 
+regular output before it errors, we have to gather up output on both the standard and error 
 channels. Outputs will be designated by \<omega> (for Output).\<close>
 
 datatype "output" = Out (stdout: string) (stderr: string)
@@ -20,24 +20,25 @@ can have are the same as the \<open>Value\<close> subclasses in jlox: nil, boole
 classes, and object instances. This makes sense, since the types of values _are_ user-visible and so 
 should be reflected in any implementation.\<close> 
 
-text \<open>We would, of course, like to have function values take a \<open>value list \<Rightarrow> value\<close> argument* to 
-represent the meaning of the function, but Isabelle - correctly - doesn't allow such inconsistent 
-recursive types. Domain theory was invented to deal with exactly this issue, but it's quite complex 
-and even then it's still its own issue to make Isabelle accept it as terminating. Fortunately, 
-there's a paper from 2017 by Jeremy G. Siek (https://arxiv.org/pdf/1707.03762; the underlying 
-Isabelle theories are at https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on basically exactly 
-this problem. His solution is to encode value-level functions as finite maps, which Isabelle is 
-happy with, and then use a domain-theory-style partial order over the values to ensure we can always 
+text \<open>We would, of course, like to have the function value constructor take a \<open>value list \<Rightarrow> value\<close> 
+argument* to represent the meaning of the function, but Isabelle - correctly - doesn't allow such 
+inconsistent recursive types. Domain theory was invented to deal with exactly this issue, but it's 
+quite complex and even then it's still its own issue to make Isabelle accept it as terminating. 
+Fortunately, there's a paper from 2017 by Jeremy G. Siek (https://arxiv.org/pdf/1707.03762; the 
+underlying Isabelle theories are at https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on 
+basically exactly this problem. His solution is to encode value-level functions as finite maps - 
+actually, finite sets of domain/codomain pairs, because the Isabelle \<open>FSet\<close> library is convenient to
+work with - and then use a domain-theory-style partial order over the values to ensure we can always 
 make a function "more defined" if we need to. This preserves many of the nice features of 
 denotational semantics - in particular, compositionality - while still being acceptable to 
 Isabelle's termination checker _and_ being relatively simple to work with.\<close>
 
-text \<open>*Actually, of course, the behaviour of a function value could never be summed up in a mere
+text \<open>*Actually, of course, the behaviour of a Lox function could never be summed up in a mere
 \<open>value list \<Rightarrow> value\<close>; we need to take in and pass out a memory to indicate state modifications, we 
-need to log any prints or error messages coming out of the function, and it will turn out that 
-there's even a special dynamic environment we need to pass in. So the actual behavior will be much 
-messier, as indicated by the actual argument type below. We will explain it in full when we reach 
-the main semantics in the next section.\<close>
+need to log any prints or error messages coming out of the body, and it will turn out that there's
+even a special dynamic environment we need to pass in. So the actual behavior will be much messier, 
+as indicated by the actual argument type below. We will explain it in full when we reach the main 
+semantics in the next section.\<close>
 
 datatype "value" =
   VNil
@@ -69,8 +70,8 @@ primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=
 | "VInstance _ _ =\<^sub>v v\<^sub>2 = False"
 
 text \<open>Values will also need to be be printed. Since there's no good way to print the value of a 
-function, Lox (like most languages) doesn't bother to try, and our unusual representation isn't an 
-issue.\<close>
+function, Lox (like most languages) doesn't bother to try, and our unusual representation doesn't 
+become an issue.\<close>
 
 primrec print_value :: "value \<Rightarrow> string" where
   "print_value VNil = ''nil''"
@@ -80,6 +81,18 @@ primrec print_value :: "value \<Rightarrow> string" where
 | "print_value (VFunc f) = func_name f"
 | "print_value (VClass c) = class_name c"
 | "print_value (VInstance c _) = class_name c @ '' instance''"
+
+text \<open>Finally, we need an \<open>is_truthy\<close> predicate, for boolean tests: the language considers nil and 
+false to be falsy, everything else truthy.\<close>
+
+primrec is_truthy :: "value \<Rightarrow> bool" where
+  "is_truthy VNil = False"
+| "is_truthy (VBool b) = b"
+| "is_truthy (VNum d) = True"
+| "is_truthy (VStr s) = True"
+| "is_truthy (VFunc f) = True"
+| "is_truthy (VClass c) = True"
+| "is_truthy (VInstance c _) = True"
 
 text \<open>Siek's Elementary Denotational Semantics approach is simpler than the alternatives, but 
 "simpler" of course does not mean "free". We still need to define our partial order on values.\<close>
@@ -101,7 +114,7 @@ and lte_class :: "class \<Rightarrow> class \<Rightarrow> bool" (infix "\<sqsubs
     VCClass n' l' s' m' \<Rightarrow> n' = n \<and> l' = l \<and> rel_option (\<sqsubseteq>\<^sub>c) s' s \<and> dom m = dom m' \<and> 
       (\<forall>x \<in> dom m. the (m' x) \<sqsubseteq>\<^sub>f the (m x)))"
 
-text \<open>And having defined it, we must prove it really is a partial order. The only interesting cases 
+text \<open>And having defined it, we must prove it really is a partial order. The only difficult cases 
 are with class values, since they have the most complex structure.\<close>
 
 lemma lte_value_refl [simp]: "v \<sqsubseteq>\<^sub>v v"

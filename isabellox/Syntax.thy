@@ -1,14 +1,14 @@
 theory Syntax
-  imports FloatingPoint
+  imports Errors
 begin
 
 section \<open>Syntax\<close>
 
-text \<open>We begin by defining the syntax of a Lox program. This follows the BNF given in Appendix A of 
-the book exactly, with two exceptions. First, a few single-use productions are inlined, to help keep 
-the number of mutually-recursive datatypes down. Second, names, primitive operators, field accesses, 
-function calls, and return statements are all tagged with the line number they came from, to ensure 
-our error messages can display it properly.\<close>
+text \<open>Next, reasonably, we define the syntax of a Lox program. This follows the BNF given in 
+Appendix A of the book exactly, with two exceptions. First, a few single-use productions are 
+inlined, to help keep the number of mutually-recursive datatypes down. Second, names, primitive 
+operators, field accesses, function calls, and return statements are all tagged with the line number 
+they came from, to ensure our error messages can display it properly.\<close>
 
 datatype identifier = Name (id_name: string) (id_line: nat)
 
@@ -86,7 +86,7 @@ datatype program = Prog "declaration list"
 
 text \<open>We now define a printer that turns an Isabellox syntax tree back into a string. We make very
 little effort to pretty-print, but ignoring whitespace, it is character-for-character identical to 
-the original program string.\<close>
+the original program string; we will show this in the next section.\<close>
 
 primrec print\<^sub>i\<^sub>d :: "identifier \<Rightarrow> string" where
   "print\<^sub>i\<^sub>d (Name x _) = x"
@@ -212,5 +212,99 @@ and print\<^sub>f :: "nat \<Rightarrow> function \<Rightarrow> string" where
 
 primrec print\<^sub>p :: "program \<Rightarrow> string" where 
   "print\<^sub>p (Prog ds) = concat (map (print\<^sub>d 0) ds)"
+
+text \<open>We also have a clear-line-numbers function, to let us define equality modulo line numbers. 
+This will also be useful for program equivalences in the next section.\<close>
+
+primrec ignore_lines\<^sub>i\<^sub>d :: "identifier \<Rightarrow> identifier" where
+  "ignore_lines\<^sub>i\<^sub>d (Name x _) = Name x 0"
+
+fun ignore_lines\<^sub>e :: "expression \<Rightarrow> expression" 
+and ignore_lines\<^sub>o :: "logic_or \<Rightarrow> logic_or"
+and ignore_lines\<^sub>a :: "logic_and \<Rightarrow> logic_and"
+and ignore_lines\<^sub>e\<^sub>q :: "equality \<Rightarrow> equality"
+and ignore_lines\<^sub>c\<^sub>m :: "comparison \<Rightarrow> comparison"
+and ignore_lines\<^sub>t :: "term \<Rightarrow> term"
+and ignore_lines\<^sub>f\<^sub>r :: "factor \<Rightarrow> factor"
+and ignore_lines\<^sub>u :: "unary \<Rightarrow> unary"
+and ignore_lines\<^sub>c :: "call \<Rightarrow> call" 
+and ignore_lines\<^sub>c\<^sub>a :: "call_arg \<Rightarrow> call_arg" 
+and ignore_lines\<^sub>p\<^sub>r :: "primary \<Rightarrow> primary"
+and ignore_lines\<^sub>a\<^sub>g :: "arguments \<Rightarrow> arguments" where
+  "ignore_lines\<^sub>e (EAssign c x e) = 
+    EAssign (map_option ignore_lines\<^sub>c c) (ignore_lines\<^sub>i\<^sub>d x) (ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>e (EOr or) = EOr (ignore_lines\<^sub>o or)"
+
+| "ignore_lines\<^sub>o (LOAnd a as) = LOAnd (ignore_lines\<^sub>a a) (map (\<lambda>(_, a'). (0, ignore_lines\<^sub>a a')) as)"
+
+| "ignore_lines\<^sub>a (LAEq e es) = LAEq (ignore_lines\<^sub>e\<^sub>q e) (map (\<lambda>(_, e'). (0, ignore_lines\<^sub>e\<^sub>q e')) es)"
+
+| "ignore_lines\<^sub>e\<^sub>q (EQCompare c cs) = 
+    EQCompare (ignore_lines\<^sub>c\<^sub>m c) (map (\<lambda>(_, op, c'). (0, op, ignore_lines\<^sub>c\<^sub>m c')) cs)"
+
+| "ignore_lines\<^sub>c\<^sub>m (CTerm t ts) = 
+    CTerm (ignore_lines\<^sub>t t) (map (\<lambda>(_, op, t'). (0, op, ignore_lines\<^sub>t t')) ts)"
+
+| "ignore_lines\<^sub>t (TFactor f fs) = 
+    TFactor (ignore_lines\<^sub>f\<^sub>r f) (map (\<lambda>(_, op, f'). (0, op, ignore_lines\<^sub>f\<^sub>r f')) fs)"
+
+| "ignore_lines\<^sub>f\<^sub>r (FUnary u us) = 
+    FUnary (ignore_lines\<^sub>u u) (map (\<lambda>(_, op, u'). (0, op, ignore_lines\<^sub>u u')) us)"
+
+| "ignore_lines\<^sub>u (UUnary _ op u) = UUnary 0 op (ignore_lines\<^sub>u u)"
+| "ignore_lines\<^sub>u (UCall c) = UCall (ignore_lines\<^sub>c c)"
+
+| "ignore_lines\<^sub>c (CCall p as) = CCall (ignore_lines\<^sub>p\<^sub>r p) (map ignore_lines\<^sub>c\<^sub>a as)"
+
+| "ignore_lines\<^sub>c\<^sub>a (CACall _ as) = CACall 0 (map_option ignore_lines\<^sub>a\<^sub>g as)"
+| "ignore_lines\<^sub>c\<^sub>a (CAField _ x) = CAField 0 (ignore_lines\<^sub>i\<^sub>d x)"
+
+| "ignore_lines\<^sub>p\<^sub>r (PBool b) = PBool b"
+| "ignore_lines\<^sub>p\<^sub>r PNil = PNil"
+| "ignore_lines\<^sub>p\<^sub>r (PThis _) = PThis 0"
+| "ignore_lines\<^sub>p\<^sub>r (PNumber d) = PNumber d"
+| "ignore_lines\<^sub>p\<^sub>r (PString s) = PString s"
+| "ignore_lines\<^sub>p\<^sub>r (PVar x) = PVar (ignore_lines\<^sub>i\<^sub>d x)"
+| "ignore_lines\<^sub>p\<^sub>r (PParens e) = PParens (ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>p\<^sub>r (PSuper x) = PSuper (ignore_lines\<^sub>i\<^sub>d x)"
+
+| "ignore_lines\<^sub>a\<^sub>g (Arguments e es) = Arguments (ignore_lines\<^sub>e e) (map ignore_lines\<^sub>e es)"
+
+primrec ignore_lines\<^sub>p\<^sub>s :: "parameters \<Rightarrow> parameters" where
+  "ignore_lines\<^sub>p\<^sub>s (Parameters x xs) = Parameters (ignore_lines\<^sub>i\<^sub>d x) (map ignore_lines\<^sub>i\<^sub>d xs)"
+
+primrec ignore_lines\<^sub>v\<^sub>d :: "var_decl \<Rightarrow> var_decl" where
+  "ignore_lines\<^sub>v\<^sub>d (VDecl x e) = VDecl (ignore_lines\<^sub>i\<^sub>d x) (map_option ignore_lines\<^sub>e e)"
+
+primrec ignore_lines\<^sub>f\<^sub>i :: "for_initializer \<Rightarrow> for_initializer" where
+  "ignore_lines\<^sub>f\<^sub>i (FIVar vd) = FIVar (ignore_lines\<^sub>v\<^sub>d vd)"
+| "ignore_lines\<^sub>f\<^sub>i (FIExpr e) = FIExpr (ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>f\<^sub>i FIEmpty = FIEmpty"
+
+fun ignore_lines\<^sub>s :: "statement \<Rightarrow> statement" 
+and ignore_lines\<^sub>d :: "declaration \<Rightarrow> declaration" 
+and ignore_lines\<^sub>f :: "function \<Rightarrow> function" where
+  "ignore_lines\<^sub>s (SExpr e) = SExpr (ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>s (SFor fi et es s) = 
+    SFor (ignore_lines\<^sub>f\<^sub>i fi) (map_option ignore_lines\<^sub>e et) (map_option ignore_lines\<^sub>e es) 
+      (ignore_lines\<^sub>s s)"
+| "ignore_lines\<^sub>s (SIf e st sf) = 
+    SIf (ignore_lines\<^sub>e e) (ignore_lines\<^sub>s st) (map_option ignore_lines\<^sub>s sf)"
+| "ignore_lines\<^sub>s (SPrint e) = SPrint (ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>s (SReturn _ e) = SReturn 0 (map_option ignore_lines\<^sub>e e)"
+| "ignore_lines\<^sub>s (SWhile e s) = SWhile (ignore_lines\<^sub>e e) (ignore_lines\<^sub>s s)"
+| "ignore_lines\<^sub>s (SBlock ds) = SBlock (map ignore_lines\<^sub>d ds)"
+
+| "ignore_lines\<^sub>d (DClass x s fs) =  
+    DClass (ignore_lines\<^sub>i\<^sub>d x) (map_option ignore_lines\<^sub>i\<^sub>d s) (map ignore_lines\<^sub>f fs)"
+| "ignore_lines\<^sub>d (DFun f) = DFun (ignore_lines\<^sub>f f)"
+| "ignore_lines\<^sub>d (DVar vd) = DVar (ignore_lines\<^sub>v\<^sub>d vd)"
+| "ignore_lines\<^sub>d (DStat s) = DStat (ignore_lines\<^sub>s s)"
+
+| "ignore_lines\<^sub>f (Function x ps ds) = 
+    Function (ignore_lines\<^sub>i\<^sub>d x) (map_option ignore_lines\<^sub>p\<^sub>s ps) (map ignore_lines\<^sub>d ds)"
+
+primrec ignore_lines\<^sub>p :: "program \<Rightarrow> program" where 
+  "ignore_lines\<^sub>p (Prog ds) = Prog (map ignore_lines\<^sub>d ds)"
 
 end
