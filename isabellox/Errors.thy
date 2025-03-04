@@ -1,6 +1,8 @@
 theory Errors
   imports FloatingPoint
-begin           
+begin      
+
+section \<open>Error Reporting\<close>
 
 text \<open>We begin the development proper, as is often the case, with something isolated but required 
 all over: in our case, error reporting. Lox has three different sources of errors: parsing errors, 
@@ -27,8 +29,8 @@ primrec resolver_error_message :: "resolver_error \<Rightarrow> string" where
 
 definition resolver_error :: "resolver_error \<Rightarrow> nat \<Rightarrow> string \<Rightarrow> string" where
   "resolver_error e line x \<equiv> 
-    ''[line '' @ nat_to_string line @ ''] Error at '' @ sq @ x @ sq @ '': '' @ 
-      resolver_error_message e @ nl"
+    ''[line '' @ nat_to_string line @ ''] Error at '' @ [CHR 39] @ x @ [CHR 39] @ '': '' @ 
+      resolver_error_message e @ ''\<newline>''"
 
 datatype runtime_error = 
   SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
@@ -43,10 +45,11 @@ primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
 | "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
 | "runtime_error_message PropNotInstance = ''Only instances have properties.''"
 | "runtime_error_message FieldNotInstance = ''Only instances have fields.''"
-| "runtime_error_message (UndefinedVariable x) = ''Undefined variable '' @ sq @ x @ sq @ ''.''"
+| "runtime_error_message (UndefinedVariable x) = 
+    ''Undefined variable '' @ [CHR 39] @ x @ [CHR 39] @ ''.''"
 
 definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> string" where
   "runtime_error err line \<equiv> 
-    runtime_error_message err @ nl @ ''[line '' @ nat_to_string line @ '']''"
+    runtime_error_message err @ ''\<newline>[line '' @ nat_to_string line @ '']''"
 
 end

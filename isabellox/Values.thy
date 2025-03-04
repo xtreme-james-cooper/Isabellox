@@ -4,16 +4,16 @@ begin
 
 section \<open>Values\<close>
 
-text \<open>First one more helper for our domain. We have defined addresses, memories, and environments, 
+text \<open>One more helper for our domain. We have defined addresses, memories, and environments, 
 and are about to define values, but Lox is a real programming language that interacts with the 
 outside world - at least a little - so we need an output type as well. Since a program can print 
-regular output before it errors, we have to gather up output on both the standard and error 
-channels. Outputs will be designated by \<omega> (for Output).\<close>
+regular output before it errors, we choose our output to be the pair of a string (the normal output)
+and an optional runtime error (the run-terminating error, if any).\<close>
 
-datatype "output" = Out (stdout: string) (stderr: string)
+datatype "output" = Out (stdout: string) (stderr: "(runtime_error \<times> nat) option")
 
 definition empty_output :: "output" where 
-  "empty_output \<equiv> Out '''' ''''"
+  "empty_output \<equiv> Out '''' None"
 
 text \<open>Now, we can define our main domain: the values the program operates on. The types of values we 
 can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, doubles, strings, functions, 

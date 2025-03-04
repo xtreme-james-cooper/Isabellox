@@ -2,6 +2,8 @@ theory Parser
   imports Syntax
 begin
 
+section \<open>Parsing\<close>
+
 text \<open>A parser is not strictly necessary for our semantics, which operates at the level of programs
 rather than textual representations of programs, but it will be useful for testing later and, 
 besides, allows us to validate the claim in the last section about the accuracy of the syntax. 

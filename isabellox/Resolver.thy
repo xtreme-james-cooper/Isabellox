@@ -11,9 +11,9 @@ in clox) that statically eliminates certain programs _before_ interpretation beg
 read local variable in its own initializer." to stderr without printing anything to stdout. (Indeed, 
 if run, the dynamic flow of the program would never even enter the body of the function \<open>foo\<close>; the 
 resolver flags \<open>x\<close>'s initialization as invalid anyways.) Likewise, the program 
-\<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though execution would have 
-aborted before the function definition was reached. So we need one initial pass to gather up these 
-errors.\<close>
+\<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though dynamic execution would 
+have aborted before the function definition was reached. So we need one initial pass to gather up 
+these errors.\<close>
 
 text \<open>As its name suggests, in the book the resolver also gives every (lexically-bound) variable an 
 index into the runtime environment stack, speeding variable lookup. This is purely an optimization, 

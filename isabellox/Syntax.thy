@@ -185,30 +185,30 @@ primrec indent :: "nat \<Rightarrow> string" where
 fun print\<^sub>s :: "nat \<Rightarrow> statement \<Rightarrow> string" 
 and print\<^sub>d :: "nat \<Rightarrow> declaration \<Rightarrow> string" 
 and print\<^sub>f :: "nat \<Rightarrow> function \<Rightarrow> string" where
-  "print\<^sub>s n (SExpr e) = indent n @ print\<^sub>e e @ '';'' @ nl"
+  "print\<^sub>s n (SExpr e) = indent n @ print\<^sub>e e @ '';\<newline>''"
 | "print\<^sub>s n (SFor fi et es s) = 
     indent n @ ''for ('' @ print\<^sub>f\<^sub>i fi @ case_option '''' print\<^sub>e et @ '';'' @ 
-      case_option '''' print\<^sub>e es @ '')'' @ nl @ print\<^sub>s (n + 2) s"
+      case_option '''' print\<^sub>e es @ '')\<newline>'' @ print\<^sub>s (n + 2) s"
 | "print\<^sub>s n (SIf e st sf) = 
-    indent n @ ''if ('' @ print\<^sub>e e @ '')'' @ nl @ print\<^sub>s (n + 2) st @ 
-      case_option '''' (\<lambda>s. ''else'' @ nl @ print\<^sub>s (n + 2) s) sf"
-| "print\<^sub>s n (SPrint e) = indent n @ ''print '' @ print\<^sub>e e @ '';'' @ nl"
-| "print\<^sub>s n (SReturn _ e) = indent n @ ''return '' @ case_option '''' print\<^sub>e e @ '';'' @ nl"
+    indent n @ ''if ('' @ print\<^sub>e e @ '')\<newline>'' @ print\<^sub>s (n + 2) st @ 
+      case_option '''' (\<lambda>s. ''else\<newline>'' @ print\<^sub>s (n + 2) s) sf"
+| "print\<^sub>s n (SPrint e) = indent n @ ''print '' @ print\<^sub>e e @ '';\<newline>''"
+| "print\<^sub>s n (SReturn _ e) = indent n @ ''return '' @ case_option '''' print\<^sub>e e @ '';\<newline>''"
 | "print\<^sub>s n (SWhile e s) = 
-    indent n @ ''while ('' @ print\<^sub>e e @ '')'' @ nl @ print\<^sub>s (n + 2) s"
+    indent n @ ''while ('' @ print\<^sub>e e @ '')\<newline>'' @ print\<^sub>s (n + 2) s"
 | "print\<^sub>s n (SBlock ds) = 
-    indent n @ ''{'' @ nl @ concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ nl"
+    indent n @ ''{\<newline>'' @ concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}\<newline>''"
 
 | "print\<^sub>d n (DClass x s fs) = 
-    indent n @ ''class '' @ print\<^sub>i\<^sub>d x @ case_option '''' (\<lambda>s. '' < '' @ print\<^sub>i\<^sub>d s) s @ ''{'' @ nl @ 
-      concat (map (\<lambda>f. indent (n + 2) @ print\<^sub>f (n + 2) f) fs) @ indent n @ ''}'' @ nl"
+    indent n @ ''class '' @ print\<^sub>i\<^sub>d x @ case_option '''' (\<lambda>s. '' < '' @ print\<^sub>i\<^sub>d s) s @ ''{\<newline>'' @ 
+      concat (map (\<lambda>f. indent (n + 2) @ print\<^sub>f (n + 2) f) fs) @ indent n @ ''}\<newline>''"
 | "print\<^sub>d n (DFun f) = indent n @ ''fun '' @ print\<^sub>f n f"
-| "print\<^sub>d n (DVar vd) = indent n @ print\<^sub>v\<^sub>d vd @ nl"
+| "print\<^sub>d n (DVar vd) = indent n @ print\<^sub>v\<^sub>d vd @ ''\<newline>''"
 | "print\<^sub>d n (DStat s) = print\<^sub>s n s"
 
 | "print\<^sub>f n (Function x ps ds) = 
-    print\<^sub>i\<^sub>d x @ ''('' @ case_option '''' print\<^sub>p\<^sub>s ps @ '') {'' @ nl @ 
-      concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}'' @ nl"
+    print\<^sub>i\<^sub>d x @ ''('' @ case_option '''' print\<^sub>p\<^sub>s ps @ '') {\<newline>'' @ 
+      concat (map (print\<^sub>d (n + 2)) ds) @ indent n @ ''}\<newline>''"
 
 primrec print\<^sub>p :: "program \<Rightarrow> string" where 
   "print\<^sub>p (Prog ds) = concat (map (print\<^sub>d 0) ds)"

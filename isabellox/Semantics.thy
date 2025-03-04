@@ -27,7 +27,7 @@ primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow
   "denote\<^sub>e (Literal l) \<gamma> \<rho> \<sigma> = (\<sigma>, denote\<^sub>l l, empty_output)"
 | "denote\<^sub>e (Variable x) \<gamma> \<rho> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
       Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
-    | None \<Rightarrow> (\<sigma>, VNil, runtime_error (UndefinedVariable (id_name x)) (id_line x)))"
+    | None \<Rightarrow> (\<sigma>, VNil, Out '''' (Some (UndefinedVariable (id_name x), id_line x))))"
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
   "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = (\<gamma>, denote\<^sub>e e \<gamma> \<rho> \<sigma>)"
@@ -43,11 +43,13 @@ primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
   "denote\<^sub>p (Program ds) = (case denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem of 
       (\<gamma>, \<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
 
-definition lox_denotation :: "program \<Rightarrow> output" where
+definition lox_denotation :: "program \<Rightarrow> string \<times> string" where
   "lox_denotation p \<equiv> (
     let p' = abstract\<^sub>p p
     in let res_err = resolve\<^sub>p p'
-    in if res_err \<noteq> '''' then Out '''' res_err else denote\<^sub>p p')"
+    in if res_err \<noteq> '''' then ('''', res_err) else case denote\<^sub>p p' of
+        Out out None \<Rightarrow> (out, '''')
+      | Out out (Some (err, line)) \<Rightarrow> (out, runtime_error err line))"
 
 (*
 
