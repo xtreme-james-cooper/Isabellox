@@ -1,0 +1,5 @@
+fun errs() {
+  print nil.undef;
+}
+
+nil.undef(errs()); // expect runtime error: Only instances have properties.
