@@ -94,6 +94,19 @@ lemma alloc_valid_pointer [simp]: "alloc \<sigma> \<nu> = (\<alpha>, \<sigma>') 
 lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_memory (update \<sigma> \<alpha> \<nu>)"
   by (induction \<sigma>) (simp_all split: sum.splits addr.splits)
 
+text \<open>We're not quite done: we need a variant of \<open>alloc\<close> that allows you to store its own location 
+in a value. This will enable us to define pointer-equality later.\<close>
+
+primrec alloc_own_addr :: "'v memory \<Rightarrow> (addr \<Rightarrow> 'v) \<Rightarrow> addr \<times> 'v memory" where
+  "alloc_own_addr (Mem hm mem) f = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inl (f (Addr hm)))))"
+
+lemma alloc_own_addr_valid [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> valid_memory \<sigma> \<Longrightarrow> 
+    valid_memory \<sigma>'"
+  by (induction \<sigma>) (auto split: sum.splits)
+
+lemma alloc_own_addr_valid_pointer [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> valid_pointer \<sigma>' \<alpha>"
+  by (induction \<sigma>) (auto split: sum.splits)
+
 text \<open>The memory is also the reasonable place to define our calling conventions. We can make another 
 simplification here: since the only things we pass by value are immutable (even classes can't be 
 changed once declared), we can just pass _everything_ by reference without changing the behaviour of

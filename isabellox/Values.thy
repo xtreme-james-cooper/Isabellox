@@ -7,17 +7,26 @@ section \<open>Values\<close>
 text \<open>One more helper for our domain. We have defined addresses, memories, and environments, 
 and are about to define values, but Lox is a real programming language that interacts with the 
 outside world - at least a little - so we need an output type as well. Since a program can print 
-regular output before it errors, we choose our output to be the pair of a string (the normal output)
-and an optional runtime error (the run-terminating error, if any).\<close>
+regular output before it errors, we choose our output to be either a successful string or a pair of 
+a string and a runtime error. We denote outputs by \<omega> (for Output).\<close>
 
-datatype "output" = Out (stdout: string) (stderr: "(runtime_error \<times> nat) option")
+datatype "output" = 
+  SuccessOut (stdout: string) 
+  | FailureOut (stdout: string) (stderr: "runtime_error \<times> nat")
 
 definition empty_output :: "output" where 
-  "empty_output \<equiv> Out '''' None"
+  "empty_output \<equiv> SuccessOut ''''"
 
-text \<open>Now, we can define our main domain: the values the program operates on. The types of values we 
+text \<open>We also have a function to combine output, aborting on the leftmost failure.\<close>
+
+fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr "\<oplus>" 65) where 
+  "SuccessOut s \<oplus> SuccessOut s' = SuccessOut (s @ s')"
+| "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
+| "FailureOut s err \<oplus> \<omega> = FailureOut s err"
+
+text \<open>Now, we can define our main domain: the values the program operates on. The sorts of values we 
 can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, doubles, strings, functions, 
-classes, and object instances. This makes sense, since the types of values _are_ user-visible and so 
+classes, and object instances. This makes sense, since the sorts of values _are_ user-visible and so 
 should be reflected in any implementation.\<close> 
 
 text \<open>We would, of course, like to have the function value constructor take a \<open>value list \<Rightarrow> value\<close> 
@@ -45,9 +54,9 @@ datatype "value" =
   | VBool bool
   | VNum double
   | VStr string
-  | VFunc "function"
-  | VClass "class"
-  | VInstance "class" (fields: "string \<rightharpoonup> addr")
+  | VFunc "function" addr
+  | VClass "class" addr
+  | VInstance "class" (fields: "string \<rightharpoonup> addr") addr
 and "function" = 
   VFFunc (func_name: string) (arity: nat) 
     (behaviour: "((env \<times> value memory \<times> value list) \<times> (value memory \<times> value \<times> output)) fset")
@@ -56,18 +65,18 @@ and "class" =
     (methods: "string \<rightharpoonup> function")
 
 text \<open>We need an equality on values. This is mostly simple, although Lox allows us to check the 
-equality of functions, classes, and instances. For now, we ignore this, failing if we ever try to 
-equate these - in the full semantics, we'll use pointer-equality, taking advantage of the fact that 
-no value is ever copied in our memory.\<close>
+equality of functions, classes, and instances. We keep an address in these sorts of values so we can 
+use pointer-equality, taking advantage of the fact that no value in our memory is ever moved or 
+copied.\<close>
 
 primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=\<^sub>v" 50) where
   "VNil =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VNil)"
 | "VBool b\<^sub>1 =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VBool b\<^sub>1)"
 | "VNum d\<^sub>1 =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VNum d\<^sub>1)"
 | "VStr s\<^sub>1 =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VStr s\<^sub>1)"
-| "VFunc _ =\<^sub>v v\<^sub>2 = False"
-| "VClass _ =\<^sub>v v\<^sub>2 = False"
-| "VInstance _ _ =\<^sub>v v\<^sub>2 = False"
+| "VFunc _ \<alpha>\<^sub>1 =\<^sub>v v\<^sub>2 = (case v\<^sub>2 of VFunc _ \<alpha>\<^sub>2 \<Rightarrow> \<alpha>\<^sub>1 = \<alpha>\<^sub>2 | _ \<Rightarrow> False)"
+| "VClass _ \<alpha>\<^sub>1 =\<^sub>v v\<^sub>2 = (case v\<^sub>2 of VClass _ \<alpha>\<^sub>2 \<Rightarrow> \<alpha>\<^sub>1 = \<alpha>\<^sub>2 | _ \<Rightarrow> False)"
+| "VInstance _ _ \<alpha>\<^sub>1 =\<^sub>v v\<^sub>2 = (case v\<^sub>2 of VInstance _ _ \<alpha>\<^sub>2 \<Rightarrow> \<alpha>\<^sub>1 = \<alpha>\<^sub>2 | _ \<Rightarrow> False)"
 
 text \<open>Values will also need to be be printed. Since there's no good way to print the value of a 
 function, Lox (like most languages) doesn't bother to try, and our unusual representation doesn't 
@@ -78,21 +87,21 @@ primrec print_value :: "value \<Rightarrow> string" where
 | "print_value (VBool b) = (if b then ''true'' else ''false'')"
 | "print_value (VNum d) = double_to_string d"
 | "print_value (VStr s) = s"
-| "print_value (VFunc f) = func_name f"
-| "print_value (VClass c) = class_name c"
-| "print_value (VInstance c _) = class_name c @ '' instance''"
+| "print_value (VFunc f _) = func_name f"
+| "print_value (VClass c _) = class_name c"
+| "print_value (VInstance c _ _) = class_name c @ '' instance''"
 
-text \<open>Finally, we need an \<open>is_truthy\<close> predicate, for boolean tests: the language considers nil and 
-false to be falsy, everything else truthy.\<close>
+text \<open>Finally, we need an \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil 
+and false to be falsy, everything else truthy.\<close>
 
-primrec is_truthy :: "value \<Rightarrow> bool" where
-  "is_truthy VNil = False"
-| "is_truthy (VBool b) = b"
-| "is_truthy (VNum d) = True"
-| "is_truthy (VStr s) = True"
-| "is_truthy (VFunc f) = True"
-| "is_truthy (VClass c) = True"
-| "is_truthy (VInstance c _) = True"
+primrec value_to_bool :: "value \<Rightarrow> bool" where
+  "value_to_bool VNil = False"
+| "value_to_bool (VBool b) = b"
+| "value_to_bool (VNum _) = True"
+| "value_to_bool (VStr _) = True"
+| "value_to_bool (VFunc _ _) = True"
+| "value_to_bool (VClass _ _) = True"
+| "value_to_bool (VInstance _ _ _) = True"
 
 text \<open>Siek's Elementary Denotational Semantics approach is simpler than the alternatives, but 
 "simpler" of course does not mean "free". We still need to define our partial order on values.\<close>
@@ -104,9 +113,9 @@ and lte_class :: "class \<Rightarrow> class \<Rightarrow> bool" (infix "\<sqsubs
 | "v \<sqsubseteq>\<^sub>v VBool b = (v = VBool b)"
 | "v \<sqsubseteq>\<^sub>v VNum d = (v = VNum d)"
 | "v \<sqsubseteq>\<^sub>v VStr s = (v = VStr s)"
-| "v \<sqsubseteq>\<^sub>v VFunc f = (case v of VFunc f' \<Rightarrow> f' \<sqsubseteq>\<^sub>f f | _ \<Rightarrow> False)"
-| "v \<sqsubseteq>\<^sub>v VClass c = (case v of VClass c' \<Rightarrow> c' \<sqsubseteq>\<^sub>c c | _ \<Rightarrow> False)"
-| "v \<sqsubseteq>\<^sub>v VInstance c f = (v = VInstance c f)"
+| "v \<sqsubseteq>\<^sub>v VFunc f \<alpha> = (case v of VFunc f' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> f' \<sqsubseteq>\<^sub>f f | _ \<Rightarrow> False)"
+| "v \<sqsubseteq>\<^sub>v VClass c \<alpha> = (case v of VClass c' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> c' \<sqsubseteq>\<^sub>c c | _ \<Rightarrow> False)"
+| "v \<sqsubseteq>\<^sub>v VInstance c f \<alpha> = (v = VInstance c f \<alpha>)"
 
 | "f \<sqsubseteq>\<^sub>f VFFunc n a b = (case f of VFFunc n' a' b' \<Rightarrow> n' = n \<and> a' = a \<and> fset b' \<subseteq> fset b)"
 

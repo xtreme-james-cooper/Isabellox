@@ -10,8 +10,17 @@ compile-time errors, and runtime errors (although, for reasons explained later, 
 "resolver errors"). We define a datatype for each of these, and functions to turn them into the
 appropriate strings.\<close>
 
-definition scan_error :: "nat \<Rightarrow> string \<Rightarrow> string" where
-  "scan_error line message = ''[line '' @ nat_to_string line @ ''] Error: '' @ message"
+datatype parse_error = 
+  UnterminatedString | UnexpectedCharacter | ExpectVariableName | ExpectSemicolonAfterVar
+
+primrec parse_error_message :: "parse_error \<Rightarrow> string" where
+  "parse_error_message UnterminatedString = ''Unterminated string.''"
+| "parse_error_message UnexpectedCharacter = ''Unexpected character.''"
+| "parse_error_message ExpectVariableName = ''Expect variable name.''"
+| "parse_error_message ExpectSemicolonAfterVar = ''Expect ';' after variable declaration.''"
+
+definition parse_error :: "nat \<Rightarrow> parse_error \<Rightarrow> string" where
+  "parse_error line err = ''[line '' @ nat_to_string line @ ''] Error: '' @ parse_error_message err"
 
 datatype resolver_error = 
   VarInOwnInit | ThisOutOfClass | SuperOutOfClass | SuperNotSubclass | TopLevelReturn 
@@ -33,14 +42,16 @@ definition resolver_error :: "resolver_error \<Rightarrow> nat \<Rightarrow> str
       resolver_error_message e @ ''\<newline>''"
 
 datatype runtime_error = 
-  SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | CallNotFun | UndefinedProp string
-  | PropNotInstance | FieldNotInstance | UndefinedVariable string
+  SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | BadNumberArgs | BadNumberArg 
+  | CallNotFun | UndefinedProp string | PropNotInstance | FieldNotInstance | UndefinedVariable string
 
 primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
   "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"
 | "runtime_error_message (ArityMismatch p a) = 
     ''Expected '' @ nat_to_string p @ '' arguments but got '' @ nat_to_string a @ ''.''"
 | "runtime_error_message BadAddArgs = ''Operands must be two numbers or two strings.''"
+| "runtime_error_message BadNumberArgs = ''Operands must be numbers.''"
+| "runtime_error_message BadNumberArg = ''Operand must be a number.'' "
 | "runtime_error_message CallNotFun = ''Can only call functions and classes.''"
 | "runtime_error_message (UndefinedProp x) = ''Undefined property '' @ x @ ''.''"
 | "runtime_error_message PropNotInstance = ''Only instances have properties.''"

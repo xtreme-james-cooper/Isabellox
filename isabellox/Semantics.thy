@@ -14,42 +14,224 @@ primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
 | "denote\<^sub>l (NUMBER d) = VNum d"
 | "denote\<^sub>l (STRING d) = VStr d"
 
-text \<open>The meaning of a binary operation is nearly as straightforward, but we need to be careful in 
-two places: first, operations flagged as being unary originally have a slightly different error 
-message; and second, we need to make sure that the two logical operations \<open>and\<close> and \<open>or\<close> have the 
-proper short-circuiting behaviour.\<close>
+text \<open>The meaning of a unary operation is just the operation applied to a value, or an error if the 
+value is the wrong sort.\<close>
 
-primrec denote\<^sub>b :: "binop \<Rightarrow> value memory \<times> value \<times> output \<Rightarrow> value memory \<times> value \<times> output \<Rightarrow>
-    value memory \<times> value \<times> output" where
-  "denote\<^sub>b Plus l r = undefined"
+primrec denote\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
+  "denote\<^sub>u Neg line v = (case v of
+      VNum n \<Rightarrow> Inl (VNum (0\<^sub>d -\<^sub>d n))
+    | _ \<Rightarrow> Inr (BadNumberArg, line))"
+| "denote\<^sub>u Not line v = Inl (VBool (\<not> value_to_bool v))"
 
-primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value memory \<times> value \<times> output" where
-  "denote\<^sub>e (Literal l) \<gamma> \<rho> \<sigma> = (\<sigma>, denote\<^sub>l l, empty_output)"
-| "denote\<^sub>e (Variable x) \<gamma> \<rho> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> (\<sigma>, lookup \<sigma> \<alpha>, empty_output)
-    | None \<Rightarrow> (\<sigma>, VNil, Out '''' (Some (UndefinedVariable (id_name x), id_line x))))"
+text \<open>The meaning of a binary operation is longer, with many more cases, but is nearly as 
+straightforward. We just must remember to define + for both numbers and strings.\<close>
 
-primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
-  "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = (\<gamma>, denote\<^sub>e e \<gamma> \<rho> \<sigma>)"
+primrec denote\<^sub>b :: "binop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
+  "denote\<^sub>b Plus line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VNum (n +\<^sub>d m))
+      | _ \<Rightarrow> Inr (BadAddArgs, line))
+    | VStr s \<Rightarrow> (case l of
+        VStr t \<Rightarrow> Inl (VStr (s @ t))
+      | _ \<Rightarrow> Inr (BadAddArgs, line))
+    | _ \<Rightarrow> Inr (BadAddArgs, line))"
+| "denote\<^sub>b Minus line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VNum (n -\<^sub>d m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b Times line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VNum (n *\<^sub>d m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b Div line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VNum (n div\<^sub>d m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b GT line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VBool (n >\<^sub>d m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b GTE line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VBool (n >\<^sub>d m \<or> n = m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b LT line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VBool (m >\<^sub>d n))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b LTE line l r = (case l of
+      VNum n \<Rightarrow> (case l of
+        VNum m \<Rightarrow> Inl (VBool (m >\<^sub>d n \<or> n = m))
+      | _ \<Rightarrow> Inr (BadNumberArgs, line))
+    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+| "denote\<^sub>b EQ line l r = Inl (VBool (l =\<^sub>v r))"
+| "denote\<^sub>b NEQ line l r = Inl (VBool (\<not>(l =\<^sub>v r)))"
 
-primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" where
+text \<open>The two control flow operators be expected to be more complex, but in fact are very simple, 
+the simplest yet: we just return a flag indicating whether the left or the right argument should be 
+returned. We take advantage of the mathematical nature of our denotation here: jlox or clox, 
+implemented by "updating the world in place", must be careful not to evaluate the right side unless 
+necessary for fear of triggering unnecessary observable effects. We can immediately evaluate both 
+arguments and then simply throw away the right's side effects if so indicated.\<close>
+
+datatype side = Left | Right
+
+primrec denote\<^sub>f :: "flow_binop \<Rightarrow> value \<Rightarrow> side" where
+  "denote\<^sub>f And l = (if value_to_bool l then Right else Left)"
+| "denote\<^sub>f Or l = (if value_to_bool l then Left else Right)"
+
+text \<open>Expressions are where the complexity of our semantics suddenly jumps. Because expressions 
+include function calls, which can cause arbitrary memory effects, output, and even nontermination, 
+we now need to move to basically the full state domain. The meaning of an expression, in some 
+environment and with a memory state, is a tuple: the value the expression evaluates to, an updated
+memory, and an output (possibly empty, possibly failed) showing any output that occurred during the 
+evaluation of the expression. Well, actually, it's a _set_ of tuples - our Elementary Denotational 
+Semantics approach makes the value domain _expressible_, but at the cost of returning a set whose TODO\<close>
+
+text \<open>We use the output as a proxy for success or failure of the expression (and later, statement, 
+declaration, or program) as a whole; since, ultimately, the state and values are discarded and the 
+overall meaning of a program is just its output, we can allow the other parts of the dynamic state 
+to become anything after the first error, so long as we ignore all further output. In particular, 
+and similar to how we evaluated both halves of the short circuit operator before sometimes 
+discarding one, we can "continue" evaluating the program, with the output unchanged. This justifies 
+our use of the much simpler \<open>value \<times> value memory \<times> output\<close> rather than, say 
+\<open>value \<times> value memory \<times> string + output\<close> (more accurate to what is "really" happening in a real 
+implementation, but more tedious to work with in Isabelle). The left-to-right aborting combine 
+operation on states implements this behaviour.\<close>
+
+fun combine_state :: "output \<Rightarrow> value \<times> value memory \<times> output \<Rightarrow> value \<times> value memory \<times> output" 
+    (infixr "\<Oplus>" 65) where
+  "\<omega> \<Oplus> (\<nu>, \<sigma>, \<omega>') = (\<nu>, \<sigma>, \<omega> \<oplus> \<omega>')"
+
+text \<open>We also make a generic failed state. Since, as noted, the other parts of a failed state cannot 
+further affect the output, there is no need to give them meaningful values.\<close>
+
+definition fail :: "runtime_error \<times> nat \<Rightarrow> value \<times> value memory \<times> output" where
+  "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
+
+text \<open>From here, the meaning of an expression is complicated but mostly reads as one would expect it 
+to. We lookup variables, evaluate operator arguments and then apply them, always making sure to 
+thread the state from one subexpression to the next and to combine the outputs afterwards (except in 
+the case of the short-circuiting operators). We evaluate the callee of a function before the 
+arguments, but the arguments before we check that the callee really is a function or class 
+constructor.\<close>
+
+text \<open>Amongst all the other things, one of Lox's more unusual semantic features also first shows up 
+here: we have _two_ environments being used to define the meaning of an expression. One, \<rho>, is the 
+regular lexical environment defined in the usual way, with all its names having statically-locatable 
+declarations preceding them in the code; it is indexes into this that the book's resolver finds. The 
+other, \<gamma> (for Global), is a _dynamic_ environment. We will not justify it here yet, but notice how 
+it is prioritized below the lexical environment in variable lookup and how it is passed into 
+function calls along with the other dynamic state (the argument values and the memory).\<close>
+
+primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" 
+and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value list \<times> value memory \<times> output" 
+where
+  "denote\<^sub>e (Literal l) \<rho> \<gamma> \<sigma> = (denote\<^sub>l l, \<sigma>, empty_output)"
+| "denote\<^sub>e (Variable x) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
+      Some \<alpha> \<Rightarrow> (lookup \<sigma> \<alpha>, \<sigma>, empty_output)
+    | None \<Rightarrow> fail (UndefinedVariable (id_name x), id_line x))"
+| "denote\<^sub>e (Unop line op e) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
+      (\<nu>, \<sigma>', \<omega>) \<Rightarrow> (case denote\<^sub>u op line \<nu> of 
+        Inl \<nu>' \<Rightarrow> (\<nu>', \<sigma>', \<omega>)
+      | Inr err \<Rightarrow> \<omega> \<Oplus> fail err))"
+| "denote\<^sub>e (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> of
+      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 of
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of 
+          Inl \<nu> \<Rightarrow> (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)
+        | Inr err \<Rightarrow> \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail err)))"
+| "denote\<^sub>e (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> of
+      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 of
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case denote\<^sub>f op \<nu>\<^sub>1 of 
+          Left \<Rightarrow> (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1)
+        | Right \<Rightarrow>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2))))"
+| "denote\<^sub>e (Assign x e) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
+      (\<nu>, \<sigma>', \<omega>) \<Rightarrow> (case (\<gamma> ++ \<rho>) (id_name x) of
+        Some \<alpha> \<Rightarrow> (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>)
+      | None \<Rightarrow> fail (UndefinedVariable (id_name x), id_line x)))"
+| "denote\<^sub>e (Call line e es) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
+      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 of
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case \<nu> of
+          VFunc (VFFunc x a f) _ \<Rightarrow> undefined
+        | VClass c _ \<Rightarrow> undefined
+        | _ \<Rightarrow> fail (CallNotFun, line))))"
+
+| "denote\<^sub>e\<^sub>s [] \<rho> \<gamma> \<sigma> = ([], \<sigma>, empty_output)"
+| "denote\<^sub>e\<^sub>s (e # es) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
+      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 of
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)))"
+
+(* 
+
+
+    private fun visitCallExpr(
+        expr: Expr.Call, 
+        globals: Environment,
+        environment: Environment,
+        memory: Memory,
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
+    ): Unit =
+        evaluate(expr.callee, globals, environment, memory, econt) { mem2, callee, s1 -> 
+            evaluateArgs(
+                expr.arguments, globals, environment, mem2, extendEcont(s1, econt)
+            ) { mem3, args, s2 -> 
+                when (callee) {
+                is Value.FUNCTION -> 
+                    callee.call(expr.line, globals, mem3, args, extendEcont(s1 + s2, econt), cont)
+                is Value.CLASS -> 
+                    if (args.size != callee.arity)
+                        econt
+                            (s1 + s2)
+                            expr.line, 
+                            ArityMismnatch ${callee.arity} ${args.size}."
+                        )
+                    else {
+                        val instanceAddr = mem3.next()
+                        val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
+                        val (_, mem4) = mem3.alloc(instance)
+                        callee.construct(
+                            instanceAddr, expr.line, globals, mem4, args, extendEcont(s1 + s2, econt)
+                        ) { mem5, _, s3 ->
+                            cont(mem5, instance, s1 + s2 + s3) 
+                        } 
+                    }
+                else -> econt(s1 + s2, expr.line, "Can only call functions and classes.")
+                }
+            }
+
+*)
+
+primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" where
+  "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = denote\<^sub>e e \<gamma> \<rho> \<sigma>"
+
+primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" where
   "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = denote\<^sub>s s \<gamma> \<rho> \<sigma>"
 
-primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory \<times> value \<times> output" 
+primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" 
     where
-  "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = (\<gamma>, \<sigma>, VNil, empty_output)"
+  "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = (VNil, \<sigma>, empty_output)"
 
 primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
   "denote\<^sub>p (Program ds) = (case denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem of 
-      (\<gamma>, \<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
+      (\<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
+
+text \<open>(It is not greatly important, but cute, that by using \<open>primrec\<close> everywhere in our denotational 
+definition, Isabelle will ensure our definition is compositional for us.)\<close>
 
 definition lox_denotation :: "program \<Rightarrow> string \<times> string" where
   "lox_denotation p \<equiv> (
     let p' = abstract\<^sub>p p
     in let res_err = resolve\<^sub>p p'
     in if res_err \<noteq> '''' then ('''', res_err) else case denote\<^sub>p p' of
-        Out out None \<Rightarrow> (out, '''')
-      | Out out (Some (err, line)) \<Rightarrow> (out, runtime_error err line))"
+        SuccessOut s \<Rightarrow> (s, '''')
+      | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))"
 
 (*
 
@@ -388,13 +570,7 @@ object Interpreter {
         cont: (Memory, Value, String) -> Unit
     ): Unit =
         when (expr) {
-            is Expr.Binary -> visitBinaryExpr(expr, globals, environment, memory, econt, cont)
-            is Expr.Variable -> 
-                lookUpVariable(expr.name, globals, environment, memory, econt) { 
-                    cont(memory, it, "")
-                }
             is Expr.Assign -> visitAssignExpr(expr, globals, environment, memory, econt, cont)
-            is Expr.Logical -> visitLogicalExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Call -> visitCallExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Get -> visitGetExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Set -> visitSetExpr(expr, globals, environment, memory, econt, cont)
@@ -405,191 +581,8 @@ object Interpreter {
             is Expr.Super -> visitSuperExpr(expr, globals, environment, memory, econt, cont)
         }
 
-    private fun visitUnaryExpr(
-        expr: Expr.Unary, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.right, globals, environment, memory, econt) { mem2, right, s -> 
-            when (expr.operator) {
-            Unop.Neg ->
-                checkNumberOperand(expr.line, right, extendEcont(s, econt)) { v ->
-                    cont(mem2, Value.NUMBER(-v), s)
-                }
-            Unop.Not -> cont(mem2, Value.BOOLEAN(!isTruthy(right)), s)
-            }
-        }
 
-    private fun visitBinaryExpr(
-        expr: Expr.Binary, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.left, globals, environment, memory, econt) { mem2, left, s1 -> 
-            evaluate(
-                expr.right, globals, environment, mem2, extendEcont(s1, econt)
-            ) { mem3, right, s2 ->
-                when (expr.operator) {
-                Binop.Plus ->
-                    if (left is Value.NUMBER && right is Value.NUMBER)
-                        cont(mem3, Value.NUMBER(left.value + right.value), s1 + s2)
-                    else if (left is Value.STRING && right is Value.STRING)
-                        cont(mem3, Value.STRING(left.value + right.value), s1 + s2)
-                    else 
-                        econt (s1 + s2) expr.line, BadAddArgs)
-                Binop.Minus ->
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.NUMBER(a - b), s1 + s2)
-                    }
-                Binop.Div ->
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.NUMBER(a / b), s1 + s2)
-                    }
-                Binop.Times ->
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.NUMBER(a * b), s1 + s2)
-                    }
-                Binop.GT ->
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a > b), s1 + s2)
-                    }
-                Binop.GTE ->
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a >= b), s1 + s2)
-                    }
-                Binop.LT -> 
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a < b), s1 + s2)
-                    }
-                Binop.LTE -> 
-                    checkNumberOperands(
-                        expr.line, left, right, extendEcont(s1 + s2, econt)
-                    ) { a, b -> 
-                        cont(mem3, Value.BOOLEAN(a <= b), s1 + s2)
-                    }
-                Binop.Neq -> cont(mem3, Value.BOOLEAN(left != right), s1 + s2)
-                Binop.Eq -> cont(mem3, Value.BOOLEAN(left == right), s1 + s2)
-                }
-            }
         }
-
-    private fun visitAssignExpr(
-        expr: Expr.Assign, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.value, globals, environment, memory, econt) { mem2, value, s -> 
-            lookUpVariableAddr(expr.name, globals, environment, extendEcont(s, econt)) { addr ->
-                val mem3 = mem2.update(addr, value)
-                cont(mem3, value, s)
-            }
-        }
-
-    private fun visitLogicalExpr(
-        expr: Expr.Logical, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.left, globals, environment, memory, econt) { mem2, left, s1 -> 
-            when (expr.operator) {
-                LogicalOp.And -> 
-                    if (!isTruthy(left)) cont(mem2, left, s1)
-                    else 
-                        evaluate(
-                            expr.right, globals, environment, mem2, extendEcont(s1, econt)
-                        ) { mem3, right, s2 -> 
-                            cont(mem3, right, s1 + s2)
-                        }
-                LogicalOp.Or -> 
-                    if (isTruthy(left)) cont(mem2, left, s1) 
-                    else 
-                        evaluate(
-                            expr.right, globals, environment, mem2, extendEcont(s1, econt)
-                        ) { mem3, right, s2 -> 
-                            cont(mem3, right, s1 + s2)
-                        }
-            }
-        }
-
-    private fun visitCallExpr(
-        expr: Expr.Call, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.callee, globals, environment, memory, econt) { mem2, callee, s1 -> 
-            evaluateArgs(
-                expr.arguments, globals, environment, mem2, extendEcont(s1, econt)
-            ) { mem3, args, s2 -> 
-                when (callee) {
-                is Value.FUNCTION -> 
-                    callee.call(expr.line, globals, mem3, args, extendEcont(s1 + s2, econt), cont)
-                is Value.CLASS -> 
-                    if (args.size != callee.arity)
-                        econt
-                            (s1 + s2)
-                            expr.line, 
-                            ArityMismnatch ${callee.arity} ${args.size}."
-                        )
-                    else {
-                        val instanceAddr = mem3.next()
-                        val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
-                        val (_, mem4) = mem3.alloc(instance)
-                        callee.construct(
-                            instanceAddr, expr.line, globals, mem4, args, extendEcont(s1 + s2, econt)
-                        ) { mem5, _, s3 ->
-                            cont(mem5, instance, s1 + s2 + s3) 
-                        } 
-                    }
-                else -> econt(s1 + s2, expr.line, "Can only call functions and classes.")
-                }
-            }
-        }
-
-    private fun evaluateArgs(
-        args: List<Expr>, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, List<Value>, String) -> Unit
-    ): Unit =
-        if (args.size == 0) 
-            cont(memory, listOf(), "")
-        else
-            evaluate(args.first(), globals, environment, memory, econt) { mem2, value, s1 ->
-                evaluateArgs(
-                    args.drop(1), globals, environment, mem2, extendEcont(s1, econt)
-                ) { mem3, values, s2 -> 
-                    cont(mem3, listOf(value) + values, s1 + s2)
-                }
-            } 
 
     private fun visitGetExpr(
         expr: Expr.Get, 
@@ -654,30 +647,6 @@ object Interpreter {
                     )
             }
         }
-
-    private fun isTruthy(obj: Value): Boolean =
-        obj != Value.NIL && (obj !is Value.BOOLEAN || obj.value)
-
-    private fun checkNumberOperand(
-        line: Int, 
-        operand: Value,
-        econt: (String, Int, String) -> Unit,
-        cont: (Double) -> Unit
-    ): Unit =
-        if (operand !is Value.NUMBER) econt("", line, "Operand must be a number.")
-        else cont(operand.value)
-
-    private fun checkNumberOperands(
-        line: Int, 
-        left: Value, 
-        right: Value, 
-        econt: (String, Int, String) -> Unit,
-        cont: (Double, Double) -> Unit,
-    ): Unit =
-        if (left !is Value.NUMBER || right !is Value.NUMBER)
-            econt("", line, "Operands must be numbers.")
-        else 
-            cont(left.value, right.value)
 
     private fun lookUpVariableAddr(
         name: Name, 
