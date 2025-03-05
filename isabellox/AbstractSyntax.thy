@@ -6,27 +6,33 @@ section \<open>Abstract Syntax\<close>
 
 text \<open>Although defining our syntax as a close copy of the BNF from the book has clear correctness 
 benefits - making it obvious when a given Isabellox \<open>program\<close> really is the same as a particular Lox 
-program - it is something of a pain to work with. The amount of code required to define the two 
-conceptually quite simple \<open>print\<^sub>x\<close> and \<open>ignore_lines\<^sub>x\<close> functions should be proof of that. (The 
-automatic generation of the complex induction scheme required for twelve mutually-recursive 
-expression types also takes Isabelle a couple of minutes, at least on the author's computer.) We 
-therefore define an abstract syntax tree type that contains the same information but is easier to 
-handle. The main point is to collapse the precedence-stratified expression types into a single 
-\<open>expr\<close> type, with precedence indicated by tree-structure; but other minor improvements to the syntax 
-will also be made. We will point these out as we pass them in the conversion (\<open>abstract\<^sub>x\<close>) 
-functions.\<close>
+program - it is something of a pain to work with. It is nonessential but would have been nice to 
+have the inverse of the \<open>parsing_preserves_information\<close> theorem from the last section, for instance, 
+but defining all the equivalences and well-formedness conditions would have been longer than the 
+entire current \<open>Syntax\<close> theory. (Also, the automatic generation of the complex induction scheme 
+required for twelve mutually-recursive expression types also takes Isabelle several minutes, at 
+least on the author's computer.) We therefore define an abstract syntax tree type that contains the 
+same information but is easier to handle. The main point is to collapse the precedence-stratified 
+expression types into a single \<open>expr\<close> type, with precedence indicated by tree-structure; but other 
+minor improvements to the syntax will also be made. We will point these out as we pass them in the 
+conversion (\<open>abstract\<^sub>x\<close>) functions.\<close>
 
 datatype literal = NIL | BOOLEAN bool | NUMBER double | STRING string
+
+datatype unop = Neg | Not
 
 datatype binop = 
   Plus | Minus | Times | Div 
   | GT | GTE | LT | LTE | EQ | NEQ
-  | And | Or 
+
+datatype flow_binop = And | Or 
 
 datatype expr = 
   Literal literal
   | Variable identifier
-  | Operation nat bool expr binop expr
+  | Unop nat unop expr
+  | Binop nat expr binop expr
+  | FlowBinop nat expr flow_binop expr
   | Assign identifier expr
   | Call nat expr "expr list"
   | Get nat expr identifier
@@ -75,13 +81,9 @@ primrec abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p :: "factor_op \<Rightarrow> bin
   "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p TIMES = Times"
 | "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p DIV = Div"
 
-text \<open>A minor savings in syntax size: we include unary operations in our binary operations type, 
-replacing \<open>-n\<close> and \<open>!b\<close> with \<open>0 - n\<close> and \<open>false = b\<close> respectively. We do keep a flag around to tell
-if it used to be unary, though.\<close>
-
-primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> nat \<Rightarrow> expr \<Rightarrow> expr" where
-  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NEG line e = Operation line True (Literal (NUMBER 0\<^sub>d)) Minus e"
-| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NOT line e = Operation line True (Literal (BOOLEAN False)) EQ e"
+primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> unop" where
+  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NEG = Neg"
+| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NOT = Not"
 
 text \<open>The core of the abstractor: converting all the expression types down into one. Most of it is 
 just flattening - all the \<open>term\<close>, \<open>factor\<close>, etc types reducing down to calls of the \<open>Operation\<close> 
@@ -106,28 +108,24 @@ and abstract\<^sub>a\<^sub>g :: "arguments \<Rightarrow> expr list" where
 | "abstract\<^sub>e (EOr or) = abstract\<^sub>o or"
 
 | "abstract\<^sub>o (LOAnd a as) = 
-    foldl (\<lambda>e (line, a'). Operation line False e Or (abstract\<^sub>a a')) (abstract\<^sub>a a) as"
+    foldl (\<lambda>e (line, a'). FlowBinop line e Or (abstract\<^sub>a a')) (abstract\<^sub>a a) as"
 
 | "abstract\<^sub>a (LAEq eq eqs) = 
-    foldl (\<lambda>e (line, eq'). Operation line False e And (abstract\<^sub>e\<^sub>q eq')) (abstract\<^sub>e\<^sub>q eq) eqs"
+    foldl (\<lambda>e (line, eq'). FlowBinop line e And (abstract\<^sub>e\<^sub>q eq')) (abstract\<^sub>e\<^sub>q eq) eqs"
 
 | "abstract\<^sub>e\<^sub>q (EQCompare c cs) = 
-    foldl (\<lambda>e (line, op, c'). Operation line False e (abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>c\<^sub>m c')) 
-      (abstract\<^sub>c\<^sub>m c) cs"
+    foldl (\<lambda>e (line, op, c'). Binop line e (abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>c\<^sub>m c')) (abstract\<^sub>c\<^sub>m c) cs"
 
 | "abstract\<^sub>c\<^sub>m (CTerm t ts) = 
-    foldl (\<lambda>e (line, op, t'). Operation line False e (abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>t t')) 
-      (abstract\<^sub>t t) ts"
+    foldl (\<lambda>e (line, op, t'). Binop line e (abstract\<^sub>c\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>t t')) (abstract\<^sub>t t) ts"
 
 | "abstract\<^sub>t (TFactor f fs) = 
-    foldl (\<lambda>e (line, op, f'). Operation line False e (abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>f\<^sub>r f')) 
-      (abstract\<^sub>f\<^sub>r f) fs"
+    foldl (\<lambda>e (line, op, f'). Binop line e (abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>f\<^sub>r f')) (abstract\<^sub>f\<^sub>r f) fs"
 
 | "abstract\<^sub>f\<^sub>r (FUnary u us) = 
-    foldl (\<lambda>e (line, op, u'). Operation line False e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) 
-      (abstract\<^sub>u u) us"
+    foldl (\<lambda>e (line, op, u'). Binop line e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) (abstract\<^sub>u u) us"
 
-| "abstract\<^sub>u (UUnary line op u) = abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p op line (abstract\<^sub>u u)"
+| "abstract\<^sub>u (UUnary line op u) = Unop line (abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u)"
 | "abstract\<^sub>u (UCall c) = abstract\<^sub>c c"
 
 | "abstract\<^sub>c (CCall p as) = foldl abstract\<^sub>c\<^sub>a (abstract\<^sub>p\<^sub>r p) as"

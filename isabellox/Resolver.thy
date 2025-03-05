@@ -37,7 +37,9 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
     (resolver_error \<times> identifier) list" where
   "resolve\<^sub>e y fc (Literal l) = []"
 | "resolve\<^sub>e y fc (Variable x) = (if y = Some (id_name x) then [(VarInOwnInit, x)] else [])"
-| "resolve\<^sub>e y fc (Operation _ _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
+| "resolve\<^sub>e y fc (Unop _ _ e) = resolve\<^sub>e y fc e"
+| "resolve\<^sub>e y fc (Binop _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
+| "resolve\<^sub>e y fc (FlowBinop _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
 | "resolve\<^sub>e y fc (Assign _ e) = resolve\<^sub>e y fc e"
 | "resolve\<^sub>e y fc (Call _ e es) = resolve\<^sub>e y fc e @ concat (map (resolve\<^sub>e y fc) es)"
 | "resolve\<^sub>e y fc (Get _ e _) = resolve\<^sub>e y fc e"
