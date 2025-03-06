@@ -43,7 +43,8 @@ definition resolver_error :: "resolver_error \<Rightarrow> nat \<Rightarrow> str
 
 datatype runtime_error = 
   SuperclassNotClass | ArityMismatch nat nat | BadAddArgs | BadNumberArgs | BadNumberArg 
-  | CallNotFun | UndefinedProp string | PropNotInstance | FieldNotInstance | UndefinedVariable string
+  | CallNotFun | UndefinedProp string | PropNotInstance | FieldNotInstance 
+  | UndefinedVariable string
 
 primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
   "runtime_error_message SuperclassNotClass = ''Superclass must be a class.''"

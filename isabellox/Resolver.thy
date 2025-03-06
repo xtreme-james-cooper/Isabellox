@@ -12,13 +12,18 @@ read local variable in its own initializer." to stderr without printing anything
 if run, the dynamic flow of the program would never even enter the body of the function \<open>foo\<close>; the 
 resolver flags \<open>x\<close>'s initialization as invalid anyways.) Likewise, the program 
 \<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though dynamic execution would 
-have aborted before the function definition was reached. So we need one initial pass to gather up 
+have aborted before the function definition was reached. So we need* one initial pass to gather up 
 these errors.\<close>
+
+text \<open>*Well, strictly speaking we _could_ stick it into the denotation, which as we will see 
+evaluates every part of the program, even the dynamically unnecessary ones. But the semantics are 
+complicated enough already - and the resolver is decently complex on its own - and putting them 
+together would be a huge mess. Better to separate our concerns.\<close>
 
 text \<open>As its name suggests, in the book the resolver also gives every (lexically-bound) variable an 
 index into the runtime environment stack, speeding variable lookup. This is purely an optimization, 
-though, and does not observably affect the semantics. Our semantic definition will use strings as 
-its names all the way through.\<close>
+though, and does not observably affect the semantics. Our semantic definition will use keep 
+\<open>identifier\<close>s as its names all the way through.\<close>
 
 text \<open>We define a function context for the resolver to work with: at top-level, in a block but not 
 in a function or class, in a function, in a class constructor, or in a method; and for the last two,

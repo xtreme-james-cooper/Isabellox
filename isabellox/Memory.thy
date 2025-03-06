@@ -4,14 +4,14 @@ begin
 
 section \<open>Memory\<close>
 
-text \<open>We need one significant abstraction before we can define the Lox semantics proper. Lox is an 
-imperative language, with variables that can change their value over the course of execution, and 
-objects passed and assigned with by-reference semantics. Thus, when we finally build our semantics 
-for Lox, we will need not just an environment mapping names to values, like a purely-functional 
-language might have, but two separate parts: an environment mapping names to addresses, and a 
-memory, a map from addresses to values with some fairly sophisticated behaviours attached. The 
-environment can (and will) be represented just by a simple function; the memory needs a proper 
-definition, which we now provide.\<close>
+text \<open>We can now move into the actual semantics, but we need one significant abstraction before we 
+can define the semantics of the actual language. Lox is an imperative language, with variables that 
+can change their value over the course of execution, and objects passed and assigned with 
+by-reference semantics. Thus, when we finally build our semantics for Lox, we will need not just an 
+environment mapping names to values, like a purely-functional language might have, but two separate 
+parts: an environment mapping names to addresses, and a memory, a map from addresses to values with 
+some fairly sophisticated behaviours attached. The environment can (and will) be represented just by 
+a simple function; the memory needs a proper definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 
@@ -50,7 +50,7 @@ root value; but in general this process may not ever ever end. (Consider the mem
 \<open>Mem 2 [0 \<mapsto> Inr (Addr 1), 1 \<mapsto> Inr (Addr 0)]\<close>, for instance.) Rather, we must make sure that we 
 have constructed our memories so that the process terminates automatically. Fortunately, since the 
 Lox language provides no way for a program to manipulate the underlying pointers directly, we can 
-arrange so that no pointer _ever_ points to another pointer, giving us a fairly trivial proof of 
+arrange so that no pointer _ever_ points to another pointer, giving us a trivial proof of 
 termination.\<close>
 
 primrec lookup :: "'v memory \<Rightarrow> addr \<Rightarrow> 'v" where
@@ -91,7 +91,7 @@ lemma alloc_valid [simp]: "alloc \<sigma> \<nu> = (\<alpha>, \<sigma>') \<Longri
 lemma alloc_valid_pointer [simp]: "alloc \<sigma> \<nu> = (\<alpha>, \<sigma>') \<Longrightarrow> valid_pointer \<sigma>' \<alpha>"
   by (induction \<sigma>) (auto split: sum.splits)
 
-lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_memory (update \<sigma> \<alpha> \<nu>)"
+lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_pointer \<sigma> \<alpha> \<Longrightarrow> valid_memory (update \<sigma> \<alpha> \<nu>)"
   by (induction \<sigma>) (simp_all split: sum.splits addr.splits)
 
 text \<open>We're not quite done: we need a variant of \<open>alloc\<close> that allows you to store its own location 
@@ -107,29 +107,30 @@ lemma alloc_own_addr_valid [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sig
 lemma alloc_own_addr_valid_pointer [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> valid_pointer \<sigma>' \<alpha>"
   by (induction \<sigma>) (auto split: sum.splits)
 
-text \<open>The memory is also the reasonable place to define our calling conventions. We can make another 
-simplification here: since the only things we pass by value are immutable (even classes can't be 
-changed once declared), we can just pass _everything_ by reference without changing the behaviour of
-the program. So we just need a \<open>copy\<close> method that, given an address, returns a new pointer to the 
-underlying value.\<close>
+text \<open>And a way of allocating a pointer, for by-reference types. We cannot yet prove validity 
+preservation, since it involve a property of the address (that it points directly to a value) that 
+we cannot yet express.\<close>
 
-primrec copy :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> 'v memory" where
-  "copy (Mem hm mem) \<alpha> = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inr (case mem \<alpha> of
-      Inl \<nu> \<Rightarrow> \<alpha>
-    | Inr \<alpha>' \<Rightarrow> \<alpha>'))))"
+primrec alloc_ptr :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> 'v memory" where
+  "alloc_ptr (Mem hm mem) \<alpha> = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inr \<alpha>)))"
 
-text \<open>And now we prove the validity-preservation properties for copy.\<close>
+text \<open>We also define a way of extending partial orders on values to partial orders on memories. In 
+the next section we'll explain why we need this.\<close>
 
-lemma copy_valid [simp]: "copy \<sigma> \<alpha> = (\<alpha>', \<sigma>') \<Longrightarrow> valid_memory \<sigma> \<Longrightarrow> valid_pointer \<sigma> \<alpha> \<Longrightarrow> 
-  valid_memory \<sigma>'"
-proof (induction \<sigma>)
-  case (Mem hm mem)
-  moreover hence "\<sigma>' = Mem (Suc hm) (mem(Addr hm := Inr (case mem \<alpha> of Inl \<nu> \<Rightarrow> \<alpha> | Inr \<alpha>' \<Rightarrow> \<alpha>')))" 
-    by (simp split: sum.splits)
-  ultimately show ?case by (auto split: sum.splits)
-qed
+fun lte_memory :: "('v \<Rightarrow> 'v \<Rightarrow> bool) \<Rightarrow> 'v memory \<Rightarrow> 'v memory \<Rightarrow> bool" where
+  "lte_memory ord (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of
+      (Inl \<nu>, Inl \<nu>') \<Rightarrow> ord \<nu> \<nu>'
+    | (Inr \<alpha>', Inr \<alpha>'') \<Rightarrow> \<alpha>' = \<alpha>''
+    | _ \<Rightarrow> False))"
 
-lemma copy_valid_pointer [simp]: "copy \<sigma> \<alpha> = (\<alpha>', \<sigma>') \<Longrightarrow> valid_memory \<sigma> \<Longrightarrow> valid_pointer \<sigma>' \<alpha>'"
-  by (induction \<sigma>) (auto split: sum.splits)
+lemma lte_memory_refl [simp]: "\<forall>\<nu>. ord \<nu> \<nu> \<Longrightarrow> lte_memory ord \<sigma> \<sigma>"
+  by (induction \<sigma>) (simp_all split: sum.splits)
+
+lemma lte_memory_antisym [elim]: "lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> lte_memory ord \<sigma>\<^sub>2 \<sigma>\<^sub>1 \<Longrightarrow> \<sigma>\<^sub>1 = \<sigma>\<^sub>2"
+  by (induction ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lte_memory.induct) (simp_all split: sum.splits)
+
+lemma lte_memory_trans [elim]: "lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> lte_memory ord \<sigma>\<^sub>2 \<sigma>\<^sub>3 \<Longrightarrow> 
+    lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>3"
+  by (induction ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lte_memory.induct, cases \<sigma>\<^sub>3) (simp_all split: sum.splits)
 
 end

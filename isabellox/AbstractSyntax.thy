@@ -10,16 +10,14 @@ program - it is something of a pain to work with. It is nonessential but would h
 have the inverse of the \<open>parsing_preserves_information\<close> theorem from the last section, for instance, 
 but defining all the equivalences and well-formedness conditions would have been longer than the 
 entire current \<open>Syntax\<close> theory. (Also, the automatic generation of the complex induction scheme 
-required for twelve mutually-recursive expression types also takes Isabelle several minutes, at 
-least on the author's computer.) We therefore define an abstract syntax tree type that contains the 
-same information but is easier to handle. The main point is to collapse the precedence-stratified 
+required for twelve mutually-recursive expression types takes Isabelle several minutes, at least on 
+the author's computer.) We therefore define an abstract syntax tree type that contains the same 
+information but is easier to handle. The main point is to collapse the precedence-stratified 
 expression types into a single \<open>expr\<close> type, with precedence indicated by tree-structure; but other 
 minor improvements to the syntax will also be made. We will point these out as we pass them in the 
-conversion (\<open>abstract\<^sub>x\<close>) functions.\<close>
+various \<open>abstract\<^sub>x\<close> functions.\<close>
 
 datatype literal = NIL | BOOLEAN bool | NUMBER double | STRING string
-
-datatype unop = Neg | Not
 
 datatype binop = 
   Plus | Minus | Times | Div 
@@ -30,7 +28,7 @@ datatype flow_binop = And | Or
 datatype expr = 
   Literal literal
   | Variable identifier
-  | Unop nat unop expr
+  | Unop nat unary_op expr
   | Binop nat expr binop expr
   | FlowBinop nat expr flow_binop expr
   | Assign identifier expr
@@ -61,7 +59,7 @@ datatype prog = Program "decl list"
 text \<open>The conversion is moderately long - we have a lot of syntax cases to go through - but mostly 
 not too complicated.\<close>
 
-text \<open>First, we simplify the operations by making a single type out of them.\<close>
+text \<open>First, we simplify the binary operations by making a single type out of them.\<close>
 
 primrec abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p :: "equality_op \<Rightarrow> binop" where
   "abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p equality_op.EQ = EQ"
@@ -80,10 +78,6 @@ primrec abstract\<^sub>t\<^sub>_\<^sub>o\<^sub>p :: "term_op \<Rightarrow> binop
 primrec abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p :: "factor_op \<Rightarrow> binop" where
   "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p TIMES = Times"
 | "abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p DIV = Div"
-
-primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> unop" where
-  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NEG = Neg"
-| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p NOT = Not"
 
 text \<open>The core of the abstractor: converting all the expression types down into one. Most of it is 
 just flattening - all the \<open>term\<close>, \<open>factor\<close>, etc types reducing down to calls of the \<open>Operation\<close> 
@@ -125,7 +119,7 @@ and abstract\<^sub>a\<^sub>g :: "arguments \<Rightarrow> expr list" where
 | "abstract\<^sub>f\<^sub>r (FUnary u us) = 
     foldl (\<lambda>e (line, op, u'). Binop line e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) (abstract\<^sub>u u) us"
 
-| "abstract\<^sub>u (UUnary line op u) = Unop line (abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u)"
+| "abstract\<^sub>u (UUnary line op u) = Unop line op (abstract\<^sub>u u)"
 | "abstract\<^sub>u (UCall c) = abstract\<^sub>c c"
 
 | "abstract\<^sub>c (CCall p as) = foldl abstract\<^sub>c\<^sub>a (abstract\<^sub>p\<^sub>r p) as"
@@ -155,7 +149,7 @@ fun abstract\<^sub>v\<^sub>d :: "var_decl \<Rightarrow> decl" where
   "abstract\<^sub>v\<^sub>d (VDecl x (Some e)) = VarDecl x (abstract\<^sub>e e)"
 | "abstract\<^sub>v\<^sub>d (VDecl x None) = VarDecl x (Literal NIL)"
 
-text \<open>Some helpers for converting for-statements later.\<close>
+text \<open>Some helpers for converting for-statements.\<close>
 
 primrec abstract\<^sub>f\<^sub>i :: "for_initializer \<Rightarrow> decl" where
   "abstract\<^sub>f\<^sub>i (FIVar vd) = abstract\<^sub>v\<^sub>d vd"
@@ -174,9 +168,9 @@ text \<open>The final step is converting statements and declarations. We get rid
 entirely, using the equivalence 
 \<open>for (init; test; step) body \<equiv> { init; while (test) { body; step } }\<close>. If the test is empty, we 
 replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with 
-\<open>else {}\<close>, and empty returns with \<open>return nil\<close>s, but we have to keep a flag around to say if the 
+\<open>else {}\<close>, and empty returns with \<open>return nil\<close>s, but we have to keep a flag around to say if a 
 return was originally empty - we'll justify this in the next section. We also add a default 
-constructor to classes - since the function list will be turned into a map, if there's one already 
+constructor to classes: since the function list will be turned into a map, if there's one already 
 defined it will safely override this default.\<close>
 
 fun abstract\<^sub>s :: "statement \<Rightarrow> stmt" 

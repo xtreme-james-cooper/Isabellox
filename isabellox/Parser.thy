@@ -84,8 +84,8 @@ lemma tokenize_dropWhile_member_lemma [simp]: "a \<in> set s \<Longrightarrow>
   by (induction s) auto
 
 text \<open>To save ourselves a little bit of trouble with the Isabelle termination checker, we scan the 
-input string twice - first for errors, and then for tokenization. This is inefficient but only 
-linearly so.\<close>
+input string twice - first to find any tokenization errors, and then to get the tokens. This is 
+inefficient but only linearly so.\<close>
 
 function scan_for_errors :: "string \<Rightarrow> nat \<Rightarrow> (parse_error \<times> nat) list" where
   "scan_for_errors [] line = []"

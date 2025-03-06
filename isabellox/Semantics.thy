@@ -19,11 +19,11 @@ primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
 text \<open>The meaning of a unary operation is just the operation applied to a value, or an error if the 
 value is the wrong sort.\<close>
 
-primrec denote\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
-  "denote\<^sub>u Neg line v = (case v of
+primrec denote\<^sub>u :: "unary_op \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
+  "denote\<^sub>u NEG line v = (case v of
       VNum n \<Rightarrow> Inl (VNum (0\<^sub>d -\<^sub>d n))
     | _ \<Rightarrow> Inr (BadNumberArg, line))"
-| "denote\<^sub>u Not line v = Inl (VBool (\<not> value_to_bool v))"
+| "denote\<^sub>u NOT line v = Inl (VBool (\<not> value_to_bool v))"
 
 text \<open>The meaning of a binary operation is longer, with many more cases, but is nearly as 
 straightforward. We just must remember to define + for both numbers and strings.\<close>
@@ -94,7 +94,10 @@ we now need to move to the full state domain. The meaning of an expression, in s
 with a memory state, is a tuple: the value the expression evaluates to, an updated memory, and an 
 output (possibly empty, possibly failed) showing any output that occurred during the evaluation of 
 the expression. Well, actually, it's a _set_ of tuples - our Elementary Denotational Semantics 
-approach makes the value domain _expressible_, but at the cost of returning a set whose TODO\<close>
+approach makes the value domain _expressible_, but at the cost of returning a set whose members 
+represent possible outcomes of greater or lesser definedness. Strings and outputs are completely 
+flat domains, though, so eventually the program will have a denotation that is either empty 
+(nonterminating) or a singleton (_the_ single possible result). So it's not a worry in practice.\<close>
 
 text \<open>We use the output as a proxy for success or failure of the expression (and later, statement, 
 declaration, or program) as a whole; since, ultimately, the state and values are discarded and the 
@@ -104,7 +107,7 @@ and similar to how we evaluated both halves of the short circuit operator before
 discarding one, we can "continue" evaluating the program, with the output unchanged. This justifies 
 our use of the much simpler \<open>value \<times> value memory \<times> output\<close> rather than, say 
 \<open>value \<times> value memory \<times> string + output\<close> (more accurate to what is "really" happening in a real 
-implementation, but more tedious to work with in Isabelle). The left-to-right aborting combine 
+implementation, but much more tedious to work with in Isabelle). The left-to-right aborting combine 
 operation on states implements this behaviour.\<close>
 
 fun combine_state :: "output \<Rightarrow> value \<times> value memory \<times> output \<Rightarrow> value \<times> value memory \<times> output" 
@@ -114,17 +117,20 @@ fun combine_state :: "output \<Rightarrow> value \<times> value memory \<times> 
 text \<open>We also make a generic failed state. Since, as noted, the other parts of a failed state cannot 
 further affect the output, there is no need to give them meaningful values.\<close>
 
-definition fail :: "runtime_error \<times> nat \<Rightarrow> value \<times> value memory \<times> output" where
+definition fail :: "runtime_error \<times> nat \<Rightarrow> 'v \<times> 'v memory \<times> output" where
   "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
 
 text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
-expect it to. The fact that we're drawing members from a set rather than simply case-splitting an 
-expression is a bit notationally awkward, but not unmanageably so. We make heavy use of \<open>Set.bind\<close> 
-to keep our code flowing - using set-builders explicitly quickly becomes unreadable. The denotation 
-looks up variables, evaluates operator arguments and then applies them, always making sure to thread 
-the state from one subexpression to the next and to combine the outputs afterwards (except in the 
-case of the short-circuiting operators). We evaluate the callee of a function before the arguments, 
-but the arguments before we check that the callee really is a function or class constructor.\<close>
+expect it to. The fact that we're drawing members from a set rather than simply using a 
+subexpression is a bit notationally awkward, but not unmanageably so. We make heavy use of \<open>Set.bind\<close> 
+to keep our code flowing - using set-builders explicitly quickly becomes unreadable. When the 
+denotation looks up variables, it then takes the set of all values no more defined than the one it 
+has. We evaluate operator arguments and then apply them, always making sure to thread the state from 
+one subexpression to the next and to combine the outputs afterwards (except in the case of the 
+short-circuiting operators). We evaluate the callee of a function before the arguments, but the 
+arguments before we check that the callee really is a function or class constructor. Class 
+constructors allocate an instance; field gets and sets and method calls are treated much like 
+variables and function calls.\<close>
 
 text \<open>Amongst all the other things, one of Lox's more unusual semantic features also first shows up 
 here: we have _two_ environments being used to define the meaning of an expression. One, \<rho>, is the 
@@ -132,7 +138,8 @@ regular lexical environment defined in the usual way, with all its names having 
 declarations preceding them in the code; it is indexes into this that the book's resolver finds. The 
 other, \<gamma> (for Global), is a _dynamic_ environment. We will not justify it here yet, but notice how 
 it is prioritized below the lexical environment in variable lookup and how it is passed into 
-function calls along with the other dynamic state (the argument values and the memory).\<close>
+function calls along with the other dynamic state (the argument values and the memory). \<open>this\<close> is 
+treated exactly like a variable; \<open>super\<close> requires a special class lookup.\<close>
 
 primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" 
 and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
@@ -170,34 +177,43 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
       Set.bind (denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
         case \<nu> of
           VFunc f \<alpha> \<Rightarrow> 
-            if arity f = length \<nu>s then apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)
+            if arity f = length \<nu>s 
+            then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)) (\<lambda>\<Sigma>. 
+              { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
             else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
         | VClass c \<alpha> \<Rightarrow> 
-            let f = the (methods c ''init'') 
+            let f = as_function (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
             in let (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance c Map.empty)
-            in if arity f = length \<nu>s then apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)
+            in if arity f = length \<nu>s 
+               then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)) (\<lambda>\<Sigma>. 
+                  { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
                else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
         | _ \<Rightarrow> { fail (CallNotFun, line) }))"
+| "denote\<^sub>e (Get line e x) \<rho> \<gamma> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>). case \<nu> of
+      VInstance c f \<alpha> \<Rightarrow> (case f (id_name x) of
+          Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
+        | None \<Rightarrow> (case find_method (id_name x) c of 
+            Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
+          | None \<Rightarrow> { fail (UndefinedProp (id_name x), line) }))
+    | _ \<Rightarrow> { fail (PropNotInstance, line) })"
+| "denote\<^sub>e (Set e\<^sub>1 x e\<^sub>2) \<rho> \<gamma> \<sigma> = 
+    Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
+      Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). case \<nu>\<^sub>1 of
+          VInstance c f \<alpha> \<Rightarrow> 
+            let (\<alpha>', \<sigma>\<^sub>3) = case value_cc \<nu>\<^sub>2 of
+                ByValue \<Rightarrow> alloc \<sigma>\<^sub>2 \<nu>\<^sub>2
+              | ByReference \<alpha>' \<Rightarrow> (\<alpha>', \<sigma>\<^sub>2)
+            in { (\<nu>\<^sub>2, update \<sigma>\<^sub>2 \<alpha> (VInstance c (f(id_name x \<mapsto> \<alpha>')) \<alpha>), \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
+        | _ \<Rightarrow> { fail (FieldNotInstance, id_line x) }))"
+| "denote\<^sub>e (This line) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) ''this'' of
+      Some \<alpha> \<Rightarrow> { (\<nu>, \<sigma>, empty_output) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> }
+    | None \<Rightarrow> { fail (UndefinedVariable ''this'', line) })"
+| "denote\<^sub>e (Super x) \<rho> \<gamma> \<sigma> = undefined"
+
 
 (*
 
-    private fun visitGetExpr(
-        expr: Expr.Get, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s -> 
-            when (obj) {
-            is Value.INSTANCE ->
-                obj.get(expr.name.name, expr.name.line)
-                    ?.let { cont(mem2, mem2.rootValue(it), s) }
-                    ?: econt(s, expr.name.line, "Undefined property '${expr.name.name}'.")
-            else -> econt(s, expr.name.line, "Only instances have properties.")
-            }
-        }
 
     private fun visitSetExpr(
         expr: Expr.Set,  
@@ -217,7 +233,6 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
                     val mem4 = mem3.update(updated.thisAddr, updated)
                     cont(mem4, value, s1 + s2)
                 }
-                else -> econt(s1 + s2, expr.name.line, "Only instances have fields.")
                 }
                 
             }
@@ -665,12 +680,6 @@ object Interpreter {
 (* 
 
 sealed class Value(val printed: String) {
-    open fun copy(): Value = this
-    data class FUNCTION(
-        val name: String, 
-        val call: 
-            (Int, Environment, Memory, List<Value>, 
-            (String, Int, String) -> Unit, (Memory, Value, String) -> Unit) -> Unit
     ): Value(name)
     data class CLASS(
         val name: String,
@@ -691,8 +700,6 @@ sealed class Value(val printed: String) {
                 }
         }
 
-        fun findMethod(name2: String, instance: Addr): FUNCTION? = 
-            methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
     }
     data class INSTANCE(
         val klass: CLASS, 
@@ -707,16 +714,6 @@ sealed class Value(val printed: String) {
             INSTANCE(klass, thisAddr, fields + (name to value))
 
         override fun copy(): Value = POINTER(thisAddr)
-    }
-
-    companion object {
-        fun fromLiteral(literal: LiteralValue): Value =
-            when (literal) {
-                LiteralValue.NIL -> NIL
-                is LiteralValue.BOOLEAN -> BOOLEAN(literal.value)
-                is LiteralValue.STRING -> STRING(literal.value)
-                is LiteralValue.NUMBER -> NUMBER(literal.value)
-            }
     }
 
 *)
