@@ -51,10 +51,10 @@ datatype stmt =
 and decl = 
   Statement stmt
   | VarDecl identifier expr
-  | ClassDecl identifier "identifier option" "func list"
-  | FunDecl func
+  | ClassDecl identifier "identifier option" "(identifier \<times> func) list"
+  | FunDecl identifier func
 
-and func = Function (fun_name: identifier) "identifier list" "decl list"
+and func = Function "identifier list" "decl list"
 
 datatype prog = Program "decl list"
 
@@ -175,11 +175,13 @@ entirely, using the equivalence
 \<open>for (init; test; step) body \<equiv> { init; while (test) { body; step } }\<close>. If the test is empty, we 
 replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with 
 \<open>else {}\<close>, and empty returns with \<open>return nil\<close>s, but we have to keep a flag around to say if the 
-return was originally empty - we'll justify this in the next section.\<close>
+return was originally empty - we'll justify this in the next section. We also add a default 
+constructor to classes - since the function list will be turned into a map, if there's one already 
+defined it will safely override this default.\<close>
 
 fun abstract\<^sub>s :: "statement \<Rightarrow> stmt" 
 and abstract\<^sub>d :: "declaration \<Rightarrow> decl" 
-and abstract\<^sub>f :: "function \<Rightarrow> func" where
+and abstract\<^sub>f :: "function \<Rightarrow> identifier \<times> func" where
   "abstract\<^sub>s (SExpr e) = Expression (abstract\<^sub>e e)"
 | "abstract\<^sub>s (SFor fi et es s) = 
     Block [abstract\<^sub>f\<^sub>i fi,
@@ -192,13 +194,14 @@ and abstract\<^sub>f :: "function \<Rightarrow> func" where
 | "abstract\<^sub>s (SWhile e s) = While (abstract\<^sub>e e) (abstract\<^sub>s s)"
 | "abstract\<^sub>s (SBlock ds) = Block (map abstract\<^sub>d ds)"
 
-| "abstract\<^sub>d (DClass x s fs) = ClassDecl x s (map abstract\<^sub>f fs)"
-| "abstract\<^sub>d (DFun f) = FunDecl (abstract\<^sub>f f)"
+| "abstract\<^sub>d (DClass x s fs) = 
+    ClassDecl x s (map abstract\<^sub>f fs @ [(Name ''init'' 0, Function [] [])])"
+| "abstract\<^sub>d (DFun f) = (case abstract\<^sub>f f of (x, f') \<Rightarrow> FunDecl x f')"
 | "abstract\<^sub>d (DVar vd) = abstract\<^sub>v\<^sub>d vd"
 | "abstract\<^sub>d (DStat s) = Statement (abstract\<^sub>s s)"
 
-| "abstract\<^sub>f (function.Function x (Some ps) ds) = Function x (abstract\<^sub>p\<^sub>s ps) (map abstract\<^sub>d ds)"
-| "abstract\<^sub>f (function.Function x None ds) = Function x [] (map abstract\<^sub>d ds)"
+| "abstract\<^sub>f (function.Function x (Some ps) ds) = (x, Function (abstract\<^sub>p\<^sub>s ps) (map abstract\<^sub>d ds))"
+| "abstract\<^sub>f (function.Function x None ds) = (x, Function [] (map abstract\<^sub>d ds))"
 
 primrec abstract\<^sub>p :: "program \<Rightarrow> prog" where 
   "abstract\<^sub>p (Prog ds) = Program (map abstract\<^sub>d ds)"

@@ -73,10 +73,9 @@ into a function or class definition, we must determine the correct function cont
 All this bookkeeping means we have separate resolution functions for parameter lists, declaration 
 lists, and method lists, as well as a helper (\<open>ctorize\<close>) to determine if a method is a constructor.\<close>
 
-fun ctorize :: "function_context \<Rightarrow> func \<Rightarrow> function_context" where
-  "ctorize (Method hasSc) (Function x as ds) = 
-    (if id_name x = ''init'' then Constructor else Method) hasSc"
-| "ctorize fc f = fc"
+fun ctorize :: "function_context \<Rightarrow> identifier \<Rightarrow> function_context" where
+  "ctorize (Method hasSc) x = (if id_name x = ''init'' then Constructor else Method) hasSc"
+| "ctorize fc x = fc"
 
 primrec resolve\<^sub>p\<^sub>s :: "string set \<Rightarrow> identifier list \<Rightarrow> (resolver_error \<times> identifier) list" where
   "resolve\<^sub>p\<^sub>s xs [] = []"
@@ -87,8 +86,10 @@ and resolve\<^sub>d :: "function_context \<Rightarrow> string set \<Rightarrow> 
   (resolver_error \<times> identifier) list" 
 and resolve\<^sub>d\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> decl list \<Rightarrow> (resolver_error \<times> identifier) list" 
 and resolve\<^sub>f :: "function_context \<Rightarrow> func \<Rightarrow> (resolver_error \<times> identifier) list" 
-and resolve\<^sub>m\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> func list \<Rightarrow> (resolver_error \<times> identifier) list" 
-    where
+and resolve\<^sub>m\<^sub>s :: "function_context \<Rightarrow> string set \<Rightarrow> (identifier \<times> func) list \<Rightarrow> 
+    (resolver_error \<times> identifier) list" 
+and resolve\<^sub>m :: "function_context \<Rightarrow> string set \<Rightarrow> identifier \<times> func \<Rightarrow> 
+    (resolver_error \<times> identifier) list" where
   "resolve\<^sub>s fc (Expression e) = resolve\<^sub>e None fc e"
 | "resolve\<^sub>s fc (Print e) = resolve\<^sub>e None fc e"
 | "resolve\<^sub>s fc (Return l f e) = (case fc of
@@ -110,20 +111,21 @@ and resolve\<^sub>m\<^sub>s :: "function_context \<Rightarrow> string set \<Righ
       (case y of 
         Some sc \<Rightarrow> if id_name sc = id_name x then [(SubclassOfSelf, sc)] else [] 
       | None \<Rightarrow> []) @ resolve\<^sub>m\<^sub>s (Method (if y = None then NoSuperclass else HasSuperclass)) {} fs)"
-| "resolve\<^sub>d fc xs (FunDecl f) =     
-    (insert (id_name (fun_name f)) xs, 
-      (if fc \<noteq> TopLevel \<and> id_name (fun_name f) \<in> xs then [(RedeclareVar, fun_name f)] else []) @ 
+| "resolve\<^sub>d fc xs (FunDecl x f) =     
+    (insert (id_name x) xs, 
+      (if fc \<noteq> TopLevel \<and> id_name x \<in> xs then [(RedeclareVar, x)] else []) @ 
         resolve\<^sub>f TopLevelFunction f)"
 
 | "resolve\<^sub>d\<^sub>s fc xs [] = []"
-| "resolve\<^sub>d\<^sub>s fc xs (d # ds) = (let (xs', errs) = resolve\<^sub>d fc xs d in errs @ resolve\<^sub>d\<^sub>s fc xs' ds)"
+| "resolve\<^sub>d\<^sub>s fc xs (d # ds) = (case resolve\<^sub>d fc xs d of (xs', errs) \<Rightarrow> errs @ resolve\<^sub>d\<^sub>s fc xs' ds)"
 
-| "resolve\<^sub>f fc (Function x ps ds) = resolve\<^sub>p\<^sub>s {} ps @ resolve\<^sub>d\<^sub>s fc {} ds"
+| "resolve\<^sub>f fc (Function ps ds) = resolve\<^sub>p\<^sub>s {} ps @ resolve\<^sub>d\<^sub>s fc {} ds"
 
 | "resolve\<^sub>m\<^sub>s fc xs [] = []"
-| "resolve\<^sub>m\<^sub>s fc xs (m # ms) = 
-    (if id_name (fun_name m) \<in> xs then [(RedeclareVar, fun_name m)] else []) @ 
-      resolve\<^sub>f (ctorize fc m) m @ resolve\<^sub>m\<^sub>s fc (insert (id_name (fun_name m)) xs) ms"
+| "resolve\<^sub>m\<^sub>s fc xs (m # ms) = resolve\<^sub>m fc xs m @ resolve\<^sub>m\<^sub>s fc (insert (id_name (fst m)) xs) ms"
+
+| "resolve\<^sub>m fc xs (x, f) = 
+    (if id_name x \<in> xs then [(RedeclareVar, x)] else []) @ resolve\<^sub>f (ctorize fc x) f"
 
 text \<open>Now that the hard part of resolution is done, we resolve the top-level program and assemble 
 the errors (if any) into a single report message.\<close>

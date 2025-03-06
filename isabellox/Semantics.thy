@@ -202,15 +202,92 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
         (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
         n \<noteq> length \<nu>s \<and> 
         \<Sigma> = fail (ArityMismatch n (length \<nu>s), line) } \<union> 
-    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha>. 
+    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha> y f \<alpha>' \<sigma>\<^sub>3. 
         (VClass (VCClass x n c fs) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
         (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        \<Sigma> = undefined } \<union> 
+        Some (VFFunc y (length \<nu>s) f) = fs ''init'' \<and>
+        (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance (VCClass x n c fs) Map.empty) \<and>
+        ((\<gamma>, \<sigma>\<^sub>3, \<nu>s), \<Sigma>) \<in> fset f } \<union> 
+    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha> y m f. 
+        (VClass (VCClass x n c fs) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        Some (VFFunc y m f) = fs ''init'' \<and>
+        m \<noteq> length \<nu>s \<and> 
+        \<Sigma> = fail (ArityMismatch m (length \<nu>s), line) } \<union> 
     { \<Sigma>. \<exists>\<nu> \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2. 
         (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
         (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
         \<not>callable \<nu> \<and>
         \<Sigma> = fail (CallNotFun, line) }"
+
+(*
+
+    private fun visitGetExpr(
+        expr: Expr.Get, 
+        globals: Environment,
+        environment: Environment,
+        memory: Memory,
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
+    ): Unit =
+        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s -> 
+            when (obj) {
+            is Value.INSTANCE ->
+                obj.get(expr.name.name, expr.name.line)
+                    ?.let { cont(mem2, mem2.rootValue(it), s) }
+                    ?: econt(s, expr.name.line, "Undefined property '${expr.name.name}'.")
+            else -> econt(s, expr.name.line, "Only instances have properties.")
+            }
+        }
+
+    private fun visitSetExpr(
+        expr: Expr.Set,  
+        globals: Environment,
+        environment: Environment,
+        memory: Memory,
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
+    ): Unit =
+        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s1 -> 
+            evaluate(
+                expr.value, globals, environment, mem2, extendEcont(s1, econt)
+            ) { mem3, value, s2 -> 
+                when (obj) {
+                is Value.INSTANCE -> {
+                    val updated = obj.set(expr.name.name, value.copy())
+                    val mem4 = mem3.update(updated.thisAddr, updated)
+                    cont(mem4, value, s1 + s2)
+                }
+                else -> econt(s1 + s2, expr.name.line, "Only instances have fields.")
+                }
+                
+            }
+        }
+
+    private fun visitSuperExpr(
+        expr: Expr.Super, 
+        globals: Environment,
+        environment: Environment,
+        memory: Memory,
+        econt: (String, Int, String) -> Unit,
+        cont: (Memory, Value, String) -> Unit
+    ): Unit =
+        lookUpVariable(expr.name, globals, environment, memory, econt) { sc -> 
+            val superclass = (sc as Value.CLASS).superclass!!
+            val thisName = Name("this", 0)
+            lookUpVariableAddr(thisName, globals, environment, econt) { objAddr ->
+                superclass.findMethod(expr.method.name, objAddr)
+                    ?.let { cont(memory, it, "") } 
+                    ?: econt(
+                        "",
+                        expr.method.line, 
+                        "Undefined property '${expr.method.name}'."
+                    )
+            }
+        }
+
+
+ *)
 
 | "denote\<^sub>e\<^sub>s [] \<rho> \<gamma> \<sigma> = 
     { \<Sigma>. 
@@ -221,35 +298,10 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
       (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
       \<Sigma> = (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }"
 
-(* 
-
-                is Value.CLASS -> 
-                    if (args.size != callee.arity)
-                        econt
-                            (s1 + s2)
-                            expr.line, 
-                            ArityMismnatch ${callee.arity} ${args.size}."
-                        )
-                    else {
-                        val instanceAddr = mem3.next()
-                        val instance = Value.INSTANCE(callee, instanceAddr, mapOf())
-                        val (_, mem4) = mem3.alloc(instance)
-                        callee.construct(
-                            instanceAddr, expr.line, globals, mem4, args, extendEcont(s1 + s2, econt)
-                        ) { mem5, _, s3 ->
-                            cont(mem5, instance, s1 + s2 + s3) 
-                        } 
-                    }
-                else -> econt(s1 + s2, expr.line, "Can only call functions and classes.")
-                }
-            }
-
-*)
-
-primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" where
+primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" where
   "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = denote\<^sub>e e \<gamma> \<rho> \<sigma>"
 
-primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" where
+primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" where
   "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = denote\<^sub>s s \<gamma> \<rho> \<sigma>"
 
 primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" 
@@ -605,8 +657,6 @@ object Interpreter {
         cont: (Memory, Value, String) -> Unit
     ): Unit =
         when (expr) {
-            is Expr.Assign -> visitAssignExpr(expr, globals, environment, memory, econt, cont)
-            is Expr.Call -> visitCallExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Get -> visitGetExpr(expr, globals, environment, memory, econt, cont)
             is Expr.Set -> visitSetExpr(expr, globals, environment, memory, econt, cont)
             is Expr.This -> 
@@ -619,69 +669,6 @@ object Interpreter {
 
         }
 
-    private fun visitGetExpr(
-        expr: Expr.Get, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s -> 
-            when (obj) {
-            is Value.INSTANCE ->
-                obj.get(expr.name.name, expr.name.line)
-                    ?.let { cont(mem2, mem2.rootValue(it), s) }
-                    ?: econt(s, expr.name.line, "Undefined property '${expr.name.name}'.")
-            else -> econt(s, expr.name.line, "Only instances have properties.")
-            }
-        }
-
-    private fun visitSetExpr(
-        expr: Expr.Set,  
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s1 -> 
-            evaluate(
-                expr.value, globals, environment, mem2, extendEcont(s1, econt)
-            ) { mem3, value, s2 -> 
-                when (obj) {
-                is Value.INSTANCE -> {
-                    val updated = obj.set(expr.name.name, value.copy())
-                    val mem4 = mem3.update(updated.thisAddr, updated)
-                    cont(mem4, value, s1 + s2)
-                }
-                else -> econt(s1 + s2, expr.name.line, "Only instances have fields.")
-                }
-                
-            }
-        }
-
-    private fun visitSuperExpr(
-        expr: Expr.Super, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        lookUpVariable(expr.name, globals, environment, memory, econt) { sc -> 
-            val superclass = (sc as Value.CLASS).superclass!!
-            val thisName = Name("this", 0)
-            lookUpVariableAddr(thisName, globals, environment, econt) { objAddr ->
-                superclass.findMethod(expr.method.name, objAddr)
-                    ?.let { cont(memory, it, "") } 
-                    ?: econt(
-                        "",
-                        expr.method.line, 
-                        "Undefined property '${expr.method.name}'."
-                    )
-            }
-        }
 
     private fun lookUpVariableAddr(
         name: Name, 
@@ -744,19 +731,6 @@ sealed class Value(val printed: String) {
                     call(instance, line, globals, memory, args, econt, cont) 
                 }
         }
-
-        fun construct(
-            instance: Addr, 
-            line: Int, 
-            globals: Environment, 
-            memory: Memory,
-            args: List<Value>,
-            econt: (String, Int, String) -> Unit,
-            cont: (Memory, Value, String) -> Unit
-        ): Unit = 
-            findMethod("init", instance)
-                ?.call(line, globals, memory, args, econt, cont) 
-                ?: cont(memory, NIL, "")
 
         fun findMethod(name2: String, instance: Addr): FUNCTION? = 
             methods[name2]?.bind(instance) ?: superclass?.findMethod(name2, instance)
