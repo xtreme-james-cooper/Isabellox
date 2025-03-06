@@ -20,10 +20,10 @@ need to be aware of the existence of the latter. Our memory lookup operation wil
 follow the pointers down to the root value. But they _will_ be necessary for implementing the 
 behaviour of Lox object instances, which have a persistent, by-reference, identity.\<close>
 
-text \<open>Incidentally, we'll begin introducing our notation here: following the traditional notation 
-for denotational semantics, memories are represented by \<sigma> (for Store), addresses by \<alpha> (for Address), 
-environments by \<rho> (for enviRonment), and values by \<nu> (because the nu looks sort of like a v, 
-possibly).\<close>
+text \<open>Incidentally, we'll introduce our notation here: following the traditional notation 
+for denotational semantics, memories are represented by \<sigma>, addresses by \<alpha>, environments by \<rho>, and 
+errors by \<epsilon>. Outputs, values, and evaluation states have not been defined yet, but they will be 
+represented by \<omega>, \<nu>, and \<Sigma> respectively.\<close>
 
 datatype addr = Addr nat
 

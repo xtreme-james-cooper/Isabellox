@@ -4,7 +4,9 @@ begin
 
 section \<open>Semantics\<close>
 
-text \<open>And now, finally, the meaning of a Lox program.\<close>
+text \<open>And now, finally, the meaning of a Lox program. (It is not greatly important, but cute, that 
+by using \<open>primrec\<close> everywhere in our denotational definition, Isabelle's termination checker will 
+ensure our definition is compositional for us.)\<close>
 
 text \<open>The meaning of a literal is just the obvious associated value.\<close>
 
@@ -73,12 +75,12 @@ primrec denote\<^sub>b :: "binop \<Rightarrow> nat \<Rightarrow> value \<Rightar
 | "denote\<^sub>b EQ line l r = Inl (VBool (l =\<^sub>v r))"
 | "denote\<^sub>b NEQ line l r = Inl (VBool (\<not>(l =\<^sub>v r)))"
 
-text \<open>The two control flow operators be expected to be more complex, but in fact are very simple, 
-the simplest yet: we just return a flag indicating whether the left or the right argument should be 
-returned. We take advantage of the mathematical nature of our denotation here: jlox or clox, 
-implemented by "updating the world in place", must be careful not to evaluate the right side unless 
-necessary for fear of triggering unnecessary observable effects. We can immediately evaluate both 
-arguments and then simply throw away the right's side effects if so indicated.\<close>
+text \<open>The two control flow operators be expected to be more complex, but in fact are the simplest 
+yet: we just return a flag indicating whether the left or the right argument should be returned. We 
+take advantage of the mathematical nature of our denotation here: jlox or clox, implemented by 
+"updating the world in place", must be careful not to evaluate the right side unless necessary for 
+fear of triggering unnecessary observable effects. We can immediately evaluate both arguments and 
+then throw away the right's side effects if so indicated.\<close>
 
 datatype side = Left | Right
 
@@ -88,11 +90,11 @@ primrec denote\<^sub>f :: "flow_binop \<Rightarrow> value \<Rightarrow> side" wh
 
 text \<open>Expressions are where the complexity of our semantics suddenly jumps. Because expressions 
 include function calls, which can cause arbitrary memory effects, output, and even nontermination, 
-we now need to move to basically the full state domain. The meaning of an expression, in some 
-environment and with a memory state, is a tuple: the value the expression evaluates to, an updated
-memory, and an output (possibly empty, possibly failed) showing any output that occurred during the 
-evaluation of the expression. Well, actually, it's a _set_ of tuples - our Elementary Denotational 
-Semantics approach makes the value domain _expressible_, but at the cost of returning a set whose TODO\<close>
+we now need to move to the full state domain. The meaning of an expression, in some environment and 
+with a memory state, is a tuple: the value the expression evaluates to, an updated memory, and an 
+output (possibly empty, possibly failed) showing any output that occurred during the evaluation of 
+the expression. Well, actually, it's a _set_ of tuples - our Elementary Denotational Semantics 
+approach makes the value domain _expressible_, but at the cost of returning a set whose TODO\<close>
 
 text \<open>We use the output as a proxy for success or failure of the expression (and later, statement, 
 declaration, or program) as a whole; since, ultimately, the state and values are discarded and the 
@@ -115,12 +117,19 @@ further affect the output, there is no need to give them meaningful values.\<clo
 definition fail :: "runtime_error \<times> nat \<Rightarrow> value \<times> value memory \<times> output" where
   "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
 
-text \<open>From here, the meaning of an expression is complicated but mostly reads as one would expect it 
-to. We lookup variables, evaluate operator arguments and then apply them, always making sure to 
-thread the state from one subexpression to the next and to combine the outputs afterwards (except in 
-the case of the short-circuiting operators). We evaluate the callee of a function before the 
-arguments, but the arguments before we check that the callee really is a function or class 
-constructor.\<close>
+text \<open>From here, the exact meaning of an expression is complicated but mostly behaves as one would 
+expect it to. The denotation looks up variables, evaluates operator arguments and then applies them, 
+always making sure to thread the state from one subexpression to the next and to combine the outputs 
+afterwards (except in the case of the short-circuiting operators). We evaluate the callee of a 
+function before the arguments, but the arguments before we check that the callee really is a 
+function or class constructor.\<close>
+
+text \<open>The fact that we're drawing members from a set rather than simply case-splitting an expression 
+is a bit notationally awkward, but not unmanageably so. We write our denotation sets in a slightly 
+stiff standard format to make them easier to read, separating regular/error cases into separate sets 
+unioned together and always "evaluating" within the set-builder from top to bottom. Ironically, this 
+standard format makes the denotation look a little like an imperative programming language, 
+"assigning" to variables, although there's no actual assignment (or sequencing) involved.\<close>
 
 text \<open>Amongst all the other things, one of Lox's more unusual semantic features also first shows up 
 here: we have _two_ environments being used to define the meaning of an expression. One, \<rho>, is the 
@@ -130,61 +139,90 @@ other, \<gamma> (for Global), is a _dynamic_ environment. We will not justify it
 it is prioritized below the lexical environment in variable lookup and how it is passed into 
 function calls along with the other dynamic state (the argument values and the memory).\<close>
 
-primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" 
-and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value list \<times> value memory \<times> output" 
-where
-  "denote\<^sub>e (Literal l) \<rho> \<gamma> \<sigma> = (denote\<^sub>l l, \<sigma>, empty_output)"
-| "denote\<^sub>e (Variable x) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> (lookup \<sigma> \<alpha>, \<sigma>, empty_output)
-    | None \<Rightarrow> fail (UndefinedVariable (id_name x), id_line x))"
-| "denote\<^sub>e (Unop line op e) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
-      (\<nu>, \<sigma>', \<omega>) \<Rightarrow> (case denote\<^sub>u op line \<nu> of 
-        Inl \<nu>' \<Rightarrow> (\<nu>', \<sigma>', \<omega>)
-      | Inr err \<Rightarrow> \<omega> \<Oplus> fail err))"
-| "denote\<^sub>e (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> of
-      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 of
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of 
-          Inl \<nu> \<Rightarrow> (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)
-        | Inr err \<Rightarrow> \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail err)))"
-| "denote\<^sub>e (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> of
-      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 of
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case denote\<^sub>f op \<nu>\<^sub>1 of 
-          Left \<Rightarrow> (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1)
-        | Right \<Rightarrow>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2))))"
-| "denote\<^sub>e (Assign x e) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
-      (\<nu>, \<sigma>', \<omega>) \<Rightarrow> (case (\<gamma> ++ \<rho>) (id_name x) of
-        Some \<alpha> \<Rightarrow> (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>)
-      | None \<Rightarrow> fail (UndefinedVariable (id_name x), id_line x)))"
-| "denote\<^sub>e (Call line e es) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
-      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 of
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (case \<nu> of
-          VFunc (VFFunc x a f) _ \<Rightarrow> undefined
-        | VClass c _ \<Rightarrow> undefined
-        | _ \<Rightarrow> fail (CallNotFun, line))))"
+primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" 
+and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+    (value list \<times> value memory \<times> output) set" where
+  "denote\<^sub>e (Literal l) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. 
+        \<Sigma> = (denote\<^sub>l l, \<sigma>, empty_output) }"
+| "denote\<^sub>e (Variable x) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<alpha> \<nu>.
+        (\<gamma> ++ \<rho>) (id_name x) = Some \<alpha> \<and>
+        \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> \<and>
+        \<Sigma> = (\<nu>, \<sigma>, empty_output) } \<union> 
+    { \<Sigma>. 
+        (\<gamma> ++ \<rho>) (id_name x) = None \<and>
+        \<Sigma> = fail (UndefinedVariable (id_name x), id_line x) }"
+| "denote\<^sub>e (Unop line op e) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<nu> \<sigma>' \<omega> \<nu>'. 
+        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        Inl \<nu>' = denote\<^sub>u op line \<nu> \<and>
+        \<Sigma> = (\<nu>', \<sigma>', \<omega>) } \<union>
+    { \<Sigma>. \<exists>\<nu> \<sigma>' \<omega> \<epsilon>. 
+        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        Inr \<epsilon> = denote\<^sub>u op line \<nu> \<and>
+        \<Sigma> = \<omega> \<Oplus> fail \<epsilon> }"
+| "denote\<^sub>e (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<nu>. 
+        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        Inl \<nu> = denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 \<and>
+        \<Sigma> = (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) } \<union> 
+    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<epsilon>. 
+        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        Inr \<epsilon> = denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 \<and>
+        \<Sigma> = \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon> }"
+| "denote\<^sub>e (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2.  
+        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
+        Left = denote\<^sub>f op \<nu>\<^sub>1 \<and> 
+        \<Sigma> = (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) } \<union> 
+    { \<Sigma>. \<exists> \<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2. 
+        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
+        Right = denote\<^sub>f op \<nu>\<^sub>1 \<and>
+        \<Sigma> = (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }"
+| "denote\<^sub>e (Assign x e) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<alpha> \<nu> \<sigma>' \<omega>. 
+        Some \<alpha> = (\<gamma> ++ \<rho>) (id_name x) \<and> 
+        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        \<Sigma> = (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>) } \<union> 
+    { \<Sigma>.
+        None = (\<gamma> ++ \<rho>) (id_name x) \<and>
+        \<Sigma> = fail (UndefinedVariable (id_name x), id_line x) }"
+| "denote\<^sub>e (Call line e es) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x f \<alpha>. 
+        (VFunc (VFFunc x (length \<nu>s) f) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        ((\<gamma>, \<sigma>\<^sub>2, \<nu>s), \<Sigma>) \<in> fset f } \<union>
+    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n f \<alpha>. 
+        (VFunc (VFFunc x n f) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        n \<noteq> length \<nu>s \<and> 
+        \<Sigma> = fail (ArityMismatch n (length \<nu>s), line) } \<union> 
+    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha>. 
+        (VClass (VCClass x n c fs) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        \<Sigma> = undefined } \<union> 
+    { \<Sigma>. \<exists>\<nu> \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2. 
+        (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
+        \<not>callable \<nu> \<and>
+        \<Sigma> = fail (CallNotFun, line) }"
 
-| "denote\<^sub>e\<^sub>s [] \<rho> \<gamma> \<sigma> = ([], \<sigma>, empty_output)"
-| "denote\<^sub>e\<^sub>s (e # es) \<rho> \<gamma> \<sigma> = (case denote\<^sub>e e \<rho> \<gamma> \<sigma> of
-      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<Rightarrow> (case denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 of
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<Rightarrow> (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)))"
+| "denote\<^sub>e\<^sub>s [] \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. 
+        \<Sigma> = ([], \<sigma>, empty_output) }"
+| "denote\<^sub>e\<^sub>s (e # es) \<rho> \<gamma> \<sigma> = 
+    { \<Sigma>. \<exists>\<nu> \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2. 
+      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
+      (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
+      \<Sigma> = (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }"
 
 (* 
 
-
-    private fun visitCallExpr(
-        expr: Expr.Call, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.callee, globals, environment, memory, econt) { mem2, callee, s1 -> 
-            evaluateArgs(
-                expr.arguments, globals, environment, mem2, extendEcont(s1, econt)
-            ) { mem3, args, s2 -> 
-                when (callee) {
-                is Value.FUNCTION -> 
-                    callee.call(expr.line, globals, mem3, args, extendEcont(s1 + s2, econt), cont)
                 is Value.CLASS -> 
                     if (args.size != callee.arity)
                         econt
@@ -221,9 +259,6 @@ primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env
 primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
   "denote\<^sub>p (Program ds) = (case denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem of 
       (\<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
-
-text \<open>(It is not greatly important, but cute, that by using \<open>primrec\<close> everywhere in our denotational 
-definition, Isabelle will ensure our definition is compositional for us.)\<close>
 
 definition lox_denotation :: "program \<Rightarrow> string \<times> string" where
   "lox_denotation p \<equiv> (

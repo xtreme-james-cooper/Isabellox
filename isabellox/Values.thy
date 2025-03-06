@@ -33,14 +33,15 @@ text \<open>We would, of course, like to have the function value constructor tak
 argument* to represent the meaning of the function, but Isabelle - correctly - doesn't allow such 
 inconsistent recursive types. Domain theory was invented to deal with exactly this issue, but it's 
 quite complex and even then it's still its own issue to make Isabelle accept it as terminating. 
-Fortunately, there's a paper from 2017 by Jeremy G. Siek (https://arxiv.org/pdf/1707.03762; the 
-underlying Isabelle theories are at https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on 
-basically exactly this problem. His solution is to encode value-level functions as finite maps - 
-actually, finite sets of domain/codomain pairs, because the Isabelle \<open>FSet\<close> library is convenient to
-work with - and then use a domain-theory-style partial order over the values to ensure we can always 
-make a function "more defined" if we need to. This preserves many of the nice features of 
-denotational semantics - in particular, compositionality - while still being acceptable to 
-Isabelle's termination checker _and_ being relatively simple to work with.\<close>
+Fortunately, there's a paper from 2017 by Jeremy G. Siek ("Revisiting Elementary Denotational 
+Semantics", https://arxiv.org/pdf/1707.03762; the underlying Isabelle theories are at 
+https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on basically exactly this problem. His 
+solution is to encode value-level functions as finite maps - actually, finite sets of 
+domain/codomain pairs, because the Isabelle \<open>FSet\<close> library is convenient to work with - and then use 
+a domain-theory-style partial order definedness over the values to ensure we can always make a 
+function "more defined" if we need to. This preserves many of the nice features of denotational 
+semantics - in particular, compositionality - while still being acceptable to Isabelle's termination 
+checker _and_ being relatively simple to work with.\<close>
 
 text \<open>*Actually, of course, the behaviour of a Lox function could never be summed up in a mere
 \<open>value list \<Rightarrow> value\<close>; we need to take in and pass out a memory to indicate state modifications, we 
@@ -59,15 +60,15 @@ datatype "value" =
   | VInstance "class" (fields: "string \<rightharpoonup> addr") addr
 and "function" = 
   VFFunc (func_name: string) (arity: nat) 
-    (behaviour: "((env \<times> value memory \<times> value list) \<times> (value memory \<times> value \<times> output)) fset")
+    (behaviour: "((env \<times> value memory \<times> value list) \<times> (value \<times> value memory \<times> output)) fset")
 and "class" = 
   VCClass (class_name: string) (class_line: nat) (superclass: "class option") 
     (methods: "string \<rightharpoonup> function")
 
 text \<open>We need an equality on values. This is mostly simple, although Lox allows us to check the 
 equality of functions, classes, and instances. We keep an address in these sorts of values so we can 
-use pointer-equality, taking advantage of the fact that no value in our memory is ever moved or 
-copied.\<close>
+use pointer-equality, taking advantage of the fact that once a value is in our memory it may be 
+updated but is is ever moved or copied.\<close>
 
 primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=\<^sub>v" 50) where
   "VNil =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VNil)"
@@ -91,7 +92,7 @@ primrec print_value :: "value \<Rightarrow> string" where
 | "print_value (VClass c _) = class_name c"
 | "print_value (VInstance c _ _) = class_name c @ '' instance''"
 
-text \<open>Finally, we need an \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil 
+text \<open>We need a \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil 
 and false to be falsy, everything else truthy.\<close>
 
 primrec value_to_bool :: "value \<Rightarrow> bool" where
@@ -102,6 +103,18 @@ primrec value_to_bool :: "value \<Rightarrow> bool" where
 | "value_to_bool (VFunc _ _) = True"
 | "value_to_bool (VClass _ _) = True"
 | "value_to_bool (VInstance _ _ _) = True"
+
+text \<open>Finally, we need a \<open>callable\<close> predicate, to say whether it is an applicable value for function
+calls. This is only true on functions and classes (for constructor invocations).\<close>
+
+primrec callable :: "value \<Rightarrow> bool" where
+  "callable VNil = False"
+| "callable (VBool _) = False"
+| "callable (VNum _) = False"
+| "callable (VStr _) = False"
+| "callable (VFunc _ _) = True"
+| "callable (VClass _ _) = True"
+| "callable (VInstance _ _ _) = False"
 
 text \<open>Siek's Elementary Denotational Semantics approach is simpler than the alternatives, but 
 "simpler" of course does not mean "free". We still need to define our partial order on values.\<close>
