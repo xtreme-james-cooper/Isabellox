@@ -92,7 +92,7 @@ primrec print_value :: "value \<Rightarrow> string" where
 | "print_value (VClass c _) = class_name c"
 | "print_value (VInstance c _ _) = class_name c @ '' instance''"
 
-text \<open>We need a \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil 
+text \<open>Finally, we need a \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil 
 and false to be falsy, everything else truthy.\<close>
 
 primrec value_to_bool :: "value \<Rightarrow> bool" where
@@ -103,18 +103,6 @@ primrec value_to_bool :: "value \<Rightarrow> bool" where
 | "value_to_bool (VFunc _ _) = True"
 | "value_to_bool (VClass _ _) = True"
 | "value_to_bool (VInstance _ _ _) = True"
-
-text \<open>Finally, we need a \<open>callable\<close> predicate, to say whether it is an applicable value for function
-calls. This is only true on functions and classes (for constructor invocations).\<close>
-
-primrec callable :: "value \<Rightarrow> bool" where
-  "callable VNil = False"
-| "callable (VBool _) = False"
-| "callable (VNum _) = False"
-| "callable (VStr _) = False"
-| "callable (VFunc _ _) = True"
-| "callable (VClass _ _) = True"
-| "callable (VInstance _ _ _) = False"
 
 text \<open>Siek's Elementary Denotational Semantics approach is simpler than the alternatives, but 
 "simpler" of course does not mean "free". We still need to define our partial order on values.\<close>
@@ -183,5 +171,28 @@ proof (induction v\<^sub>2 v\<^sub>3 and f\<^sub>2 f\<^sub>3 and c\<^sub>2 c\<^s
     by (cases s\<^sub>1, simp) (cases s\<^sub>2, simp, cases s\<^sub>3, fastforce+)
   with 9 C2 C1 show ?case by simp
 qed (auto split: value.splits function.splits)
+
+text \<open>Having the partial order on values enables us to define a partial order on memories. (It might 
+be more direct to use the memory abstraction's internals to define it, but the below properties of
+\<open>valid_pointer\<close> and \<open>lookup\<close> are what we will actually need anyways.)\<close>
+
+definition lte_memory :: "value memory \<Rightarrow> value memory \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<sigma>" 50) where
+  "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> 
+    (\<forall>\<alpha>. valid_pointer \<sigma> \<alpha> = valid_pointer \<sigma>' \<alpha> \<and> 
+      (valid_pointer \<sigma> \<alpha> \<longrightarrow> lookup \<sigma> \<alpha> \<sqsubseteq>\<^sub>v lookup \<sigma>' \<alpha>))"
+
+text \<open>And now we can define function application, which will be useful in the full semantics. It's 
+a bit messy, thanks to the complexity of the function domain, but the basic idea is: collect all the 
+states matching the output of the function when applied to all the states matching the input of the 
+function, where "matching" means at least as defined on the domain and at most as defined on the 
+codomain. (This is covered in more detail in Siek's paper.)\<close>
+
+fun "apply" :: "function \<Rightarrow> (env \<times> value memory \<times> value list) \<Rightarrow> 
+    (value \<times> value memory \<times> output) set" where
+  "apply (VFFunc x a f) (\<gamma>, \<sigma>, \<nu>s) = 
+    { (\<nu>', \<sigma>', \<omega>) | \<nu>' \<sigma>' \<omega>. \<exists>\<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
+      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> list_all2 (\<sqsubseteq>\<^sub>v) \<nu>s' \<nu>s \<and> 
+      ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), (\<nu>, \<sigma>\<^sub>2, \<omega>)) \<in> fset f \<and> 
+      \<nu>' \<sqsubseteq>\<^sub>v \<nu> \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 }"
 
 end

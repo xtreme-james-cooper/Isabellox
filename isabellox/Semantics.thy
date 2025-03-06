@@ -117,19 +117,14 @@ further affect the output, there is no need to give them meaningful values.\<clo
 definition fail :: "runtime_error \<times> nat \<Rightarrow> value \<times> value memory \<times> output" where
   "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
 
-text \<open>From here, the exact meaning of an expression is complicated but mostly behaves as one would 
-expect it to. The denotation looks up variables, evaluates operator arguments and then applies them, 
-always making sure to thread the state from one subexpression to the next and to combine the outputs 
-afterwards (except in the case of the short-circuiting operators). We evaluate the callee of a 
-function before the arguments, but the arguments before we check that the callee really is a 
-function or class constructor.\<close>
-
-text \<open>The fact that we're drawing members from a set rather than simply case-splitting an expression 
-is a bit notationally awkward, but not unmanageably so. We write our denotation sets in a slightly 
-stiff standard format to make them easier to read, separating regular/error cases into separate sets 
-unioned together and always "evaluating" within the set-builder from top to bottom. Ironically, this 
-standard format makes the denotation look a little like an imperative programming language, 
-"assigning" to variables, although there's no actual assignment (or sequencing) involved.\<close>
+text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
+expect it to. The fact that we're drawing members from a set rather than simply case-splitting an 
+expression is a bit notationally awkward, but not unmanageably so. We make heavy use of \<open>Set.bind\<close> 
+to keep our code flowing - using set-builders explicitly quickly becomes unreadable. The denotation 
+looks up variables, evaluates operator arguments and then applies them, always making sure to thread 
+the state from one subexpression to the next and to combine the outputs afterwards (except in the 
+case of the short-circuiting operators). We evaluate the callee of a function before the arguments, 
+but the arguments before we check that the callee really is a function or class constructor.\<close>
 
 text \<open>Amongst all the other things, one of Lox's more unusual semantic features also first shows up 
 here: we have _two_ environments being used to define the meaning of an expression. One, \<rho>, is the 
@@ -143,82 +138,46 @@ primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow
 and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value list \<times> value memory \<times> output) set" where
   "denote\<^sub>e (Literal l) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. 
-        \<Sigma> = (denote\<^sub>l l, \<sigma>, empty_output) }"
+    { (denote\<^sub>l l, \<sigma>, empty_output) }"
 | "denote\<^sub>e (Variable x) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<alpha> \<nu>.
-        (\<gamma> ++ \<rho>) (id_name x) = Some \<alpha> \<and>
-        \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> \<and>
-        \<Sigma> = (\<nu>, \<sigma>, empty_output) } \<union> 
-    { \<Sigma>. 
-        (\<gamma> ++ \<rho>) (id_name x) = None \<and>
-        \<Sigma> = fail (UndefinedVariable (id_name x), id_line x) }"
+    (case (\<gamma> ++ \<rho>) (id_name x) of
+      Some \<alpha> \<Rightarrow> { (\<nu>, \<sigma>, empty_output) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> }
+    | None \<Rightarrow> { fail (UndefinedVariable (id_name x), id_line x) })"
 | "denote\<^sub>e (Unop line op e) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<nu> \<sigma>' \<omega> \<nu>'. 
-        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        Inl \<nu>' = denote\<^sub>u op line \<nu> \<and>
-        \<Sigma> = (\<nu>', \<sigma>', \<omega>) } \<union>
-    { \<Sigma>. \<exists>\<nu> \<sigma>' \<omega> \<epsilon>. 
-        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        Inr \<epsilon> = denote\<^sub>u op line \<nu> \<and>
-        \<Sigma> = \<omega> \<Oplus> fail \<epsilon> }"
+    Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+        case denote\<^sub>u op line \<nu> of
+        Inl \<nu>' \<Rightarrow> { (\<nu>', \<sigma>', \<omega>) }
+      | Inr \<epsilon> \<Rightarrow> { \<omega> \<Oplus> fail \<epsilon> })"
 | "denote\<^sub>e (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<nu>. 
-        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        Inl \<nu> = denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 \<and>
-        \<Sigma> = (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) } \<union> 
-    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<epsilon>. 
-        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        Inr \<epsilon> = denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 \<and>
-        \<Sigma> = \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon> }"
+    Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
+      Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). 
+        case denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of
+          Inl \<nu> \<Rightarrow> { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
+        | Inr \<epsilon> \<Rightarrow> { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon> }))"
 | "denote\<^sub>e (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2.  
-        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
-        Left = denote\<^sub>f op \<nu>\<^sub>1 \<and> 
-        \<Sigma> = (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) } \<union> 
-    { \<Sigma>. \<exists> \<nu>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2. 
-        (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
-        Right = denote\<^sub>f op \<nu>\<^sub>1 \<and>
-        \<Sigma> = (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }"
+    Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+        case denote\<^sub>f op \<nu>\<^sub>1 of
+          Left \<Rightarrow> { (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
+        | Right \<Rightarrow> { (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }))"
 | "denote\<^sub>e (Assign x e) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<alpha> \<nu> \<sigma>' \<omega>. 
-        Some \<alpha> = (\<gamma> ++ \<rho>) (id_name x) \<and> 
-        (\<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        \<Sigma> = (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>) } \<union> 
-    { \<Sigma>.
-        None = (\<gamma> ++ \<rho>) (id_name x) \<and>
-        \<Sigma> = fail (UndefinedVariable (id_name x), id_line x) }"
+    (case (\<gamma> ++ \<rho>) (id_name x) of
+      Some \<alpha> \<Rightarrow> Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+        { (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>) })
+    | None \<Rightarrow> { fail (UndefinedVariable (id_name x), id_line x) })"
 | "denote\<^sub>e (Call line e es) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x f \<alpha>. 
-        (VFunc (VFFunc x (length \<nu>s) f) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        ((\<gamma>, \<sigma>\<^sub>2, \<nu>s), \<Sigma>) \<in> fset f } \<union>
-    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n f \<alpha>. 
-        (VFunc (VFFunc x n f) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        n \<noteq> length \<nu>s \<and> 
-        \<Sigma> = fail (ArityMismatch n (length \<nu>s), line) } \<union> 
-    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha> y f \<alpha>' \<sigma>\<^sub>3. 
-        (VClass (VCClass x n c fs) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        Some (VFFunc y (length \<nu>s) f) = fs ''init'' \<and>
-        (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance (VCClass x n c fs) Map.empty) \<and>
-        ((\<gamma>, \<sigma>\<^sub>3, \<nu>s), \<Sigma>) \<in> fset f } \<union> 
-    { \<Sigma>. \<exists>\<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2 x n c fs \<alpha> y m f. 
-        (VClass (VCClass x n c fs) \<alpha>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        Some (VFFunc y m f) = fs ''init'' \<and>
-        m \<noteq> length \<nu>s \<and> 
-        \<Sigma> = fail (ArityMismatch m (length \<nu>s), line) } \<union> 
-    { \<Sigma>. \<exists>\<nu> \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2. 
-        (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-        (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and> 
-        \<not>callable \<nu> \<and>
-        \<Sigma> = fail (CallNotFun, line) }"
+    Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Set.bind (denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+        case \<nu> of
+          VFunc f \<alpha> \<Rightarrow> 
+            if arity f = length \<nu>s then apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)
+            else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
+        | VClass c \<alpha> \<Rightarrow> 
+            let f = the (methods c ''init'') 
+            in let (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance c Map.empty)
+            in if arity f = length \<nu>s then apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)
+               else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
+        | _ \<Rightarrow> { fail (CallNotFun, line) }))"
 
 (*
 
