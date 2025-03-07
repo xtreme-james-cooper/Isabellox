@@ -110,9 +110,9 @@ our use of the much simpler \<open>value \<times> value memory \<times> output\<
 implementation, but much more tedious to work with in Isabelle). The left-to-right aborting combine 
 operation on states implements this behaviour.\<close>
 
-fun combine_state :: "output \<Rightarrow> 'v \<times> 'v memory \<times> output \<Rightarrow> 'v \<times> 'v memory \<times> output" 
+definition combine_state :: "output \<Rightarrow> 'v \<times> 'v memory \<times> output \<Rightarrow> 'v \<times> 'v memory \<times> output" 
     (infixr "\<Oplus>" 65) where
-  "\<omega> \<Oplus> (\<nu>, \<sigma>, \<omega>') = (\<nu>, \<sigma>, \<omega> \<oplus> \<omega>')"
+  "\<omega> \<Oplus> \<Sigma> \<equiv> (case \<Sigma> of (\<nu>, \<sigma>, \<omega>') \<Rightarrow> (\<nu>, \<sigma>, \<omega> \<oplus> \<omega>'))"
 
 text \<open>We also make a generic failed state. Since, as noted, the other parts of a failed state cannot 
 further affect the output, there is no need to give them meaningful values.\<close>
@@ -251,11 +251,15 @@ text \<open>This approach to denoting \<open>while\<close>s does have its disadv
 \<open>while (true) {}\<close> and \<open>while (true) { print 1; }\<close> both receive the same denotation, \<emptyset>, even though a
 user would likely find them quite distinguishable. A more complicated semantics (a trace semantics, 
 maybe) could resolve this, but for now we just throw up our hands and declare all nonterminating 
-programs identically undefined. Nonterminating programs are hard to unit-test, anyways.\<close>
+programs identically undefined.\<close>
 
 text \<open>Denotations of declarations are not much more complicated than statements. We accumulate new 
 variable bindings in the lexical environment; we don't need to bother returning them from 
-declaration _lists_ because every time we finish a declaration list, we close the scope.\<close>
+declaration _lists_ because every time we finish a declaration list, we close the scope. Function
+declarations have to use explicit setbuilder notation in order to convert our infinite sets back to 
+the fset representation within the value.\<close>
+
+text \<open>Declaration lists \<close>
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value option \<times> value memory \<times> output) set"
@@ -286,7 +290,7 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
         if value_to_bool \<nu>
         then Set.bind (denote\<^sub>s s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
         else { (None, \<sigma>\<^sub>2, \<omega>) })
-    in \<Union> (iterate_statement (f \<gamma> \<rho>) \<sigma> ` UNIV))"
+    in \<Union> (range (iterate_statement (f \<gamma> \<rho>) \<sigma>)))"
 | "denote\<^sub>s (Block ds) \<gamma> \<rho> \<sigma> = denote\<^sub>d\<^sub>s ds \<gamma> \<rho> \<sigma>"
 
 | "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = 
