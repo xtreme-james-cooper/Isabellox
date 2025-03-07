@@ -60,7 +60,7 @@ datatype "value" =
   | VNum double
   | VStr string
   | VFunc (as_function: "function") addr
-  | VClass "class" addr
+  | VClass (as_class: "class") addr
   | VInstance "class" (fields: "string \<rightharpoonup> addr") addr
 and "function" = 
   VFFunc (func_name: string) (arity: nat) 
@@ -84,14 +84,14 @@ text \<open>Values will also need to be be printed. Since there's no good way to
 (like most languages) doesn't bother to try, and our unusual representation doesn't become an 
 issue.\<close>
 
-primrec print_value :: "value \<Rightarrow> string" where
-  "print_value VNil = ''nil''"
-| "print_value (VBool b) = (if b then ''true'' else ''false'')"
-| "print_value (VNum d) = double_to_string d"
-| "print_value (VStr s) = s"
-| "print_value (VFunc f _) = func_name f"
-| "print_value (VClass c _) = class_name c"
-| "print_value (VInstance c _ _) = class_name c @ '' instance''"
+primrec value_to_string :: "value \<Rightarrow> string" where
+  "value_to_string VNil = ''nil''"
+| "value_to_string (VBool b) = (if b then ''true'' else ''false'')"
+| "value_to_string (VNum d) = double_to_string d"
+| "value_to_string (VStr s) = s"
+| "value_to_string (VFunc f _) = func_name f"
+| "value_to_string (VClass c _) = class_name c"
+| "value_to_string (VInstance c _ _) = class_name c @ '' instance''"
 
 text \<open>We need a \<open>value_to_bool\<close> predicate, for boolean tests: the language considers nil and false 
 to be falsy, everything else truthy.\<close>
@@ -149,8 +149,8 @@ lemma lte_value_refl [simp]: "v \<sqsubseteq>\<^sub>v v"
 and lte_function_refl [simp]: "f \<sqsubseteq>\<^sub>f f"
   by (induction v and f) (simp_all add: option.rel_sel domIff)
 
-lemma lte_value_antisym [elim]: "v\<^sub>1 \<sqsubseteq>\<^sub>v v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>v v\<^sub>1 \<Longrightarrow> v\<^sub>1 = v\<^sub>2"
-and lte_function_antisym [elim]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Longrightarrow> f\<^sub>2 \<sqsubseteq>\<^sub>f f\<^sub>1 \<Longrightarrow> f\<^sub>1 = f\<^sub>2"
+lemma lte_value_antisym [dest, consumes 2]: "v\<^sub>1 \<sqsubseteq>\<^sub>v v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>v v\<^sub>1 \<Longrightarrow> v\<^sub>1 = v\<^sub>2"
+and lte_function_antisym [dest, consumes 2]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Longrightarrow> f\<^sub>2 \<sqsubseteq>\<^sub>f f\<^sub>1 \<Longrightarrow> f\<^sub>1 = f\<^sub>2"
   by (induction v\<^sub>1 v\<^sub>2 and f\<^sub>1 f\<^sub>2 rule: lte_value_lte_function.induct)
      (simp_all add: fset_inject split: value.splits function.splits)
 
@@ -159,11 +159,19 @@ and lte_function_trans [elim]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Long
   by (induction v\<^sub>2 v\<^sub>3 and f\<^sub>2 f\<^sub>3 arbitrary: v\<^sub>1 and f\<^sub>1 rule: lte_value_lte_function.induct)
      (auto split: value.splits function.splits)
 
-text \<open>We also extend it over memories. This is easy, since we've already proven the relevant 
-properties.\<close>
+text \<open>We also extend it over memories. Proving it is a partial order then follows.\<close>
 
-abbreviation lte_value_memory :: "value memory \<Rightarrow> value memory \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<sigma>" 50) where
-  "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> lte_memory (\<sqsubseteq>\<^sub>v) \<sigma> \<sigma>'"
+abbreviation lte_memory :: "value memory \<Rightarrow> value memory \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<sigma>" 50) where
+  "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> lift_rel_memory (\<sqsubseteq>\<^sub>v) \<sigma> \<sigma>'"
+
+lemma lte_memory_refl [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>"
+  by (induction \<sigma>) (simp_all split: sum.splits)
+
+lemma lte_memory_antisym [dest, consumes 2]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1 \<Longrightarrow> \<sigma>\<^sub>1 = \<sigma>\<^sub>2"
+  by (induction \<sigma>\<^sub>1, cases \<sigma>\<^sub>2) (auto split: sum.splits)
+
+lemma lte_memory_trans [elim]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3 \<Longrightarrow> \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3"
+  by (induction \<sigma>\<^sub>1, cases \<sigma>\<^sub>2, cases \<sigma>\<^sub>3) (simp_all split: sum.splits)
 
 text \<open>And now we can define function application, which will be useful in the full semantics. It's 
 a bit messy, thanks to the complexity of the function domain, but the basic idea is: collect all the 
@@ -175,9 +183,11 @@ restricted by an underdefined value. (This is covered in more detail in Siek's p
 fun "apply" :: "function \<Rightarrow> (env \<times> value memory \<times> value list) \<Rightarrow> 
     (value \<times> value memory \<times> output) set" where
   "apply (VFFunc x a f) (\<gamma>, \<sigma>, \<nu>s) = 
-    { (\<nu>', \<sigma>', \<omega>) | \<nu>' \<sigma>' \<omega>. \<exists>\<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
-      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> list_all2 (\<sqsubseteq>\<^sub>v) \<nu>s' \<nu>s \<and> 
+    { (\<nu>', \<sigma>', \<omega>) | \<nu>' \<sigma>' \<omega> \<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
+      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> 
+      list_all2 (\<sqsubseteq>\<^sub>v) \<nu>s' \<nu>s \<and> 
       ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), (\<nu>, \<sigma>\<^sub>2, \<omega>)) \<in> fset f \<and> 
-      \<nu>' \<sqsubseteq>\<^sub>v \<nu> \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 }"
+      \<nu>' \<sqsubseteq>\<^sub>v \<nu> \<and> 
+      \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 }"
 
 end

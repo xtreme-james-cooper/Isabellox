@@ -84,9 +84,9 @@ then throw away the right's side effects if so indicated.\<close>
 
 datatype side = Left | Right
 
-primrec denote\<^sub>f :: "flow_binop \<Rightarrow> value \<Rightarrow> side" where
-  "denote\<^sub>f And l = (if value_to_bool l then Right else Left)"
-| "denote\<^sub>f Or l = (if value_to_bool l then Left else Right)"
+primrec denote\<^sub>c :: "flow_binop \<Rightarrow> value \<Rightarrow> side" where
+  "denote\<^sub>c And l = (if value_to_bool l then Right else Left)"
+| "denote\<^sub>c Or l = (if value_to_bool l then Left else Right)"
 
 text \<open>Expressions are where the complexity of our semantics suddenly jumps. Because expressions 
 include function calls, which can cause arbitrary memory effects, output, and even nontermination, 
@@ -110,7 +110,7 @@ our use of the much simpler \<open>value \<times> value memory \<times> output\<
 implementation, but much more tedious to work with in Isabelle). The left-to-right aborting combine 
 operation on states implements this behaviour.\<close>
 
-fun combine_state :: "output \<Rightarrow> value \<times> value memory \<times> output \<Rightarrow> value \<times> value memory \<times> output" 
+fun combine_state :: "output \<Rightarrow> 'v \<times> 'v memory \<times> output \<Rightarrow> 'v \<times> 'v memory \<times> output" 
     (infixr "\<Oplus>" 65) where
   "\<omega> \<Oplus> (\<nu>, \<sigma>, \<omega>') = (\<nu>, \<sigma>, \<omega> \<oplus> \<omega>')"
 
@@ -119,6 +119,18 @@ further affect the output, there is no need to give them meaningful values.\<clo
 
 definition fail :: "runtime_error \<times> nat \<Rightarrow> 'v \<times> 'v memory \<times> output" where
   "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
+
+text \<open>We also define an argument-binding utility. It of course respects our calling conventions, but
+it doesn't check that the arities match - we save that for the main semantic definitions.\<close>
+
+primrec bind_args :: "identifier list \<Rightarrow> value list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory"
+    where
+  "bind_args [] \<nu>s \<rho> \<sigma> = (\<rho>, \<sigma>)"
+| "bind_args (x # xs) \<nu>s \<rho> \<sigma> = (
+      let (\<alpha>, \<sigma>') = case value_cc (hd \<nu>s) of
+          ByValue \<Rightarrow> alloc \<sigma> (hd \<nu>s)
+        | ByReference \<alpha>' \<Rightarrow> (\<alpha>', \<sigma>)
+      in bind_args xs (tl \<nu>s) (\<rho>(id_name x \<mapsto> \<alpha>)) \<sigma>')"
 
 text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
 expect it to. The fact that we're drawing members from a set rather than simply using a 
@@ -138,8 +150,8 @@ regular lexical environment defined in the usual way, with all its names having 
 declarations preceding them in the code; it is indexes into this that the book's resolver finds. The 
 other, \<gamma> (for Global), is a _dynamic_ environment. We will not justify it here yet, but notice how 
 it is prioritized below the lexical environment in variable lookup and how it is passed into 
-function calls along with the other dynamic state (the argument values and the memory). \<open>this\<close> is 
-treated exactly like a variable; \<open>super\<close> requires a special class lookup.\<close>
+function calls along with the other dynamic state (the argument values and the memory). We also use 
+it to late-bind \<open>this\<close> in method calls. \<open>super\<close> still requires a special lookup.\<close>
 
 primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" 
 and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
@@ -164,7 +176,7 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
 | "denote\<^sub>e (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
     Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1).
       Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        case denote\<^sub>f op \<nu>\<^sub>1 of
+        case denote\<^sub>c op \<nu>\<^sub>1 of
           Left \<Rightarrow> { (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
         | Right \<Rightarrow> { (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }))"
 | "denote\<^sub>e (Assign x e) \<rho> \<gamma> \<sigma> = 
@@ -174,8 +186,7 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
     | None \<Rightarrow> { fail (UndefinedVariable (id_name x), id_line x) })"
 | "denote\<^sub>e (Call line e es) \<rho> \<gamma> \<sigma> = 
     Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Set.bind (denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        case \<nu> of
+      Set.bind (denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2). case \<nu> of
           VFunc f \<alpha> \<Rightarrow> 
             if arity f = length \<nu>s 
             then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)) (\<lambda>\<Sigma>. 
@@ -183,9 +194,9 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
             else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
         | VClass c \<alpha> \<Rightarrow> 
             let f = as_function (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
-            in let (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance c Map.empty)
+            in let (\<alpha>', \<sigma>\<^sub>3) = alloc \<sigma>\<^sub>2 (VInstance c Map.empty (next_addr \<sigma>\<^sub>2))
             in if arity f = length \<nu>s 
-               then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)) (\<lambda>\<Sigma>. 
+               then Set.bind (apply f (\<gamma>(''this'' \<mapsto> \<alpha>'), \<sigma>\<^sub>3, \<nu>s)) (\<lambda>\<Sigma>. 
                   { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
                else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
         | _ \<Rightarrow> { fail (CallNotFun, line) }))"
@@ -201,98 +212,125 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
     Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
       Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). case \<nu>\<^sub>1 of
           VInstance c f \<alpha> \<Rightarrow> 
-            let (\<alpha>', \<sigma>\<^sub>3) = case value_cc \<nu>\<^sub>2 of
-                ByValue \<Rightarrow> alloc \<sigma>\<^sub>2 \<nu>\<^sub>2
-              | ByReference \<alpha>' \<Rightarrow> (\<alpha>', \<sigma>\<^sub>2)
-            in { (\<nu>\<^sub>2, update \<sigma>\<^sub>2 \<alpha> (VInstance c (f(id_name x \<mapsto> \<alpha>')) \<alpha>), \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
+            let (f', \<sigma>\<^sub>3) = bind_args [x] [\<nu>\<^sub>2] f \<sigma>\<^sub>2
+            in { (\<nu>\<^sub>2, update \<sigma>\<^sub>2 \<alpha> (VInstance c (f') \<alpha>), \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
         | _ \<Rightarrow> { fail (FieldNotInstance, id_line x) }))"
 | "denote\<^sub>e (This line) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) ''this'' of
       Some \<alpha> \<Rightarrow> { (\<nu>, \<sigma>, empty_output) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> }
     | None \<Rightarrow> { fail (UndefinedVariable ''this'', line) })"
-| "denote\<^sub>e (Super x) \<rho> \<gamma> \<sigma> = undefined"
-
-
-(*
-
-
-    private fun visitSetExpr(
-        expr: Expr.Set,  
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        evaluate(expr.obj, globals, environment, memory, econt) { mem2, obj, s1 -> 
-            evaluate(
-                expr.value, globals, environment, mem2, extendEcont(s1, econt)
-            ) { mem3, value, s2 -> 
-                when (obj) {
-                is Value.INSTANCE -> {
-                    val updated = obj.set(expr.name.name, value.copy())
-                    val mem4 = mem3.update(updated.thisAddr, updated)
-                    cont(mem4, value, s1 + s2)
-                }
-                }
-                
-            }
-        }
-
-    private fun visitSuperExpr(
-        expr: Expr.Super, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        lookUpVariable(expr.name, globals, environment, memory, econt) { sc -> 
-            val superclass = (sc as Value.CLASS).superclass!!
-            val thisName = Name("this", 0)
-            lookUpVariableAddr(thisName, globals, environment, econt) { objAddr ->
-                superclass.findMethod(expr.method.name, objAddr)
-                    ?.let { cont(memory, it, "") } 
-                    ?: econt(
-                        "",
-                        expr.method.line, 
-                        "Undefined property '${expr.method.name}'."
-                    )
-            }
-        }
-
-
- *)
+| "denote\<^sub>e (Super x) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) ''super'' of
+      Some \<alpha> \<Rightarrow> Set.bind { \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> } (\<lambda>c.
+        { (lookup \<sigma> (the (methods (as_class c) (id_name x))), \<sigma>, empty_output) })
+    | None \<Rightarrow> { fail (UndefinedVariable ''super'', id_line x) })"
 
 | "denote\<^sub>e\<^sub>s [] \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. 
-        \<Sigma> = ([], \<sigma>, empty_output) }"
+    { ([], \<sigma>, empty_output) }"
 | "denote\<^sub>e\<^sub>s (e # es) \<rho> \<gamma> \<sigma> = 
-    { \<Sigma>. \<exists>\<nu> \<sigma>\<^sub>1 \<omega>\<^sub>1 \<nu>s \<sigma>\<^sub>2 \<omega>\<^sub>2. 
-      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<in> denote\<^sub>e e \<rho> \<gamma> \<sigma> \<and> 
-      (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<in> denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1 \<and>
-      \<Sigma> = (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }"
+    Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Set.bind (denote\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+        { (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
 
-primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" where
-  "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = denote\<^sub>e e \<gamma> \<rho> \<sigma>"
+text \<open>The denotation of statements is also fairly simple, with the notable exception of \<open>while\<close>. As 
+usual in imperative denotational semantics, this is where much of the challenge lies. Complicating 
+matters for us specifically is that our statement denotations aren't simply \<open>state \<Rightarrow> state\<close> 
+functions, so naively applying the fixpoint construction doesn't work. Instead, we have an
+\<open>env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value option \<times> value memory \<times> output) set\<close>, like with expressions
+(except that the value returned is optional, since statements don't usually evaluate to values but 
+can early \<open>return\<close> one). Making a fixpoint out of this isn't impossible, but does require a helper 
+method, \<open>iterate_statement\<close>, to handle shuffling the components of the state around.\<close>
 
-primrec denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value \<times> value memory \<times> output) set" where
-  "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = denote\<^sub>s s \<gamma> \<rho> \<sigma>"
+primrec iterate_statement :: "(value memory \<Rightarrow> (value option \<times> value memory \<times> output) set) \<Rightarrow> 
+    value memory \<Rightarrow> nat \<Rightarrow> (value option \<times> value memory \<times> output) set" where
+  "iterate_statement f \<sigma> 0 = { (None, \<sigma>, empty_output) }"
+| "iterate_statement f \<sigma> (Suc n) = 
+    Set.bind (iterate_statement f \<sigma> n) (\<lambda>(\<nu>, \<sigma>', \<omega>). case \<nu> of
+      Some \<nu> \<Rightarrow> { (Some \<nu>, \<sigma>', \<omega>) }
+    | None \<Rightarrow> f \<sigma>')"
 
-primrec denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value \<times> value memory \<times> output" 
-    where
-  "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = (VNil, \<sigma>, empty_output)"
+text \<open>This approach to denoting \<open>while\<close>s does have its disadvantages, however. In particular, 
+\<open>while (true) {}\<close> and \<open>while (true) { print 1; }\<close> both receive the same denotation, \<emptyset>, even though a
+user would likely find them quite distinguishable. A more complicated semantics (a trace semantics, 
+maybe) could resolve this, but for now we just throw up our hands and declare all nonterminating 
+programs identically undefined. Nonterminating programs are hard to unit-test, anyways.\<close>
 
-primrec denote\<^sub>p :: "prog \<Rightarrow> output" where
-  "denote\<^sub>p (Program ds) = (case denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem of 
-      (\<sigma>, \<nu>, \<omega>) \<Rightarrow> \<omega>)"
+text \<open>Denotations of declarations are not much more complicated than statements. We accumulate new 
+variable bindings in the lexical environment; we don't need to bother returning them from 
+declaration _lists_ because every time we finish a declaration list, we close the scope.\<close>
+
+primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+    (value option \<times> value memory \<times> output) set"
+and denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+    (value option \<times> env \<times> value memory \<times> output) set"
+and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+    (value option \<times> value memory \<times> output) set" 
+and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow> addr \<Rightarrow> value set" where
+  "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+      { (None, \<sigma>', \<omega>) })"
+| "denote\<^sub>s (Print e) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+      { (None, \<sigma>', SuccessOut (value_to_string \<nu> @ ''\<newline>'') \<oplus> \<omega>) })"
+| "denote\<^sub>s (Return line b e) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+      { (Some \<nu>, \<sigma>', \<omega>) })"
+| "denote\<^sub>s (If e s\<^sub>1 s\<^sub>2) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
+      if value_to_bool \<nu>
+      then Set.bind (denote\<^sub>s s\<^sub>1 \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). 
+        { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
+      else Set.bind (denote\<^sub>s s\<^sub>2 \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). 
+        { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>') }))"
+| "denote\<^sub>s (While e s) \<gamma> \<rho> \<sigma> = (
+    let f = \<lambda>\<gamma> \<rho> \<sigma>.
+      Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
+        if value_to_bool \<nu>
+        then Set.bind (denote\<^sub>s s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
+        else { (None, \<sigma>\<^sub>2, \<omega>) })
+    in \<Union> (iterate_statement (f \<gamma> \<rho>) \<sigma> ` UNIV))"
+| "denote\<^sub>s (Block ds) \<gamma> \<rho> \<sigma> = denote\<^sub>d\<^sub>s ds \<gamma> \<rho> \<sigma>"
+
+| "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>s s \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+      { (\<nu>, \<rho>, \<sigma>', \<omega>) })"
+| "denote\<^sub>d (VarDecl x e) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
+      let (\<alpha>, \<sigma>\<^sub>3) = case value_cc \<nu> of
+          ByValue \<Rightarrow> alloc \<sigma>\<^sub>2 \<nu>
+        | ByReference \<alpha>' \<Rightarrow> alloc_ptr \<sigma>\<^sub>2 \<alpha>'
+      in { (None, \<rho>(id_name x \<mapsto> \<alpha>), \<sigma>\<^sub>3, \<omega>) })"
+| "denote\<^sub>d (FunDecl x f) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>f f (id_name x) \<rho> (next_addr \<sigma>)) (\<lambda>f. 
+      let (\<alpha>, \<sigma>') = alloc \<sigma> f
+      in { (None, \<rho>(id_name x \<mapsto> \<alpha>), \<sigma>', empty_output ) })"
+
+| "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = 
+    { (None, \<sigma>, empty_output) }"
+| "denote\<^sub>d\<^sub>s (d # ds) \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>d d \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<rho>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
+        Some \<nu>' \<Rightarrow> { (Some \<nu>', \<sigma>\<^sub>1, \<omega>\<^sub>1) }
+      | None \<Rightarrow> Set.bind (denote\<^sub>d\<^sub>s ds \<gamma> \<rho>\<^sub>1 \<sigma>\<^sub>1) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+          { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
+
+| "denote\<^sub>f (Function args ds) x \<rho> \<alpha> = 
+    { VFunc (VFFunc x (length args) f) \<alpha> | f. 
+      \<forall>((\<gamma>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset f. 
+        let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
+        in (Some \<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>d\<^sub>s ds \<gamma> \<rho>' \<sigma>\<^sub>1 }"
+
+primrec denote\<^sub>p :: "prog \<Rightarrow> output set" where
+  "denote\<^sub>p (Program ds) = 
+    Set.bind (denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem) (\<lambda>(\<sigma>, \<nu>, \<omega>). { \<omega> })"
 
 definition lox_denotation :: "program \<Rightarrow> string \<times> string" where
   "lox_denotation p \<equiv> (
     let p' = abstract\<^sub>p p
     in let res_err = resolve\<^sub>p p'
-    in if res_err \<noteq> '''' then ('''', res_err) else case denote\<^sub>p p' of
-        SuccessOut s \<Rightarrow> (s, '''')
-      | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))"
+    in let \<omega>s = denote\<^sub>p p'  
+    in if res_err \<noteq> '''' then ('''', res_err) 
+       else if \<omega>s = {} then ('''', ''Failure: nontermination'')
+       else case the_elem \<omega>s of
+          SuccessOut s \<Rightarrow> (s, '''')
+        | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))"
 
 (*
 
@@ -365,30 +403,6 @@ object Interpreter {
                     cont(globals, mem2, s) 
                 }
         }
-
-    private fun executeBlock(
-        decls: List<Decl>, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory, 
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, Value?, String) -> Unit
-    ): Unit = 
-        if (decls.size == 0) 
-            cont(environment, memory, null, "")
-        else {
-            executeDeclaration(
-                decls.first(), globals, environment, memory, econt
-            ) { env, mem2, value, s1 ->
-                if (value == null) 
-                    executeBlock(
-                        decls.drop(1), globals, env, mem2, extendEcont(s1, econt)
-                    ) { env2, mem3, v2, s2 ->
-                        cont(env2, mem3, v2, s1 + s2)
-                    }
-                else 
-                    cont(env, mem2, value, s1)
-            } 
         }
 
     private fun executeDeclaration(
@@ -400,23 +414,12 @@ object Interpreter {
         cont: (Environment, Memory, Value?, String) -> Unit
     ): Unit =
         when (decl) {
-            is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value, s ->
-                    val (addr, mem3) = mem2.alloc(value.copy())
-                    cont(environment + (decl.name.name to addr), mem3, null, s)
-                }
             is Decl.Class -> 
                 visitClassDecl(
                     decl, globals, environment, memory, false, econt
                 ) { _, env, mem2, s -> 
                     cont(env, mem2, null, s) 
                 } 
-            is Decl.Function -> {
-                val addr = memory.next()
-                val env = environment + (decl.name.name to addr)
-                val (_, mem2) = memory.alloc(makeFunction(decl, env))
-                cont(env, mem2, null, "")
-            }
             is Decl.Statement -> 
                 executeStatement(decl.stmt, globals, environment, memory, econt, cont)
         }
@@ -497,22 +500,6 @@ object Interpreter {
             Pair(envMem.first + (pa.first.name to addr), mem2)
         }
 
-    private fun makeFunction(
-        declaration: Decl.Function, 
-        closure: Environment
-    ): Value.FUNCTION =
-        Value.FUNCTION(
-            "<fn ${declaration.name.name}>"
-        ) { line, globals, memory, arguments, econt, cont ->
-            checkArgs(line, arguments, declaration.params, econt) { _ ->
-                val (environment, mem2) = bindArgs(closure, memory, arguments, declaration.params)
-                executeBlock(
-                    declaration.body, globals, environment, mem2, econt
-                ) { env, mem3, value, s -> 
-                    cont(mem3, value ?: Value.NIL, s)
-                }
-            }
-        }
 
     private fun makeMethod(
         declaration: Decl.Function, 
@@ -540,181 +527,6 @@ object Interpreter {
                 }
             }
         }
-
-    private fun executeStatement(
-        stmt: Stmt, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory, 
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, Value?, String) -> Unit
-    ): Unit {
-        return when (stmt) {
-            is Stmt.Expression -> 
-                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, _, s -> 
-                    cont(environment, mem2, null, s)
-                }
-            is Stmt.Print ->
-                evaluate(stmt.expression, globals, environment, memory, econt) { mem2, result, s -> 
-                    cont(environment, mem2, null, s + result.printed + "\n")
-                }
-            is Stmt.Block -> 
-                executeBlock(
-                    stmt.statements, globals, environment, memory, econt
-                ) { _, mem2, value, s ->
-                    cont(environment, mem2, value, s)
-                }
-            is Stmt.If -> visitIfStmt(stmt, globals, environment, memory, econt, cont)
-            is Stmt.While -> visitWhileStmt(stmt, globals, environment, memory, econt, cont)
-            is Stmt.Return -> 
-                stmt.value?.let { 
-                    evaluate(it, globals, environment, memory, econt) { mem2, value, s ->
-                        cont(environment, mem2, value, s)
-                    } 
-                } ?: cont(environment, memory, Value.NIL, "")
-        }
-    }
-
-    private fun visitIfStmt(
-        stmt: Stmt.If, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory, 
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, Value?, String) -> Unit
-    ): Unit =
-        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond, s1 -> 
-            if (isTruthy(cond))
-                executeStatement(
-                    stmt.thenBranch, globals, environment, mem2, extendEcont(s1, econt)
-                ) { env, mem3, v, s2 ->
-                    cont(env, mem3, v, s1 + s2)
-                }
-            else
-                executeStatement(
-                    stmt.elseBranch, globals, environment, mem2, extendEcont(s1, econt)
-                ) { env, mem3, v, s2 ->
-                    cont(env, mem3, v, s1 + s2)
-                }
-        }
-
-    private fun visitWhileStmt(
-        stmt: Stmt.While, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory, 
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, Value?, String) -> Unit
-    ): Unit =
-        evaluate(stmt.condition, globals, environment, memory, econt) { mem2, cond, s1 -> 
-            if (isTruthy(cond))
-                executeStatement(
-                    stmt.body, globals, environment, mem2, extendEcont(s1, econt)
-                ) { _, mem3, value, s2 -> 
-                    if (value != null) cont(environment, mem3, value, s1 + s2)
-                    else visitWhileStmt(
-                        stmt, globals, environment, mem3, extendEcont(s1 + s2, econt)
-                    ) { env, mem4, v2, s3 ->
-                        cont(env, mem4, v2, s1 + s2 + s3)
-                    }
-                }
-            else
-                cont(environment, mem2, null, s1)
-        }
-
-    private fun evaluate(
-        expr: Expr, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Memory, Value, String) -> Unit
-    ): Unit =
-        when (expr) {
-            is Expr.Get -> visitGetExpr(expr, globals, environment, memory, econt, cont)
-            is Expr.Set -> visitSetExpr(expr, globals, environment, memory, econt, cont)
-            is Expr.This -> 
-                lookUpVariable(expr.name, globals, environment, memory, econt) { 
-                    cont(memory, it, "") 
-                }
-            is Expr.Super -> visitSuperExpr(expr, globals, environment, memory, econt, cont)
-        }
-
-
-        }
-
-
-    private fun lookUpVariableAddr(
-        name: Name, 
-        globals: Environment, 
-        environment: Environment,
-        econt: (String, Int, String) -> Unit,
-        cont: (Addr) -> Unit
-    ): Unit =
-        environment[name.name]?.let { cont(it) } 
-            ?: globals[name.name]?.let { cont(it) }
-            ?: econt("", name.line, "Undefined variable '${name.name}'.")
-
-    private fun lookUpVariable(
-        name: Name, 
-        globals: Environment, 
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Value) -> Unit
-    ): Unit =
-        lookUpVariableAddr(name, globals, environment, econt) { 
-            cont(memory.getValue(it))
-        }
-
-    private fun extendEcont(
-        s: String, 
-        econt: (String, Int, String) -> Unit
-    ): (String, Int, String) -> Unit =
-        { s2, line, message -> econt(s + s2, line, message) }
-
-}
-
-*)
-
-(* 
-
-sealed class Value(val printed: String) {
-    ): Value(name)
-    data class CLASS(
-        val name: String,
-        val arity: Int,
-        val superclass: CLASS?,
-        val methods: Map<String, CLASS.METHOD>
-    ) : Value(name) {
-        data class METHOD(
-            val name: String,
-            val arity: Int, 
-            val call: 
-                (Addr, Int, Environment, Memory, List<Value>, 
-                (String, Int, String) -> Unit, (Memory, Value, String) -> Unit) -> Unit
-        ) {
-            fun bind(instance: Addr): FUNCTION = 
-                FUNCTION(name) { line, globals, memory, args, econt, cont -> 
-                    call(instance, line, globals, memory, args, econt, cont) 
-                }
-        }
-
-    }
-    data class INSTANCE(
-        val klass: CLASS, 
-        val thisAddr: Addr, 
-        val fields: Map<String, Value>
-    ): Value(klass.name + " instance") {
-
-        fun get(name: String, line: Int): Value? =
-            fields[name] ?: klass.findMethod(name, thisAddr)
-
-        fun set(name: String, value: Value): Value.INSTANCE = 
-            INSTANCE(klass, thisAddr, fields + (name to value))
-
-        override fun copy(): Value = POINTER(thisAddr)
-    }
 
 *)
 

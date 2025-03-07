@@ -37,7 +37,7 @@ datatype value\<^sub>I =
   | IBool bool
   | INum double
   | IStr string
-  | IFunc function\<^sub>I addr
+  | IFunc (as_ifunction: function\<^sub>I) addr
   | IClass class\<^sub>I addr
   | IInstance class\<^sub>I (ifields: "string \<rightharpoonup> addr") addr
 
@@ -135,6 +135,11 @@ every evaluation step. When we finally extract this to code we will initialize t
 \<open>max_int\<close> in the secure knowledge that no test program will ever exhaust that, and storage and 
 operations with 2^64 are as cheap as with 1 on real hardware.\<close>
 
+text \<open>All that said, though, the interpreter is close to a one-to-one translation of the 
+denotation. \<open>Set.bind\<close> is replaced with \<open>Option.bind\<close>, and \<open>{ ... }\<close> is replaced with \<open>Some\<close>, and 
+the rest mostly follows. Variable lookup is simpler, because we don't need to return a 
+downwardly-closed set, but function calls are harder, because we need to evaluate the body again.\<close>
+
 fun interpret\<^sub>e :: "nat \<Rightarrow> expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value\<^sub>I memory \<rightharpoonup> value\<^sub>I \<times> value\<^sub>I memory \<times> output" 
 and interpret\<^sub>e\<^sub>s :: "nat \<Rightarrow> expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value\<^sub>I memory \<rightharpoonup> 
     value\<^sub>I list \<times> value\<^sub>I memory \<times> output" where
@@ -143,63 +148,52 @@ and interpret\<^sub>e\<^sub>s :: "nat \<Rightarrow> expr list \<Rightarrow> env 
 | "interpret\<^sub>e (Suc g) (Variable x) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
       Some \<alpha> \<Rightarrow> Some (lookup \<sigma> \<alpha>, \<sigma>, empty_output)
     | None \<Rightarrow> Some (fail (UndefinedVariable (id_name x), id_line x)))"
-(*
 | "interpret\<^sub>e (Suc g) (Unop line op e) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-        case denote\<^sub>u op line \<nu> of
-        Inl \<nu>' \<Rightarrow> { (\<nu>', \<sigma>', \<omega>) }
-      | Inr \<epsilon> \<Rightarrow> { \<omega> \<Oplus> fail \<epsilon> })"
+      Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+        case interpret\<^sub>u op line \<nu> of
+          Inl \<nu>' \<Rightarrow> Some (\<nu>', \<sigma>', \<omega>)
+        | Inr \<epsilon> \<Rightarrow> Some (\<omega> \<Oplus> fail \<epsilon>))"
 | "interpret\<^sub>e (Suc g) (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
-      Set.bind (interpret\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). 
-        case denote\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of
-          Inl \<nu> \<Rightarrow> { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
-        | Inr \<epsilon> \<Rightarrow> { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon> }))"
+    Option.bind (interpret\<^sub>e g e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
+      Option.bind (interpret\<^sub>e g e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). 
+        case interpret\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of
+          Inl \<nu> \<Rightarrow> Some (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)
+        | Inr \<epsilon> \<Rightarrow> Some (\<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon>)))"
 | "interpret\<^sub>e (Suc g) (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Set.bind (interpret\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        case denote\<^sub>f op \<nu>\<^sub>1 of
-          Left \<Rightarrow> { (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
-        | Right \<Rightarrow> { (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }))"
+    Option.bind (interpret\<^sub>e g e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Option.bind (interpret\<^sub>e g e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+        case interpret\<^sub>f op \<nu>\<^sub>1 of
+          Left \<Rightarrow> Some (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1)
+        | Right \<Rightarrow> Some (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2)))"
 | "interpret\<^sub>e (Suc g) (Assign x e) \<rho> \<gamma> \<sigma> = 
     (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> Set.bind (interpret\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-        { (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>) })
-    | None \<Rightarrow> { fail (UndefinedVariable (id_name x), id_line x) })"
+      Some \<alpha> \<Rightarrow> Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
+        Some (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>))
+    | None \<Rightarrow> Some (fail (UndefinedVariable (id_name x), id_line x)))"
 | "interpret\<^sub>e (Suc g) (Call line e es) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Set.bind (interpret\<^sub>e\<^sub>s es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+    Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Option.bind (interpret\<^sub>e\<^sub>s g es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
         case \<nu> of
-          VFunc f \<alpha> \<Rightarrow> 
-            if arity f = length \<nu>s 
-            then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)) (\<lambda>\<Sigma>. 
+          IFunc f \<alpha> \<Rightarrow> 
+            if iarity f = length \<nu>s 
+            then Option.bind (apply f (\<gamma>(''this'' \<mapsto> \<alpha>'), \<sigma>\<^sub>2, \<nu>s)) (\<lambda>\<Sigma>. 
               { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
-            else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
-        | VClass c \<alpha> \<Rightarrow> 
-            let f = as_function (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
+            else { fail (ArityMismatch (iarity f) (length \<nu>s), line) }
+        | IClass c \<alpha> \<Rightarrow> 
+            let f = as_ifunction (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
             in let (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance c Map.empty)
             in if arity f = length \<nu>s 
                then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)) (\<lambda>\<Sigma>. 
                   { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
-               else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
+               else { fail (ArityMismatch (iarity f) (length \<nu>s), line) }
         | _ \<Rightarrow> { fail (CallNotFun, line) }))"
-| "interpret\<^sub>e (Suc g) (Get line e x) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>). case \<nu> of
-      VInstance c f \<alpha> \<Rightarrow> (case f (id_name x) of
-          Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
-        | None \<Rightarrow> (case find_method (id_name x) c of 
-            Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
-          | None \<Rightarrow> { fail (UndefinedProp (id_name x), line) }))
-    | _ \<Rightarrow> { fail (PropNotInstance, line) })"
-| "interpret\<^sub>e (Suc g) (Set e\<^sub>1 x e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    Set.bind (interpret\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
-      Set.bind (interpret\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). case \<nu>\<^sub>1 of
-          VInstance c f \<alpha> \<Rightarrow> undefined 
-        | _ \<Rightarrow> { fail (FieldNotInstance, id_line x) }))"
-| "interpret\<^sub>e (Suc g) (This line) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) ''this'' of
-      Some \<alpha> \<Rightarrow> { (\<nu>, \<sigma>, empty_output) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma> \<alpha> }
-    | None \<Rightarrow> { fail (UndefinedVariable ''this'', line) })"
-| "interpret\<^sub>e (Suc g) (Super x) \<rho> \<gamma> \<sigma> = undefined"
-*)
+
+| "interpret\<^sub>e\<^sub>s 0 [] \<rho> \<gamma> \<sigma> = None"
+| "interpret\<^sub>e\<^sub>s (Suc g) [] \<rho> \<gamma> \<sigma> = Some ([], \<sigma>, empty_output)"
+| "interpret\<^sub>e\<^sub>s (Suc g) (e # es) \<rho> \<gamma> \<sigma> = 
+    Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
+      Option.bind (interpret\<^sub>e\<^sub>s g es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+        Some (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)))"
+
 
 end

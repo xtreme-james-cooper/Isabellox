@@ -94,17 +94,13 @@ lemma alloc_valid_pointer [simp]: "alloc \<sigma> \<nu> = (\<alpha>, \<sigma>') 
 lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_pointer \<sigma> \<alpha> \<Longrightarrow> valid_memory (update \<sigma> \<alpha> \<nu>)"
   by (induction \<sigma>) (simp_all split: sum.splits addr.splits)
 
-text \<open>We're not quite done: we need a variant of \<open>alloc\<close> that allows you to store its own location 
-in a value. This will enable us to define pointer-equality later.\<close>
+text \<open>We're not quite done: we need a function that tells us what the next address allocated will 
+be, for use in allocating reference types that know their own location.\<close>
 
-primrec alloc_own_addr :: "'v memory \<Rightarrow> (addr \<Rightarrow> 'v) \<Rightarrow> addr \<times> 'v memory" where
-  "alloc_own_addr (Mem hm mem) f = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inl (f (Addr hm)))))"
+primrec next_addr :: "'v memory \<Rightarrow> addr" where
+  "next_addr (Mem hm mem) = Addr hm"
 
-lemma alloc_own_addr_valid [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> valid_memory \<sigma> \<Longrightarrow> 
-    valid_memory \<sigma>'"
-  by (induction \<sigma>) (auto split: sum.splits)
-
-lemma alloc_own_addr_valid_pointer [simp]: "alloc_own_addr \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> valid_pointer \<sigma>' \<alpha>"
+lemma next_addr_valid_pointer [elim]: "alloc \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> next_addr \<sigma> = \<alpha>"
   by (induction \<sigma>) (auto split: sum.splits)
 
 text \<open>And a way of allocating a pointer, for by-reference types. We cannot yet prove validity 
@@ -114,23 +110,15 @@ we cannot yet express.\<close>
 primrec alloc_ptr :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> 'v memory" where
   "alloc_ptr (Mem hm mem) \<alpha> = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inr \<alpha>)))"
 
-text \<open>We also define a way of extending partial orders on values to partial orders on memories. In 
-the next section we'll explain why we need this.\<close>
+(* TODO *)
 
-fun lte_memory :: "('v \<Rightarrow> 'v \<Rightarrow> bool) \<Rightarrow> 'v memory \<Rightarrow> 'v memory \<Rightarrow> bool" where
-  "lte_memory ord (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of
+text \<open>We also define a way of extending relations on values to relations on memories. In the next 
+section we'll explain why we need this.\<close>
+
+fun lift_rel_memory :: "('v \<Rightarrow> 'v \<Rightarrow> bool) \<Rightarrow> 'v memory \<Rightarrow> 'v memory \<Rightarrow> bool" where
+  "lift_rel_memory ord (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of
       (Inl \<nu>, Inl \<nu>') \<Rightarrow> ord \<nu> \<nu>'
     | (Inr \<alpha>', Inr \<alpha>'') \<Rightarrow> \<alpha>' = \<alpha>''
     | _ \<Rightarrow> False))"
-
-lemma lte_memory_refl [simp]: "\<forall>\<nu>. ord \<nu> \<nu> \<Longrightarrow> lte_memory ord \<sigma> \<sigma>"
-  by (induction \<sigma>) (simp_all split: sum.splits)
-
-lemma lte_memory_antisym [elim]: "lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> lte_memory ord \<sigma>\<^sub>2 \<sigma>\<^sub>1 \<Longrightarrow> \<sigma>\<^sub>1 = \<sigma>\<^sub>2"
-  by (induction ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lte_memory.induct) (simp_all split: sum.splits)
-
-lemma lte_memory_trans [elim]: "lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> lte_memory ord \<sigma>\<^sub>2 \<sigma>\<^sub>3 \<Longrightarrow> 
-    lte_memory ord \<sigma>\<^sub>1 \<sigma>\<^sub>3"
-  by (induction ord \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lte_memory.induct, cases \<sigma>\<^sub>3) (simp_all split: sum.splits)
 
 end
