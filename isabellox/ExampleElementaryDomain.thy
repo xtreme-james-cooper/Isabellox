@@ -161,43 +161,87 @@ proof (induction e arbitrary: \<nu>\<^sub>1 \<nu>\<^sub>2 \<rho>)
 qed (auto split: option.splits)
 
 text \<open>To try out the semantics a bit, we now define a big-step operational semantics for the lambda 
-calculus and prove the equivalence of the two semantics. We define the big-step values with 
-functions as closures over the environment.\<close>
+calculus and prove the equivalence of the two semantics. The operational semantics will use 
+substitution, so we have to define the usual helpers for capture-avoidance.\<close>
 
-datatype opval\<^sub>\<Lambda> = 
-  OVBase\<^sub>\<Lambda> int
-  | OVFun\<^sub>\<Lambda> string expr\<^sub>\<Lambda> "string \<rightharpoonup> opval\<^sub>\<Lambda>"
+primrec vars\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string set" where
+  "vars\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = {}"
+| "vars\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = {x}"
+| "vars\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = insert x (vars\<^sub>\<Lambda> e)"
+| "vars\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = vars\<^sub>\<Lambda> e\<^sub>1 \<union> vars\<^sub>\<Lambda> e\<^sub>2"
 
-text \<open>We can denote these values easily.\<close>
+fun swap_var\<^sub>\<Lambda> :: "string \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
+  "swap_var\<^sub>\<Lambda> x' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
+| "swap_var\<^sub>\<Lambda> x' x (Var\<^sub>\<Lambda> y) = Var\<^sub>\<Lambda> (if x = y then x' else y)"
+| "swap_var\<^sub>\<Lambda> x' x (Lam\<^sub>\<Lambda> y e) = Lam\<^sub>\<Lambda> y (if x = y then e else swap_var\<^sub>\<Lambda> x' x e)"
+| "swap_var\<^sub>\<Lambda> x' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (swap_var\<^sub>\<Lambda> x' x e\<^sub>1) (swap_var\<^sub>\<Lambda> x' x e\<^sub>2)"
 
-primrec denotev\<^sub>\<Lambda> :: "opval\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda> set" where
-  "denotev\<^sub>\<Lambda> (OVBase\<^sub>\<Lambda> k) = { VBase\<^sub>\<Lambda> k }"
-| "denotev\<^sub>\<Lambda> (OVFun\<^sub>\<Lambda> x e \<rho>) = { VFun\<^sub>\<Lambda> (denote\<^sub>\<Lambda> e (map_option denotev\<^sub>\<Lambda> \<circ> \<rho>)) }"
+lemma size_swap_var\<^sub>\<Lambda> [simp]: "size (swap_var\<^sub>\<Lambda> x' x e) = size e"
+  by (induction e) simp_all
 
-inductive evaluate :: "(string \<rightharpoonup> opval\<^sub>\<Lambda>) \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> opval\<^sub>\<Lambda> \<Rightarrow> bool" (infix "\<turnstile> _ \<Down>\<^sub>\<Lambda>" 50) where
-  ev_con\<^sub>\<Lambda>: "\<rho> \<turnstile> Con\<^sub>\<Lambda> k \<Down>\<^sub>\<Lambda> OVBase\<^sub>\<Lambda> k"
-| ev_app\<^sub>\<Lambda>: "\<rho> \<turnstile> e\<^sub>1 \<Down>\<^sub>\<Lambda> OVFun\<^sub>\<Lambda> x e\<^sub>1' \<rho>' \<Longrightarrow> \<rho> \<turnstile> e\<^sub>2 \<Down>\<^sub>\<Lambda> \<nu>\<^sub>2 \<Longrightarrow> \<rho>'(x \<mapsto> \<nu>\<^sub>2) \<turnstile> e\<^sub>1' \<Down>\<^sub>\<Lambda> \<nu> \<Longrightarrow> 
-    \<rho> \<turnstile> App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2 \<Down>\<^sub>\<Lambda> \<nu>"
-| ev_lam\<^sub>\<Lambda>: "\<rho> \<turnstile> Lam\<^sub>\<Lambda> x e \<Down>\<^sub>\<Lambda> OVFun\<^sub>\<Lambda> x e \<rho>"
+fun subst\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
+  "subst\<^sub>\<Lambda> e' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
+| "subst\<^sub>\<Lambda> e' x (Var\<^sub>\<Lambda> y) = (if x = y then e' else Var\<^sub>\<Lambda> y)"
+| "subst\<^sub>\<Lambda> e' x (Lam\<^sub>\<Lambda> y e) = (
+      let z = SOME z. z \<noteq> x \<and> z \<notin> vars\<^sub>\<Lambda> e' \<and> z \<notin> vars\<^sub>\<Lambda> e
+      in Lam\<^sub>\<Lambda> z (subst\<^sub>\<Lambda> e' x (swap_var\<^sub>\<Lambda> z y e)))"
+| "subst\<^sub>\<Lambda> e' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) (subst\<^sub>\<Lambda> e' x e\<^sub>2)"
+
+text \<open>With our capture-avoiding \<open>subst\<^sub>\<Lambda>\<close> in hand, the evaluation relation is simple.\<close>
+
+inductive evaluate\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> bool" (infix "\<Down>\<^sub>\<Lambda>" 50) where
+  ev_con\<^sub>\<Lambda>: "Con\<^sub>\<Lambda> k \<Down>\<^sub>\<Lambda> Con\<^sub>\<Lambda> k"
+| ev_app\<^sub>\<Lambda>: "e\<^sub>1 \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e\<^sub>1' \<Longrightarrow> e\<^sub>2 \<Down>\<^sub>\<Lambda> e\<^sub>2' \<Longrightarrow> subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1' \<Down>\<^sub>\<Lambda> e \<Longrightarrow> App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2 \<Down>\<^sub>\<Lambda> e"
+| ev_lam\<^sub>\<Lambda>: "Lam\<^sub>\<Lambda> x e \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e"
+
+text \<open>Before we can show its equivalence to the denotational semantics, we need to prove some lemmas
+about the denotation of the operations first. Swapping variables in the expression is the same as 
+swapping them the other way in the environment.\<close>
+
+lemma swap_var\<^sub>\<Lambda>_lemma [simp]: "x \<noteq> y \<Longrightarrow> (\<rho>(y \<mapsto> \<nu>\<^sub>1))(x := \<rho> z) = \<rho>(x := \<rho> z)(y \<mapsto> \<nu>\<^sub>1)"
+  by auto
+
+lemma denote\<^sub>\<Lambda>_swap_var\<^sub>\<Lambda> [simp]: "x' \<notin> vars\<^sub>\<Lambda> e \<Longrightarrow> 
+    denote\<^sub>\<Lambda> (swap_var\<^sub>\<Lambda> x' x e) \<rho> = denote\<^sub>\<Lambda> e (\<rho>(x := \<rho> x'))"
+  by (induction e arbitrary: \<rho>) simp_all
+
+text \<open>The denotation of a substitution is the same as substituting into the environment.\<close>
+
+lemma denote\<^sub>\<Lambda>_subst\<^sub>\<Lambda> [simp]: "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {} \<Longrightarrow> 
+  denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e) \<rho> = 
+    { \<nu>. \<exists>f. \<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3' \<and>
+       (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1))) }"
+proof (induction e' x e arbitrary: \<rho> rule: subst\<^sub>\<Lambda>.induct)
+  case (1 e' x k)
+  then show ?case by simp
+next
+  case (2 e' x y)
+  then show ?case by simp
+next
+  case (3 e' x y e)
+  then show ?case by simp
+next
+  case (4 e' x e\<^sub>1 e\<^sub>2)
+  then show ?case by simp
+qed
 
 text \<open>And we can prove the correctness of our operational semantics with respect to the denotational
-one: evaluation does not change the denotation of a term.\<close>
+one: all evaluable terms have denotations, and evaluation does not change the denotation of a term.\<close>
 
-theorem evaluation_correctness: "\<rho> \<turnstile> e \<Down>\<^sub>\<Lambda> \<nu> \<Longrightarrow> denote\<^sub>\<Lambda> e \<rho> = denote\<^sub>\<Lambda> e' \<rho>"
-proof (induction e e' rule: evaluate.induct)
-  case (ev_app\<^sub>\<Lambda> e\<^sub>1 x e\<^sub>1' e\<^sub>2 e\<^sub>2' e)
-  from ev_app\<^sub>\<Lambda> have "e\<^sub>1 \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e\<^sub>1'" by simp
-  from ev_app\<^sub>\<Lambda> have "e\<^sub>2 \<Down>\<^sub>\<Lambda> e\<^sub>2'" by simp
-  from ev_app\<^sub>\<Lambda> have "subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1' \<Down>\<^sub>\<Lambda> e" by simp
-
-
-  have " {\<nu>\<^sub>3.
-     \<exists>f. (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' [x \<mapsto> \<nu>\<^sub>1]) \<and>
-         (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' Map.empty.
-             \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu>\<^sub>3 \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')} =
-    denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') Map.empty" by simp
-  with ev_app\<^sub>\<Lambda> show ?case by simp
+theorem eval_means_denote [simp]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}"
+proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
+  case (ev_lam\<^sub>\<Lambda> x e)
+  then show ?case using bot_fset.rep_eq by fastforce+
 qed simp_all
 
+theorem evaluation_correctness: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e \<rho> = denote\<^sub>\<Lambda> e' \<rho>"
+proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
+  case (ev_app\<^sub>\<Lambda> e\<^sub>1 x e\<^sub>1' e\<^sub>2 e\<^sub>2' e)
+  hence "denote\<^sub>\<Lambda> e\<^sub>2' \<rho> \<noteq> {}" by simp
+  hence "\<And>\<nu>. \<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') \<rho> = 
+     (\<exists>f. \<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3' \<and>
+       (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))))" by simp
+  with ev_app\<^sub>\<Lambda> show ?case by auto auto
+qed simp_all
 
 end
