@@ -34,6 +34,18 @@ datatype expr\<^sub>\<Lambda> =
   | Lam\<^sub>\<Lambda> string expr\<^sub>\<Lambda>
   | App\<^sub>\<Lambda> expr\<^sub>\<Lambda> expr\<^sub>\<Lambda>
 
+primrec free_vars\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string fset" where
+  "free_vars\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = {||}"
+| "free_vars\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = finsert x {||}"
+| "free_vars\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = free_vars\<^sub>\<Lambda> e |-| finsert x {||}"
+| "free_vars\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = free_vars\<^sub>\<Lambda> e\<^sub>1 |\<union>| free_vars\<^sub>\<Lambda> e\<^sub>2"
+
+primrec normal_form\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> bool" where
+  "normal_form\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = True"
+| "normal_form\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = True"
+| "normal_form\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = True"
+| "normal_form\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = False"
+
 text \<open>Our values, therefore, are either the base type or a function: and the functions are 
 represented, as noted above, by a finite set of value-value pairs, representing a finite section of 
 the function graph.\<close>
@@ -61,7 +73,7 @@ lemma val\<^sub>\<Lambda>_le_VFun\<^sub>\<Lambda>_snd [simp]: "\<nu> \<sqsubsete
   by (induction \<nu>) simp_all
 
 text \<open>This relation is obviously not a total order, nor would we want it to be one; but it _is_ a 
-partial order, as proven below.\<close>
+partial order, as we now prove.\<close>
 
 lemma val\<^sub>\<Lambda>_le_refl [simp]: "\<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>"
   by (induction \<nu>) simp_all
@@ -81,11 +93,11 @@ pairs up into a \<open>VFun\<^sub>\<Lambda>\<close>. Each individual \<open>VFun
 will be in a \<open>VFun\<^sub>\<Lambda>\<close> somewhere in the set as a whole. Applications are the most complicated. We get 
 the function values from the denotation of the operator*, and the argument values from the 
 denotation of the operand; then, for each input/output pair in the function where the argument is at 
-least as defined as the input, we get the downward closure of the output.\<close>
+least as defined as the input, we take the downward closure of the output.\<close>
 
 text \<open>*This, incidentally, explains how we treat terms like \<open>App\<^sub>\<Lambda> (Con\<^sub>\<Lambda> 0) (Con\<^sub>\<Lambda> 1)\<close>; the term is 
 legal but since there are no \<open>VFun\<^sub>\<Lambda>\<close>s in the denotation of the operator, the denotation of the whole 
-is just \<emptyset>.\<close>
+is just \<open>\<emptyset>\<close>.\<close>
 
 primrec denote\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> (string \<rightharpoonup> val\<^sub>\<Lambda>) \<Rightarrow> val\<^sub>\<Lambda> set" where
   "denote\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) \<rho> = { VBase\<^sub>\<Lambda> k }" 
@@ -107,7 +119,14 @@ should hopefully provide an intuition why the values in the set are all connecte
 way by the definedness relation, even if the least upper bound of the set - the "true" denotation we
 have been mentioning - is infinitary and thus isn't within it.\<close>
 
-lemma downward_closed [elim]: "\<nu> \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu> \<Longrightarrow> \<nu>' \<in> denote\<^sub>\<Lambda> e \<rho>"
+text \<open>A simpler analogy for what's going on here: we want to represent the infinite list 
+\<open>[0, 1, 2,...]\<close> in Isabelle, which does not permit infinite lists. So instead we take the infinite 
+_set_ \<open>{ [0 ..< n] | n. True }\<close>: each member of the set is a finite list, but it is easy to 
+approximate the n-length prefix of the infinite list to any given n, since you can always find a 
+list in the set that includes n and all numbers below it. Our \<open>val\<^sub>\<Lambda>\<close> domain has a more complex but 
+essentially similar property.\<close>
+
+lemma downward_closed [simp]: "\<nu> \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu> \<Longrightarrow> \<nu>' \<in> denote\<^sub>\<Lambda> e \<rho>"
 proof (induction e arbitrary: \<nu> \<nu>')
   case (Lam\<^sub>\<Lambda> x e)
   then obtain f where "\<nu> = VFun\<^sub>\<Lambda> f \<and> (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1)))" by auto
@@ -136,56 +155,92 @@ lemma val\<^sub>\<Lambda>_join_is_least_upper_bound [simp]: "\<nu>\<^sub>1 \<sqs
     \<exists>\<nu>'. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu>' \<and> \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu>"
   by (induction \<nu>) auto
 
-lemma closed_under_joins [elim]: "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> 
-  \<exists>\<nu>. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e \<rho>"
-proof (induction e arbitrary: \<nu>\<^sub>1 \<nu>\<^sub>2 \<rho>)
+lemma closed_under_joins [elim]: "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> normal_form\<^sub>\<Lambda> e \<Longrightarrow> 
+    \<exists>\<nu>. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e \<rho>"
+  by (induction e arbitrary: \<nu>\<^sub>1 \<nu>\<^sub>2 \<rho>) (auto split: option.splits)
+
+text \<open>We also prove some lemmas we'll need below: extending an environment with fresh variables 
+doesn't change the denotation, and making part of the environment more defined cannot reduce the 
+denotation.\<close>
+
+lemma denote\<^sub>\<Lambda>_fresh [simp]: "x |\<notin>| free_vars\<^sub>\<Lambda> e \<Longrightarrow> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>)) = denote\<^sub>\<Lambda> e \<rho>" 
+proof (induction e arbitrary: \<rho>)
+  case (Lam\<^sub>\<Lambda> y e)
+  thus ?case
+  proof (cases "x = y")
+    case True
+    hence "\<And>\<nu>'. denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>, y \<mapsto> \<nu>')) = denote\<^sub>\<Lambda> e (\<rho>(y \<mapsto> \<nu>'))" by simp
+    thus ?thesis by (simp add: fun_upd_def)
+  next
+    case False
+    with Lam\<^sub>\<Lambda> have "\<And>\<nu>'. denote\<^sub>\<Lambda> e (\<rho>(y \<mapsto> \<nu>', x \<mapsto> \<nu>)) = denote\<^sub>\<Lambda> e (\<rho>(y \<mapsto> \<nu>'))"
+      by (simp add: fun_upd_def)
+    with False have "\<And>\<nu>'. denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>, y \<mapsto> \<nu>')) = denote\<^sub>\<Lambda> e (\<rho>(y \<mapsto> \<nu>'))" 
+      by (metis fun_upd_twist)
+    thus ?thesis by (simp add: fun_upd_def)
+  qed
+qed simp_all
+
+lemma denote\<^sub>\<Lambda>_fresh_below2 [simp]: "x |\<notin>| free_vars\<^sub>\<Lambda> e \<Longrightarrow> 
+    denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>, y \<mapsto> \<nu>\<^sub>1, z \<mapsto> \<nu>\<^sub>2)) = denote\<^sub>\<Lambda> e (\<rho>(y \<mapsto> \<nu>\<^sub>1, z \<mapsto> \<nu>\<^sub>2))" 
+  by (cases "x = y \<or> x = z") (fastforce, metis fun_upd_twist denote\<^sub>\<Lambda>_fresh)
+
+lemma denote\<^sub>\<Lambda>_env_monotonic [elim]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<Longrightarrow> \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1)) \<Longrightarrow> 
+  \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>2))"
+proof (induction e arbitrary: \<nu> \<rho>)
+  case (Lam\<^sub>\<Lambda> y e)
+  then obtain f where F: "\<nu> = VFun\<^sub>\<Lambda> f \<and> 
+    (\<forall>(\<nu>\<^sub>1', \<nu>\<^sub>2') \<in> fset f. \<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1, y \<mapsto> \<nu>\<^sub>1')))" by (auto simp add: fun_upd_def)
+  have "\<And>\<nu>\<^sub>1' \<nu>\<^sub>2'. (\<nu>\<^sub>1', \<nu>\<^sub>2') \<in> fset f \<Longrightarrow> \<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>2, y \<mapsto> \<nu>\<^sub>1'))" 
+  proof -
+    fix \<nu>\<^sub>1' \<nu>\<^sub>2'
+    assume "(\<nu>\<^sub>1', \<nu>\<^sub>2') \<in> fset f" 
+    with F have "\<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1, y \<mapsto> \<nu>\<^sub>1'))" by auto
+    moreover from Lam\<^sub>\<Lambda> have "x \<noteq> y \<Longrightarrow> \<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1, y \<mapsto> \<nu>\<^sub>1')) \<Longrightarrow> 
+      \<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>2, y \<mapsto> \<nu>\<^sub>1'))" by (metis fun_upd_twist)
+    ultimately show "\<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>2, y \<mapsto> \<nu>\<^sub>1'))" by (cases "x = y") simp_all
+  qed
+  with F show ?case by (auto simp add: fun_upd_def)
+next
   case (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2)
-  then obtain f\<^sub>1\<^sub>1 \<nu>\<^sub>1\<^sub>2 \<nu>\<^sub>1\<^sub>2' \<nu>\<^sub>1\<^sub>1' where F1: "VFun\<^sub>\<Lambda> f\<^sub>1\<^sub>1 \<in> denote\<^sub>\<Lambda> e\<^sub>1 \<rho> \<and> \<nu>\<^sub>1\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 \<rho> \<and> 
-    (\<nu>\<^sub>1\<^sub>2', \<nu>\<^sub>1\<^sub>1') \<in> fset f\<^sub>1\<^sub>1 \<and> \<nu>\<^sub>1\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1\<^sub>2 \<and> \<nu>\<^sub>1 \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1\<^sub>1'" by auto
-  from App\<^sub>\<Lambda> obtain f\<^sub>2\<^sub>1 \<nu>\<^sub>2\<^sub>2 \<nu>\<^sub>2\<^sub>2' \<nu>\<^sub>2\<^sub>1' where F2: "VFun\<^sub>\<Lambda> f\<^sub>2\<^sub>1 \<in> denote\<^sub>\<Lambda> e\<^sub>1 \<rho> \<and> \<nu>\<^sub>2\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 \<rho> \<and> 
-    (\<nu>\<^sub>2\<^sub>2', \<nu>\<^sub>2\<^sub>1') \<in> fset f\<^sub>2\<^sub>1 \<and> \<nu>\<^sub>2\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2\<^sub>2 \<and> \<nu>\<^sub>2 \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2\<^sub>1'" by auto
-  from App\<^sub>\<Lambda> F1 F2 obtain \<nu>\<^sub>1' where "VFun\<^sub>\<Lambda> f\<^sub>1\<^sub>1 \<squnion>\<^sub>\<Lambda> VFun\<^sub>\<Lambda> f\<^sub>2\<^sub>1 = Some \<nu>\<^sub>1' \<and> \<nu>\<^sub>1' \<in> denote\<^sub>\<Lambda> e\<^sub>1 \<rho>" by blast
-  hence V1: "VFun\<^sub>\<Lambda> (f\<^sub>1\<^sub>1 |\<union>| f\<^sub>2\<^sub>1) \<in> denote\<^sub>\<Lambda> e\<^sub>1 \<rho>" by simp
-  from App\<^sub>\<Lambda> F1 F2 obtain \<nu>\<^sub>2' where V2: "\<nu>\<^sub>1\<^sub>2 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2\<^sub>2 = Some \<nu>\<^sub>2' \<and> \<nu>\<^sub>2' \<in> denote\<^sub>\<Lambda> e\<^sub>2 \<rho>" by blast
-
-
-
-
-  have "\<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some x\<nu> \<and> 
-    VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 \<rho> \<and> 
-    x\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 \<rho> \<and> 
-    (x\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f \<and> 
-    x\<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> x\<nu>\<^sub>2 \<and> 
-    x\<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3'" by simp
-  then show ?case by auto
-qed (auto split: option.splits)
+  moreover then obtain f \<nu>\<^sub>3 \<nu>\<^sub>3' \<nu>\<^sub>4' where "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>\<^sub>1)) \<and> 
+    \<nu>\<^sub>3 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>\<^sub>1)) \<and> (\<nu>\<^sub>3', \<nu>\<^sub>4') \<in> fset f \<and> \<nu>\<^sub>3' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>4'" 
+      by (auto simp add: fun_upd_def)
+  ultimately have "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>\<^sub>2)) \<and> \<nu>\<^sub>3 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>\<^sub>2)) \<and> 
+    (\<nu>\<^sub>3', \<nu>\<^sub>4') \<in> fset f \<and> \<nu>\<^sub>3' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>4'" by blast
+  thus ?case by (auto simp add: fun_upd_def)
+qed (auto split: if_splits)
 
 text \<open>To try out the semantics a bit, we now define a big-step operational semantics for the lambda 
 calculus and prove the equivalence of the two semantics. The operational semantics will use 
-substitution, so we have to define the usual helpers for capture-avoidance.\<close>
+capture-avoiding substitution, so we have to define that first.\<close>
 
-primrec vars\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string set" where
-  "vars\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = {}"
-| "vars\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = {x}"
-| "vars\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = insert x (vars\<^sub>\<Lambda> e)"
-| "vars\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = vars\<^sub>\<Lambda> e\<^sub>1 \<union> vars\<^sub>\<Lambda> e\<^sub>2"
+definition fresh_var :: "string fset \<Rightarrow> string" where
+  "fresh_var xs \<equiv> replicate (Suc (fMax (length |`| xs))) (CHR ''x'')"
 
-fun swap_var\<^sub>\<Lambda> :: "string \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
-  "swap_var\<^sub>\<Lambda> x' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
-| "swap_var\<^sub>\<Lambda> x' x (Var\<^sub>\<Lambda> y) = Var\<^sub>\<Lambda> (if x = y then x' else y)"
-| "swap_var\<^sub>\<Lambda> x' x (Lam\<^sub>\<Lambda> y e) = Lam\<^sub>\<Lambda> y (if x = y then e else swap_var\<^sub>\<Lambda> x' x e)"
-| "swap_var\<^sub>\<Lambda> x' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (swap_var\<^sub>\<Lambda> x' x e\<^sub>1) (swap_var\<^sub>\<Lambda> x' x e\<^sub>2)"
+lemma fresh_is_fresh [simp]: "fresh_var xs |\<notin>| xs" 
+proof (unfold fresh_var_def, rule)
+  assume "replicate (Suc (fMax (length |`| xs))) (CHR ''x'') |\<in>| xs" 
+  hence "length (replicate (Suc (fMax (length |`| xs))) (CHR ''x'')) |\<in>| length |`| xs" by blast
+  hence "Suc (fMax (length |`| xs)) |\<in>| length |`| xs" by simp
+  thus False using Suc_n_not_le_n fMax_ge by blast
+qed
 
-lemma size_swap_var\<^sub>\<Lambda> [simp]: "size (swap_var\<^sub>\<Lambda> x' x e) = size e"
-  by (induction e) simp_all
-
-fun subst\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
+function subst\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
   "subst\<^sub>\<Lambda> e' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
 | "subst\<^sub>\<Lambda> e' x (Var\<^sub>\<Lambda> y) = (if x = y then e' else Var\<^sub>\<Lambda> y)"
 | "subst\<^sub>\<Lambda> e' x (Lam\<^sub>\<Lambda> y e) = (
-      let z = SOME z. z \<noteq> x \<and> z \<notin> vars\<^sub>\<Lambda> e' \<and> z \<notin> vars\<^sub>\<Lambda> e
-      in Lam\<^sub>\<Lambda> z (subst\<^sub>\<Lambda> e' x (swap_var\<^sub>\<Lambda> z y e)))"
+    let z = fresh_var (finsert x (free_vars\<^sub>\<Lambda> e' |\<union>| free_vars\<^sub>\<Lambda> e))
+    in Lam\<^sub>\<Lambda> z (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> z) y e)))"
 | "subst\<^sub>\<Lambda> e' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) (subst\<^sub>\<Lambda> e' x e\<^sub>2)"
+  by pat_completeness auto
+
+lemma size_subst\<^sub>\<Lambda>_var [simp]: "subst\<^sub>\<Lambda>_dom ((Var\<^sub>\<Lambda> x), y, e) \<Longrightarrow> size (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) y e) = size e"
+  by (induction "Var\<^sub>\<Lambda> x" y e arbitrary: x rule: subst\<^sub>\<Lambda>.pinduct) 
+     (simp_all add: subst\<^sub>\<Lambda>.psimps Let_def)
+
+termination subst\<^sub>\<Lambda>
+  by (relation "measure (size \<circ> snd \<circ> snd)") simp_all
 
 text \<open>With our capture-avoiding \<open>subst\<^sub>\<Lambda>\<close> in hand, the evaluation relation is simple.\<close>
 
@@ -194,54 +249,133 @@ inductive evaluate\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> expr\<
 | ev_app\<^sub>\<Lambda>: "e\<^sub>1 \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e\<^sub>1' \<Longrightarrow> e\<^sub>2 \<Down>\<^sub>\<Lambda> e\<^sub>2' \<Longrightarrow> subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1' \<Down>\<^sub>\<Lambda> e \<Longrightarrow> App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2 \<Down>\<^sub>\<Lambda> e"
 | ev_lam\<^sub>\<Lambda>: "Lam\<^sub>\<Lambda> x e \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e"
 
-text \<open>Before we can show its equivalence to the denotational semantics, we need to prove some lemmas
-about the denotation of the operations first. Swapping variables in the expression is the same as 
-swapping them the other way in the environment.\<close>
+theorem evaluate\<^sub>\<Lambda>_to_normal_form [elim]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> normal_form\<^sub>\<Lambda> e'" 
+  by (induction e e' rule: evaluate\<^sub>\<Lambda>.induct) simp_all
 
-lemma swap_var\<^sub>\<Lambda>_lemma [simp]: "x \<noteq> y \<Longrightarrow> (\<rho>(y \<mapsto> \<nu>\<^sub>1))(x := \<rho> z) = \<rho>(x := \<rho> z)(y \<mapsto> \<nu>\<^sub>1)"
-  by auto
+text \<open>Before we can show its equivalence to the denotational semantics, we need to prove a lemma
+about the denotation of the substitution operation first: it is the same as substituting into the 
+environment.\<close>
 
-lemma denote\<^sub>\<Lambda>_swap_var\<^sub>\<Lambda> [simp]: "x' \<notin> vars\<^sub>\<Lambda> e \<Longrightarrow> 
-    denote\<^sub>\<Lambda> (swap_var\<^sub>\<Lambda> x' x e) \<rho> = denote\<^sub>\<Lambda> e (\<rho>(x := \<rho> x'))"
-  by (induction e arbitrary: \<rho>) simp_all
-
-text \<open>The denotation of a substitution is the same as substituting into the environment.\<close>
-
-lemma denote\<^sub>\<Lambda>_subst\<^sub>\<Lambda> [simp]: "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {} \<Longrightarrow> 
-  denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e) \<rho> = 
-    { \<nu>. \<exists>f. \<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3' \<and>
-       (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1))) }"
-proof (induction e' x e arbitrary: \<rho> rule: subst\<^sub>\<Lambda>.induct)
-  case (1 e' x k)
-  then show ?case by simp
-next
-  case (2 e' x y)
-  then show ?case by simp
-next
+lemma denote\<^sub>\<Lambda>_subst\<^sub>\<Lambda> [simp]: "\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho> \<Longrightarrow> \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>')) \<Longrightarrow>
+  \<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e) \<rho>"
+proof (induction e' x e arbitrary: \<nu>' \<nu> \<rho> rule: subst\<^sub>\<Lambda>.induct)
   case (3 e' x y e)
-  then show ?case by simp
+  then obtain f where F: "\<nu> = VFun\<^sub>\<Lambda> f \<and> (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> \<nu>\<^sub>1)))" 
+    by (auto simp add: fun_upd_def)
+  let ?z = "fresh_var (finsert x (free_vars\<^sub>\<Lambda> e' |\<union>| free_vars\<^sub>\<Lambda> e))"
+  have Z: "?z \<noteq> x \<and> ?z |\<notin>| free_vars\<^sub>\<Lambda> e' \<and> ?z |\<notin>| free_vars\<^sub>\<Lambda> e" using fresh_is_fresh by blast
+  have "\<And>\<nu>\<^sub>1 \<nu>\<^sub>2. (\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1))"
+  proof -
+    fix \<nu>\<^sub>1 \<nu>\<^sub>2
+    assume "(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f"
+    with F have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> \<nu>\<^sub>1))" by auto
+    with Z have A: "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>', y \<mapsto> \<nu>\<^sub>1))" by simp
+    from 3 Z have B: "\<nu>' \<in> denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1))" by simp
+    from Z have "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" by simp
+    with 3 A B show "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1))" by blast
+  qed
+  with F show ?case by (auto simp add: Let_def)
 next
   case (4 e' x e\<^sub>1 e\<^sub>2)
-  then show ?case by simp
+  then obtain f \<nu>\<^sub>2 \<nu>\<^sub>2' \<nu>\<^sub>3' where F: "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>')) \<and> 
+    \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>')) \<and> (\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f \<and> \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3'" 
+      by (auto simp add: fun_upd_def)
+  moreover with 4 have "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) \<rho>" by blast
+  moreover from 4 F have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>2) \<rho>" by blast
+  ultimately show ?case by auto
+qed (auto split: option.splits if_splits)
+
+lemma denote\<^sub>\<Lambda>_subst\<^sub>\<Lambda>_inv [simp]: "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {} \<Longrightarrow> normal_form\<^sub>\<Lambda> e' \<Longrightarrow> 
+  \<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e) \<rho> \<Longrightarrow> \<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>. \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>'))"
+proof (induction e' x e arbitrary: \<rho> \<nu> rule: subst\<^sub>\<Lambda>.induct)
+  case (1 e' x k)
+  then show ?case by auto
+next
+  case (2 e' x y)
+  then show ?case by (simp split: if_splits option.splits) fastforce+
+next
+  case (3 e' x y e)
+  let ?z = "fresh_var (finsert x (free_vars\<^sub>\<Lambda> e' |\<union>| free_vars\<^sub>\<Lambda> e))"
+  have Z: "?z \<noteq> x \<and> ?z |\<notin>| free_vars\<^sub>\<Lambda> e' \<and> ?z |\<notin>| free_vars\<^sub>\<Lambda> e" using fresh_is_fresh by blast
+  from 3 obtain f where F: "\<nu> = VFun\<^sub>\<Lambda> f \<and> (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. 
+    \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1)))" by (auto simp add: Let_def)
+
+  from 3 have "normal_form\<^sub>\<Lambda> e'" by simp
+
+
+  from 3 have "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}" by simp
+  with Z have "\<And>\<nu>\<^sub>1. denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<noteq> {}" by simp
+  with 3 F have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<Longrightarrow>
+    \<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)). \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" 
+      by metis
+  with Z have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<Longrightarrow>
+    \<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" by simp
+
+
+  from Z have "\<And>\<nu>\<^sub>1 \<nu>'. denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<noteq> {}" by simp (metis val\<^sub>\<Lambda>_le_refl)
+  with 3 have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<Longrightarrow>
+    \<exists>x\<nu>' \<in> denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')). \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>', y \<mapsto> x\<nu>'))" 
+      by (metis normal_form\<^sub>\<Lambda>.simps(2))
+  with Z have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<Longrightarrow>
+    \<exists>x\<nu>'. x\<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1 \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> x\<nu>'))" by simp
+
+
+
+  have "\<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>. \<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> \<nu>\<^sub>1))" by simp
+  with F show ?case by (simp add: fun_upd_def)
+next
+  case (4 e' x e\<^sub>1 e\<^sub>2)
+  from 4(5) obtain f \<nu>\<^sub>2 \<nu>\<^sub>2' \<nu>\<^sub>3' where F: "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) \<rho> \<and> 
+    \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>2) \<rho> \<and> (\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f \<and> \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3'" by auto
+  with 4 obtain \<nu>' where V1: "\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho> \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>'))" by blast
+  from 4 F obtain \<nu>'' where V2: "\<nu>'' \<in> denote\<^sub>\<Lambda> e' \<rho> \<and> VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>''))" by blast
+  with 4(4) V1 have "\<exists>\<nu>\<^sub>1. \<nu>' \<squnion>\<^sub>\<Lambda> \<nu>'' = Some \<nu>\<^sub>1 \<and> \<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e' \<rho>" by auto
+  then obtain \<nu>\<^sub>1 where V: "\<nu>' \<squnion>\<^sub>\<Lambda> \<nu>'' = Some \<nu>\<^sub>1 \<and> \<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e' \<rho>" by auto
+  hence "\<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1 \<and> \<nu>'' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1" by auto
+  with V1 V2 have "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>\<^sub>1)) \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>\<^sub>1))" by auto
+  with V F have "\<exists>\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e' \<rho>. \<exists>f. VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> e\<^sub>1 (\<rho>(x \<mapsto> \<nu>\<^sub>1)) \<and>
+    (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2 (\<rho>(x \<mapsto> \<nu>\<^sub>1)). \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')" by blast
+  then show ?case by (auto simp add: fun_upd_def)
 qed
 
-text \<open>And we can prove the correctness of our operational semantics with respect to the denotational
-one: all evaluable terms have denotations, and evaluation does not change the denotation of a term.\<close>
+text \<open>And we can now prove the correctness of our operational semantics with respect to the 
+denotational one: all evaluable terms have denotations, and evaluation does not change the 
+denotation of a term.\<close>
 
-theorem eval_means_denote [simp]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}"
+theorem eval_implies_denote [simp]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}"
 proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   case (ev_lam\<^sub>\<Lambda> x e)
-  then show ?case using bot_fset.rep_eq by fastforce+
+  thus ?case using bot_fset.rep_eq by fastforce
 qed simp_all
 
 theorem evaluation_correctness: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e \<rho> = denote\<^sub>\<Lambda> e' \<rho>"
 proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   case (ev_app\<^sub>\<Lambda> e\<^sub>1 x e\<^sub>1' e\<^sub>2 e\<^sub>2' e)
-  hence "denote\<^sub>\<Lambda> e\<^sub>2' \<rho> \<noteq> {}" by simp
-  hence "\<And>\<nu>. \<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') \<rho> = 
-     (\<exists>f. \<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3' \<and>
-       (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))))" by simp
-  with ev_app\<^sub>\<Lambda> show ?case by auto auto
+  have "\<And>\<nu>. (\<exists>f. (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
+    (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')) =
+      (\<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') \<rho>)" 
+  proof
+    fix \<nu>
+    assume "\<exists>f. (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
+      (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')"
+    then obtain f \<nu>\<^sub>2 \<nu>\<^sub>2' \<nu>\<^sub>3' where "(\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
+      \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho> \<and> (\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f \<and> \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3'" by auto
+    moreover hence "\<nu>\<^sub>3' \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>2))" by auto
+    ultimately show "\<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') \<rho>" by auto
+  next
+    fix \<nu>
+    assume "\<nu> \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1') \<rho>" 
+    moreover from ev_app\<^sub>\<Lambda> have "denote\<^sub>\<Lambda> e\<^sub>2' \<rho> \<noteq> {} \<and> normal_form\<^sub>\<Lambda> e\<^sub>2'" by auto
+    ultimately have "\<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<nu> \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>'))" by simp
+    then obtain \<nu>' where "\<nu>' \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>'))" by auto
+    hence "\<nu> \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>')) \<and> (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2)" 
+      by simp (metis val\<^sub>\<Lambda>_le_refl)
+    hence "(\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset {| (\<nu>', \<nu>) |}. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
+      (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset {| (\<nu>', \<nu>) |}. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')" by simp
+    thus "\<exists>f. (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
+      (\<exists>\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>2' \<rho>. \<exists>(\<nu>\<^sub>2', \<nu>\<^sub>3') \<in> fset f. \<nu>\<^sub>2' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<and> \<nu> \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>3')" by blast
+  qed
+  with ev_app\<^sub>\<Lambda> show ?case by simp
 qed simp_all
 
 end
