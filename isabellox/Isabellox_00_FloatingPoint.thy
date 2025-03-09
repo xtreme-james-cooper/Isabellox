@@ -1,4 +1,4 @@
-theory FloatingPoint
+theory Isabellox_00_FloatingPoint
   imports Main
 begin
 
@@ -22,8 +22,13 @@ consts
 text \<open>While we're setting up, we'll predefine some printing/parsing functions too.\<close>
 
 consts 
-   nat_to_string :: "nat \<Rightarrow> string"
-   double_to_string :: "double \<Rightarrow> string"
-   string_to_double :: "string \<Rightarrow> double"
+  double_to_string :: "double \<Rightarrow> string"
+  string_to_double :: "string \<Rightarrow> double"
+
+  nat_to_string :: "nat \<Rightarrow> string"
+
+  char_is_digit :: "char \<Rightarrow> bool"
+  char_is_alphanumeric :: "char \<Rightarrow> bool"
+  char_is_whitespace :: "char \<Rightarrow> bool"
 
 end

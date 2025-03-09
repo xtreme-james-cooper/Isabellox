@@ -1,5 +1,5 @@
-theory Semantics
-  imports Values
+theory Isabellox_10_Semantics
+  imports Isabellox_04_AbstractSyntax Isabellox_09_Values
 begin
 
 section \<open>Semantics\<close>
@@ -19,7 +19,7 @@ primrec denote\<^sub>l :: "literal \<Rightarrow> value" where
 text \<open>The meaning of a unary operation is just the operation applied to a value, or an error if the 
 value is the wrong sort.\<close>
 
-primrec denote\<^sub>u :: "unary_op \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
+primrec denote\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" where
   "denote\<^sub>u NEG line v = (case v of
       VNum n \<Rightarrow> Inl (VNum (0\<^sub>d -\<^sub>d n))
     | _ \<Rightarrow> Inr (BadNumberArg, line))"
@@ -324,17 +324,6 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
 primrec denote\<^sub>p :: "prog \<Rightarrow> output set" where
   "denote\<^sub>p (Program ds) = 
     Set.bind (denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem) (\<lambda>(\<sigma>, \<nu>, \<omega>). { \<omega> })"
-
-definition lox_denotation :: "program \<Rightarrow> string \<times> string" where
-  "lox_denotation p \<equiv> (
-    let p' = abstract\<^sub>p p
-    in let res_err = resolve\<^sub>p p'
-    in let \<omega>s = denote\<^sub>p p'  
-    in if res_err \<noteq> '''' then ('''', res_err) 
-       else if \<omega>s = {} then ('''', ''Failure: nontermination'')
-       else case the_elem \<omega>s of
-          SuccessOut s \<Rightarrow> (s, '''')
-        | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))"
 
 (*
 

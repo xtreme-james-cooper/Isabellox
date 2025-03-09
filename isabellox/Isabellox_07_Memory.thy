@@ -1,5 +1,5 @@
-theory Memory
-  imports Resolver
+theory Isabellox_07_Memory
+  imports Main
 begin
 
 section \<open>Memory\<close>

@@ -1,5 +1,5 @@
-theory Syntax
-  imports Errors
+theory Isabellox_02_Syntax
+  imports Isabellox_01_Errors
 begin
 
 section \<open>Syntax\<close>
@@ -9,8 +9,6 @@ Appendix A of the book exactly, with two exceptions. First, a few single-use pro
 inlined, to help keep the number of mutually-recursive datatypes down. Second, names, primitive 
 operators, field accesses, function calls, and return statements are all tagged with the line number 
 they came from, to ensure our error messages can display it properly.\<close>
-
-datatype identifier = Name (id_name: string) (id_line: nat)
 
 datatype equality_op = EQ | NEQ
 datatype comparison_op = GT | GTE | LT | LTE

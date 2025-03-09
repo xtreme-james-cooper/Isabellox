@@ -1,5 +1,5 @@
-theory Errors
-  imports FloatingPoint
+theory Isabellox_01_Errors
+  imports Isabellox_00_FloatingPoint
 begin      
 
 section \<open>Error Reporting\<close>
@@ -9,6 +9,8 @@ all over: in our case, error reporting. Lox has three different sources of error
 compile-time errors, and runtime errors (although, for reasons explained later, we call the second 
 "resolver errors"). We define a datatype for each of these, and functions to turn them into the
 appropriate strings.\<close>
+
+datatype identifier = Name (id_name: string) (id_line: nat)
 
 datatype parse_error = 
   UnterminatedString | UnexpectedCharacter | ExpectVariableName | ExpectSemicolonAfterVar

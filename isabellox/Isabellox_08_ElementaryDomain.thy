@@ -1,5 +1,5 @@
-theory ExampleElementaryDomain
-  imports Memory "HOL-Library.FSet"
+theory Isabellox_08_ElementaryDomain
+  imports "HOL-Library.FSet"
 begin
 
 section \<open>Elementary Domains\<close>

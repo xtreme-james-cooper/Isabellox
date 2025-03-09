@@ -1,5 +1,5 @@
-theory Interpreter
-  imports Semantics
+theory Isabellox_12_Interpreter
+  imports Isabellox_10_Semantics
 begin
 
 text \<open>At this point we have fully-defined the semantics of Lox. And if we had just invented Lox, 
@@ -69,7 +69,7 @@ primrec interpret\<^sub>l :: "literal \<Rightarrow> value\<^sub>I" where
 | "interpret\<^sub>l (NUMBER d) = INum d"
 | "interpret\<^sub>l (STRING d) = IStr d"
 
-primrec interpret\<^sub>u :: "unary_op \<Rightarrow> nat \<Rightarrow> value\<^sub>I \<Rightarrow> value\<^sub>I + runtime_error \<times> nat" where
+primrec interpret\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value\<^sub>I \<Rightarrow> value\<^sub>I + runtime_error \<times> nat" where
   "interpret\<^sub>u NEG line v = (case v of
       INum n \<Rightarrow> Inl (INum (0\<^sub>d -\<^sub>d n))
     | _ \<Rightarrow> Inr (BadNumberArg, line))"

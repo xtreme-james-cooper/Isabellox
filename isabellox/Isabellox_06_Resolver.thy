@@ -1,5 +1,5 @@
-theory Resolver
-  imports AbstractSyntax
+theory Isabellox_06_Resolver
+  imports Isabellox_04_AbstractSyntax
 begin
 
 section \<open>Resolver\<close>

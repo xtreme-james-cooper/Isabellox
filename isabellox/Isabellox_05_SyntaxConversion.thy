@@ -1,65 +1,18 @@
-theory AbstractSyntax
-  imports Parser
+theory Isabellox_05_SyntaxConversion
+  imports Isabellox_02_Syntax Isabellox_04_AbstractSyntax
 begin
 
-section \<open>Abstract Syntax\<close>
-
-text \<open>Although defining our syntax as a close copy of the BNF from the book has clear correctness 
-benefits - making it obvious when a given Isabellox \<open>program\<close> really is the same as a particular Lox 
-program - it is something of a pain to work with. It is nonessential but would have been nice to 
-have the inverse of the \<open>parsing_preserves_information\<close> theorem from the last section, for instance, 
-but defining all the equivalences and well-formedness conditions would have been longer than the 
-entire current \<open>Syntax\<close> theory. (Also, the automatic generation of the complex induction scheme 
-required for twelve mutually-recursive expression types takes Isabelle several minutes, at least on 
-the author's computer.) We therefore define an abstract syntax tree type that contains the same 
-information but is easier to handle. The main point is to collapse the precedence-stratified 
-expression types into a single \<open>expr\<close> type, with precedence indicated by tree-structure; but other 
-minor improvements to the syntax will also be made. We will point these out as we pass them in the 
-various \<open>abstract\<^sub>x\<close> functions.\<close>
-
-datatype literal = NIL | BOOLEAN bool | NUMBER double | STRING string
-
-datatype binop = 
-  Plus | Minus | Times | Div 
-  | GT | GTE | LT | LTE | EQ | NEQ
-
-datatype flow_binop = And | Or 
-
-datatype expr = 
-  Literal literal
-  | Variable identifier
-  | Unop nat unary_op expr
-  | Binop nat expr binop expr
-  | FlowBinop nat expr flow_binop expr
-  | Assign identifier expr
-  | Call nat expr "expr list"
-  | Get nat expr identifier
-  | Set expr identifier expr
-  | This nat
-  | Super identifier
-
-datatype stmt =
-  Expression expr
-  | Print expr
-  | Return nat bool expr
-  | If expr stmt stmt
-  | While expr stmt
-  | Block "decl list"
-
-and decl = 
-  Statement stmt
-  | VarDecl identifier expr
-  | ClassDecl identifier "identifier option" "(identifier \<times> func) list"
-  | FunDecl identifier func
-
-and func = Function "identifier list" "decl list"
-
-datatype prog = Program "decl list"
+subsection \<open>Syntax Conversion\<close>
 
 text \<open>The conversion is moderately long - we have a lot of syntax cases to go through - but mostly 
-not too complicated.\<close>
+not too complicated. We pull it into its own file to keep the time-consuming concrete syntax file 
+out of our main compilation path.\<close>
 
 text \<open>First, we simplify the binary operations by making a single type out of them.\<close>
+
+primrec abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p :: "unary_op \<Rightarrow> unop" where
+  "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p unary_op.NOT = NOT"
+| "abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p unary_op.NEG = NEG"
 
 primrec abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p :: "equality_op \<Rightarrow> binop" where
   "abstract\<^sub>e\<^sub>_\<^sub>o\<^sub>p equality_op.EQ = EQ"
@@ -119,7 +72,7 @@ and abstract\<^sub>a\<^sub>g :: "arguments \<Rightarrow> expr list" where
 | "abstract\<^sub>f\<^sub>r (FUnary u us) = 
     foldl (\<lambda>e (line, op, u'). Binop line e (abstract\<^sub>f\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u')) (abstract\<^sub>u u) us"
 
-| "abstract\<^sub>u (UUnary line op u) = Unop line op (abstract\<^sub>u u)"
+| "abstract\<^sub>u (UUnary line op u) = Unop line (abstract\<^sub>u\<^sub>_\<^sub>o\<^sub>p op) (abstract\<^sub>u u)"
 | "abstract\<^sub>u (UCall c) = abstract\<^sub>c c"
 
 | "abstract\<^sub>c (CCall p as) = foldl abstract\<^sub>c\<^sub>a (abstract\<^sub>p\<^sub>r p) as"

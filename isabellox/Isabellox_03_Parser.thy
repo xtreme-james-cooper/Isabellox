@@ -1,5 +1,5 @@
-theory Parser
-  imports Syntax
+theory Isabellox_03_Parser
+  imports Isabellox_01_Errors Isabellox_02_Syntax
 begin
 
 section \<open>Parsing\<close>
@@ -9,13 +9,6 @@ rather than textual representations of programs, but it will be useful for testi
 besides, allows us to validate the claim in the last section about the accuracy of the syntax. 
 Still, the parser isn't the main point of interest of this paper, so we move through it quickly and 
 without much commentary, based on the scanner and parser from the jlox interpreter in the book.\<close>
-
-text \<open>We do need a couple of non-standard-library functions, though.\<close>
-
-consts 
-  char_is_digit :: "char \<Rightarrow> bool"
-  char_is_alphanumeric :: "char \<Rightarrow> bool"
-  char_is_whitespace :: "char \<Rightarrow> bool"
 
 text \<open>First, the tokenizer.\<close>
 

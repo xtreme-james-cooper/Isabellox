@@ -1,5 +1,5 @@
-theory Values
-  imports ExampleElementaryDomain
+theory Isabellox_09_Values
+  imports "HOL-Library.FSet" Isabellox_01_Errors Isabellox_07_Memory
 begin
 
 section \<open>Values\<close>
