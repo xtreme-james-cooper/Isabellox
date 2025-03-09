@@ -1,54 +1,18 @@
 theory Values
-  imports Memory "HOL-Library.FSet"
+  imports ExampleElementaryDomain
 begin
 
 section \<open>Values\<close>
 
-text \<open>One more helper for our domain. We have defined addresses, memories, and environments, 
-and are about to define values, but Lox is a real programming language that interacts with the 
-outside world - at least a little - so we need an output type as well. Since a program can print 
-regular output before it errors, we choose our output to be either a successful string or a pair of 
-a string and a runtime error.\<close>
-
-datatype "output" = 
-  SuccessOut (stdout: string) 
-  | FailureOut (stdout: string) (stderr: "runtime_error \<times> nat")
-
-definition empty_output :: "output" where 
-  "empty_output \<equiv> SuccessOut ''''"
-
-text \<open>We also have a function to combine output, aborting on the leftmost failure.\<close>
-
-fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr "\<oplus>" 65) where 
-  "SuccessOut s \<oplus> SuccessOut s' = SuccessOut (s @ s')"
-| "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
-| "FailureOut s err \<oplus> \<omega> = FailureOut s err"
-
-text \<open>Now, we can define our main domain: the values the program operates on. The sorts of values we 
-can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, doubles, strings, functions, 
-classes, and object instances. This makes sense, since the sorts of values _are_ user-visible and so 
-should be reflected in any implementation.\<close> 
-
-text \<open>We would, of course, like to have the function value constructor take a \<open>value list \<Rightarrow> value\<close> 
-argument* to represent the meaning of the function, but Isabelle - correctly - doesn't allow such 
-inconsistent recursive types. Domain theory was invented to deal with exactly this issue, but it's 
-quite complex and even then it's still its own issue to make Isabelle accept it as terminating. 
-Fortunately, there's a paper from 2017 by Jeremy G. Siek ("Revisiting Elementary Denotational 
-Semantics", https://arxiv.org/pdf/1707.03762; the underlying Isabelle theories are at 
-https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on basically exactly this problem. His 
-solution is to encode value-level functions as finite maps - actually, finite sets of 
-domain/codomain pairs, because the Isabelle \<open>FSet\<close> library is convenient to work with - and then use 
-a domain-theory-style partial order definedness over the values to ensure we can always make a 
-function "more defined" if we need to. This preserves many of the nice features of denotational 
-semantics - in particular, compositionality - while still being acceptable to Isabelle's termination 
-checker _and_ being relatively simple to work with.\<close>
-
-text \<open>*Actually, of course, the behaviour of a Lox function could never be summed up in a mere
-\<open>value list \<Rightarrow> value\<close>; we need to take in and pass out a memory to indicate state modifications, we 
-need to log any prints or error messages coming out of the body, and it will turn out that there's
-even a special dynamic environment we need to pass in. So the actual behavior will be much messier, 
-as indicated by the actual argument type below. We will explain it in full when we reach the main 
-semantics in the next section.\<close>
+text \<open>Expository detour complete, we can return to the value domain of Lox. As mentioned before, Lox
+values can be nil, booleans, doubles, strings, functions, classes, or object instances. The 
+functions take a little care: lambda calculus functions were simply \<open>val\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda>\<close>s, but the 
+behaviour of a Lox function could never be summed up in a mere \<open>value list \<Rightarrow> value\<close>. We need to 
+take in and pass out a memory to indicate state modifications, we need to log any prints or error 
+messages coming out of the body, and it will turn out that there's even a special dynamic 
+environment we need to pass in. So the actual behavior will be much messier, as indicated by the 
+actual argument type below. We will explain it in full when we reach the main semantics in the next 
+section.\<close>
 
 datatype "class" = 
   VCClass (class_name: string) (class_line: nat) (superclass: "class option") 
@@ -68,8 +32,8 @@ and "function" =
 
 text \<open>We need an equality on values. This is mostly simple, although Lox allows us to check the 
 equality of functions, classes, and instances. We keep an address in these sorts of values so we can 
-use pointer-equality, taking advantage of the fact that once a value is in our memory it may be 
-updated but is is ever moved or copied.\<close>
+use pointer-equality, taking advantage of the fact that once a reference value is in our memory it 
+may be updated but is is ever moved or copied.\<close>
 
 primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=\<^sub>v" 50) where
   "VNil =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VNil)"

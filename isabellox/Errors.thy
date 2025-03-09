@@ -64,4 +64,22 @@ definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> strin
   "runtime_error err line \<equiv> 
     runtime_error_message err @ ''\<newline>[line '' @ nat_to_string line @ '']''"
 
+text \<open>While we're talking about I/O, we will introduce the more generalized program output type. 
+Since a program can print regular output before it errors, we choose our output to be either a 
+successful output string or a pair of an output string and a runtime error.\<close>
+
+datatype "output" = 
+  SuccessOut (stdout: string) 
+  | FailureOut (stdout: string) (stderr: "runtime_error \<times> nat")
+
+definition empty_output :: "output" where 
+  "empty_output \<equiv> SuccessOut ''''"
+
+text \<open>We also have a function to combine outputs, aborting on the leftmost failure.\<close>
+
+fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr "\<oplus>" 65) where 
+  "SuccessOut s \<oplus> SuccessOut s' = SuccessOut (s @ s')"
+| "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
+| "FailureOut s err \<oplus> \<omega> = FailureOut s err"
+
 end

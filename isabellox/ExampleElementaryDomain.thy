@@ -1,6 +1,8 @@
 theory ExampleElementaryDomain
-  imports "HOL-Library.FSet"
+  imports Memory "HOL-Library.FSet"
 begin
+
+section \<open>Elementary Domains\<close>
 
 text \<open>The sorts of values we can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, 
 doubles, strings, functions, classes, and object instances. This makes sense, since the sorts of 
@@ -303,26 +305,34 @@ next
   from 3 have "normal_form\<^sub>\<Lambda> e'" by simp
 
 
-  from 3 have "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}" by simp
-  with Z have "\<And>\<nu>\<^sub>1. denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<noteq> {}" by simp
-  with 3 F have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<Longrightarrow>
-    \<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)). \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" 
-      by metis
-  with Z have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<Longrightarrow>
-    \<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" by simp
 
 
-  from Z have "\<And>\<nu>\<^sub>1 \<nu>'. denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<noteq> {}" by simp (metis val\<^sub>\<Lambda>_le_refl)
-  with 3 have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<Longrightarrow>
-    \<exists>x\<nu>' \<in> denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')). \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>', y \<mapsto> x\<nu>'))" 
-      by (metis normal_form\<^sub>\<Lambda>.simps(2))
-  with Z have "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<Longrightarrow>
-    \<exists>x\<nu>'. x\<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1 \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> x\<nu>'))" by simp
+  have A: "x\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>" by simp
+
+  have "\<And>\<nu>\<^sub>1 \<nu>\<^sub>2. (\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> x\<nu>', y \<mapsto> \<nu>\<^sub>1))" 
+  proof -
+    fix \<nu>\<^sub>1 \<nu>\<^sub>2
+    assume "(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f" 
+    with F have V2: "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e)) (\<rho>(?z \<mapsto> \<nu>\<^sub>1))" by blast
 
 
+    from 3 have "denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}" by simp
+    with Z have "denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)) \<noteq> {}" by simp
+    with 3 F V2 have "\<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' (\<rho>(?z \<mapsto> \<nu>\<^sub>1)). 
+      \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" by blast
+    with Z obtain \<nu>' where V: "\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho> \<and> 
+      \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) y e) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>'))" by auto
+  
+  
+    from Z have "denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')) \<noteq> {}" by simp (metis val\<^sub>\<Lambda>_le_refl)
+    with 3 V have "\<exists>\<nu>'' \<in> denote\<^sub>\<Lambda> (Var\<^sub>\<Lambda> ?z) (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>')). 
+      \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(?z \<mapsto> \<nu>\<^sub>1, x \<mapsto> \<nu>', y \<mapsto> \<nu>''))" by (metis normal_form\<^sub>\<Lambda>.simps(2))
+    with Z obtain \<nu>'' where "\<nu>'' \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>1 \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> \<nu>''))" by auto
 
-  have "\<exists>\<nu>' \<in> denote\<^sub>\<Lambda> e' \<rho>. \<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>', y \<mapsto> \<nu>\<^sub>1))" by simp
-  with F show ?case by (simp add: fun_upd_def)
+
+    show "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> x\<nu>', y \<mapsto> \<nu>\<^sub>1))" by simp
+  qed
+  with A F show ?case by (auto simp add: fun_upd_def)
 next
   case (4 e' x e\<^sub>1 e\<^sub>2)
   from 4(5) obtain f \<nu>\<^sub>2 \<nu>\<^sub>2' \<nu>\<^sub>3' where F: "VFun\<^sub>\<Lambda> f \<in> denote\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) \<rho> \<and> 
