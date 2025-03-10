@@ -85,6 +85,7 @@ and function = Function of identifier * parameters option * declaration list
 
 datatype program = Prog of declaration list
 
+;;;
 
 
 
@@ -105,13 +106,10 @@ datatype program = Prog of declaration list
 
 
 
-val tokens: token array = Array.array(100, { tok_type = EOF, tok_line = 0 })
+
+val tokens: token list ref = ref []
 
 exception ParseError
-
-val current: int ref = ref 0
-
-fun previous(): token  = Array.sub(tokens, !current - 1)
 
 fun print_error(_: token, _: string) = ()
 
@@ -120,56 +118,58 @@ fun error(token: token, message: string): 'a = (
     raise ParseError
   )
 
-fun check(typ: token_type): bool = #tok_type (Array.sub(tokens, !current)) = typ
+fun check(typ: token_type): bool = #tok_type (hd (!tokens)) = typ
 
 fun match(typ: token_type): bool =
-  if (check(typ)) then (
-      current := !current + 1;
+  if #tok_type (hd (!tokens)) = typ then (
+      tokens := tl (!tokens);
       true
   ) else false
 
-fun matchNUM(): int option = case #tok_type (Array.sub(tokens, !current)) of
+fun matchNUM(): int option = case #tok_type (hd (!tokens)) of
       NUMBER num => (
-        current := !current + 1;
+        tokens := tl (!tokens);
         SOME num
       ) 
     | _ => NONE
 
-fun matchSTR(): string option = case #tok_type (Array.sub(tokens, !current)) of
+fun matchSTR(): string option = case #tok_type (hd (!tokens)) of
       STRING str => (
-        current := !current + 1;
+        tokens := tl (!tokens);
         SOME str
       ) 
     | _ => NONE
 
-fun matchID(): identifier option = case #tok_type (Array.sub(tokens, !current)) of
-      IDENTIFIER id => (
-        current := !current + 1;
-        SOME { id_name = id, id_line = #tok_line (previous()) }
-      ) 
+fun matchID(): identifier option = case #tok_type (hd (!tokens)) of
+      IDENTIFIER id =>
+        let val line = #tok_line (hd (!tokens))
+        in (
+          tokens := tl (!tokens);
+          SOME { id_name = id, id_line = line }
+        ) end
     | _ => NONE
 
 fun consume(typ: token_type, message: string): token =
-  if (check(typ)) then (
-      current := !current + 1;
-      previous()
-  ) else error(Array.sub(tokens, !current), message)
+  let val tok = hd (!tokens) 
+  in if match typ then tok else error(tok, message)
+  end
 
-fun consumeID(message: string): identifier = case #tok_type (Array.sub(tokens, !current)) of
+fun consumeID(message: string): identifier = case #tok_type (hd (!tokens)) of
     IDENTIFIER name => (
-      current := !current + 1;
-      let val tok = previous()
-      in {id_name = name, id_line = #tok_line tok }
-      end
+      let val tok = hd (!tokens)
+      in (
+        tokens := tl (!tokens);
+        { id_name = name, id_line = #tok_line tok }
+      ) end
     )
-  | _ => error(Array.sub(tokens, !current), message)
+  | _ => error(hd (!tokens), message)
 
- fun synchronize(): unit =
-   if (check(SEMICOLON)) then current := !current + 1
+fun synchronize(): unit =
+   if (match SEMICOLON) then ()
    else if (check(EOF)) then ()
    else (
-      current := !current + 1;
-      case (#tok_type (Array.sub(tokens, !current))) of
+      tokens := tl (!tokens);
+      case (#tok_type (hd (!tokens))) of
         CLASS => ()
         | FUN => ()
         | VAR => ()
@@ -182,6 +182,7 @@ fun consumeID(message: string): identifier = case #tok_type (Array.sub(tokens, !
         | _ => synchronize()
    )
 
+;;;
 
 
 
@@ -193,21 +194,47 @@ fun consumeID(message: string): identifier = case #tok_type (Array.sub(tokens, !
 
 
 
-
-fun isVar(_: logic_or): bool = false (* TODO *)
-fun isGet(_: logic_or): bool = false (* TODO *)
+fun isVar(LOAnd(LAEq(EQCompare(CTerm(TFactor(FUnary(UUnary _, _), _), _), _), _), _): logic_or): bool = false
+  | isVar(LOAnd(LAEq(EQCompare(CTerm(TFactor(FUnary(UCall c, es6), es5), es4), es3), es2), es1)) = 
+      es1 = [] andalso es2 = [] andalso es3 = [] andalso es4 = [] andalso es5 = [] andalso es6 = [] (* TODO *)
+fun isGet(LOAnd(LAEq(EQCompare(CTerm(TFactor(FUnary(_, es6), es5), es4), es3), es2), es1): logic_or): bool = 
+  es1 = [] andalso es2 = [] andalso es3 = [] andalso es4 = [] andalso es5 = [] andalso es6 = [] (* TODO *)
 fun getVarName(_: logic_or): identifier = { id_name = "", id_line = 0 } (* TODO *)
 fun getGetName(_: logic_or): identifier = { id_name = "", id_line = 0 } (* TODO *)
 fun getGetCall(_: logic_or): call = CCall (PNil, []) (* TODO *)
 
 
-fun expression(): expression = assignment()
 
-and assignment(): expression =
+
+datatype unary' = 
+  UUnary' of int * unary_op * unary 
+  | UCall' of call
+
+and call' = CCall' of primary * call_arg list
+
+and call_arg' = 
+  CACall' of int * arguments option
+| CAField' of identifier
+
+and primary' = 
+  PBool' of bool
+  | PNil' 
+  | PThis' of int
+  | PNumber' of int
+  | PString' of string
+  | PVar' of identifier
+  | PParens' of expression
+  | PSuper' of identifier
+
+
+
+
+
+fun expression(): expression = 
   let val expr: logic_or = or()
+      val equals = hd (!tokens)
   in if (match(EQUAL)) then 
-    let val equals = previous()
-        val value = assignment()
+    let val value = expression()
     in if (isVar expr) then
           EAssign(NONE, getVarName expr, value)
       else if (isGet expr) then
@@ -219,16 +246,17 @@ and assignment(): expression =
 
 and or(): logic_or =
   let val expr = xand()
-  in orp(LOAnd(expr, []))
+  in LOAnd(expr, orp())
   end
 
-and orp(LOAnd(e, ns): logic_or): logic_or =
-  if match OR then
-      let val line = #tok_line (previous())
-          val right: logic_and = xand()
-      in orp(LOAnd(e, ns @ [(line, right)]))
+and orp(): (int * logic_and) list =
+  let val line = #tok_line (hd (!tokens))
+  in if match OR then
+      let val right: logic_and = xand()
+      in (line, right) :: orp()
       end
-  else LOAnd(e, ns)
+    else []
+  end
 
 and xand(): logic_and = 
   let val expr = equality()
@@ -236,12 +264,13 @@ and xand(): logic_and =
   end
 
 and andp(LAEq(e, eqs): logic_and): logic_and =
-  if match AND then
-    let val line = #tok_line (previous())
-        val right: equality = equality()
-    in andp(LAEq(e, eqs @ [(line, right)]))
-    end
-  else LAEq(e, eqs)
+  let val line = #tok_line (hd (!tokens))
+  in if match AND then
+      let val right: equality = equality()
+      in andp(LAEq(e, eqs @ [(line, right)]))
+      end
+    else LAEq(e, eqs)
+  end
 
 and equality(): equality =
   let val expr: comparison = comparison()
@@ -249,17 +278,17 @@ and equality(): equality =
   end
 
 and equalityp(EQCompare(e, ops): equality): equality =
-  if match BANG_EQUAL then
-    let val operator: token = previous()
-        val right: comparison = comparison()
-    in equalityp(EQCompare(e, ops @ [(#tok_line operator, NEQ, right)]))
-    end
-  else if match EQUAL_EQUAL then
-    let val operator: token = previous()
-        val right: comparison = comparison()
-    in equalityp(EQCompare(e, ops @ [(#tok_line operator, EQ, right)]))
-    end
-  else EQCompare(e, ops)
+  let val line = #tok_line (hd (!tokens))
+  in if match BANG_EQUAL then
+      let val right: comparison = comparison()
+      in equalityp(EQCompare(e, ops @ [(line, NEQ, right)]))
+      end
+    else if match EQUAL_EQUAL then
+      let val right: comparison = comparison()
+      in equalityp(EQCompare(e, ops @ [(line, EQ, right)]))
+      end
+    else EQCompare(e, ops)
+  end
 
 and comparison(): comparison =
   let val expr: term = term()
@@ -267,27 +296,25 @@ and comparison(): comparison =
   end
 
 and comparisonp(CTerm(e, ops): comparison): comparison =
-  if match GREATER then
-    let val operator = previous()
-        val right: term = term()
-    in comparisonp(CTerm(e, ops @ [(#tok_line operator, GT, right)]))
-    end
-  else if (match GREATER_EQUAL) then
-    let val operator = previous()
-        val right: term = term()
-    in comparisonp(CTerm(e, ops @ [(#tok_line operator, GTE, right)]))
-    end
-  else if (match LESS) then
-    let val operator = previous()
-        val right: term = term()
-    in comparisonp(CTerm(e, ops @ [(#tok_line operator, LT, right)]))
-    end
-  else if (match LESS_EQUAL) then
-    let val operator = previous()
-        val right: term = term()
-    in comparisonp(CTerm(e, ops @ [(#tok_line operator, LTE, right)]))
-    end
-  else CTerm(e, ops)
+  let val line = #tok_line (hd (!tokens))
+  in if match GREATER then
+      let val right: term = term()
+      in comparisonp(CTerm(e, ops @ [(line, GT, right)]))
+      end
+    else if (match GREATER_EQUAL) then
+      let val right: term = term()
+      in comparisonp(CTerm(e, ops @ [(line, GTE, right)]))
+      end
+    else if (match LESS) then
+      let val right: term = term()
+      in comparisonp(CTerm(e, ops @ [(line, LT, right)]))
+      end
+    else if (match LESS_EQUAL) then
+      let val right: term = term()
+      in comparisonp(CTerm(e, ops @ [(line, LTE, right)]))
+      end
+    else CTerm(e, ops)
+  end
 
 and term(): term =
   let val expr: factor = factor()
@@ -295,17 +322,17 @@ and term(): term =
   end
 
 and termp(TFactor(e, ops): term): term =
-  if match MINUS then
-    let val operator = previous()
-        val right: factor = factor()
-    in termp(TFactor(e, ops @ [(#tok_line operator, MINUSOP, right)]))
-    end
-  else if match PLUS then
-    let val operator = previous()
-        val right: factor = factor()
-    in termp(TFactor(e, ops @ [(#tok_line operator, PLUSOP, right)]))
-    end
-  else TFactor(e, ops)
+  let val line = #tok_line (hd (!tokens))
+  in if match MINUS then
+      let val right: factor = factor()
+      in termp(TFactor(e, ops @ [(line, MINUSOP, right)]))
+      end
+    else if match PLUS then
+      let val right: factor = factor()
+      in termp(TFactor(e, ops @ [(line, PLUSOP, right)]))
+      end
+    else TFactor(e, ops)
+  end
 
 and factor(): factor =
   let val expr: unary = unary()
@@ -313,31 +340,33 @@ and factor(): factor =
   end
 
 and factorp(FUnary(e, ops): factor): factor =
-  if match SLASH then
-    let val operator = previous()
-        val right: unary = unary()
-    in factorp(FUnary(e, ops @ [(#tok_line operator, DIV, right)]))
-    end
-  else if match STAR then
-    let val operator = previous()
-        val right: unary = unary()
-    in factorp(FUnary(e, ops @ [(#tok_line operator, TIMES, right)]))
-    end
-  else FUnary(e, ops)
+  let val line = #tok_line (hd (!tokens))
+  in if match SLASH then
+      let val right: unary = unary()
+      in factorp(FUnary(e, ops @ [(line, DIV, right)]))
+      end
+    else if match STAR then
+      let val right: unary = unary()
+      in factorp(FUnary(e, ops @ [(line, TIMES, right)]))
+      end
+    else FUnary(e, ops)
+  end
 
 and unary(): unary =
-  if (match(BANG)) then
-    let val right = unary()
-    in UUnary(#tok_line (previous()), NOT, right)
-    end
-  else if (match(MINUS)) then
-    let val right = unary()
-    in UUnary(#tok_line (previous()), NEG, right)
-    end
-  else 
-    UCall (call())
+  let val line = #tok_line (hd (!tokens))
+  in if (match(BANG)) then
+      let val right = unary()
+      in UUnary(line, NOT, right)
+      end
+    else if (match(MINUS)) then
+      let val right = unary()
+      in UUnary(line, NEG, right)
+      end
+    else 
+      UCall (call())
+  end
 
-and  call(): call =
+and call(): call =
   let val expr = primary()
   in callp(CCall(expr, []))
   end
@@ -361,7 +390,7 @@ and finishCall(CCall(e, args): call): call =
 
 and finishCallp(size: int): arguments =
   if (size >= 255) then
-    error(Array.sub(tokens, !current), "Can't have more than 255 arguments.")
+    error(hd (!tokens), "Can't have more than 255 arguments.")
   else
     let val expr = expression()
     in if (match(COMMA)) then 
@@ -372,31 +401,36 @@ and finishCallp(size: int): arguments =
     end
 
 and primary(): primary =
-  if (match(FALSE)) then PBool false
-  else if (match(TRUE)) then PBool true
-  else if (match(NIL)) then PNil
-  else if (match(THIS)) then PThis (#tok_line (previous()))
+  let val line = #tok_line (hd (!tokens))
+  in 
+    if (match(FALSE)) then PBool false
+    else if (match(TRUE)) then PBool true
+    else if (match(NIL)) then PNil
+    else if (match(THIS)) then PThis line
+  
+    else if (match(LEFT_PAREN)) then
+      let val expr = expression()
+      in (
+        consume(RIGHT_PAREN, "Expect ')' after expression.");
+        PParens(expr)
+      ) end
+  
+    else if (match(SUPER)) then
+      let val _ = consume(DOT, "Expect '.' after 'super'.")
+          val method = consumeID("Expect superclass method name.")
+      in PSuper(method)
+      end
+  
+    else case matchNUM() of
+        SOME num => PNumber(num)
+      | NONE => case matchSTR() of
+          SOME str => PString(str)
+        | NONE => case matchID() of
+            SOME id => PVar id
+          | NONE => error(hd (!tokens), "Expect expression.")
+  end
 
-  else if (match(LEFT_PAREN)) then
-    let val expr = expression()
-    in (
-      consume(RIGHT_PAREN, "Expect ')' after expression.");
-      PParens(expr)
-    ) end
-
-  else if (match(SUPER)) then
-    let val _ = consume(DOT, "Expect '.' after 'super'.")
-        val method = consumeID("Expect superclass method name.")
-    in PSuper(method)
-    end
-
-  else case matchNUM() of
-      SOME num => PNumber(num)
-    | NONE => case matchSTR() of
-        SOME str => PString(str)
-      | NONE => case matchID() of
-          SOME id => PVar id
-        | NONE => error(Array.sub(tokens, !current), "Expect expression.")
+;;;
 
 fun printStatement(): statement =
   let val value = expression()
@@ -410,16 +444,15 @@ fun expressionStatement(): statement =
   in SExpr(expr)
   end
 
-fun returnStatement(): statement =
-  let val keyword = previous()
-      val value: expression option = if (check(SEMICOLON)) then NONE else SOME (expression())
+fun returnStatement(line: int): statement =
+  let val value: expression option = if (check(SEMICOLON)) then NONE else SOME (expression())
       val _ = consume(SEMICOLON, "Expect ';' after return value.")
-  in SReturn(#tok_line keyword, value)
+  in SReturn(line, value)
   end
 
 fun parameters(size: int): parameters =
   if (size >= 255) then
-      error(Array.sub(tokens, !current), "Can't have more than 255 parameters.")
+      error(hd (!tokens), "Can't have more than 255 parameters.")
   else 
     let val token = consumeID("Expect parameter name.")
     in if (match(COMMA)) then 
@@ -481,13 +514,16 @@ and forStatement(): statement =
     end
 
 and statement(): statement =
-  if (match(PRINT)) then printStatement()
-  else if (match(LEFT_BRACE)) then SBlock(block())
-  else if (match(IF)) then ifStatement()
-  else if (match(WHILE)) then whileStatement()
-  else if (match(FOR)) then forStatement()
-  else if (match(RETURN)) then returnStatement()
-  else expressionStatement()
+  let val line = #tok_line (hd (!tokens))
+  in 
+    if (match(PRINT)) then printStatement()
+    else if (match(LEFT_BRACE)) then SBlock(block())
+    else if (match(IF)) then ifStatement()
+    else if (match(WHILE)) then whileStatement()
+    else if (match(FOR)) then forStatement()
+    else if (match(RETURN)) then returnStatement(line)
+    else expressionStatement()
+  end
 
 and blockDecls(): declaration list =
     if (check(RIGHT_BRACE) orelse check(EOF)) then []
@@ -531,5 +567,8 @@ and declaration(): declaration =
     synchronize();
     DStat(SBlock [])
   )
+
+;;;
+
 fun parse(): declaration list = 
   if (check(EOF)) then [] else declaration() :: parse()
