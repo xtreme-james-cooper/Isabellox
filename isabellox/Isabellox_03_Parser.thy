@@ -186,6 +186,8 @@ text \<open>Second, the parser proper. We represent our parsing functions as
 \<open>token list \<Rightarrow> token list \<times> (v + (parse_error \<times> nat))\<close> functions - returning the remaining tokens, 
 along with either a parsed value or an error message.\<close>
 
+SML_file "tmp_parse.ml"
+
 definition parse :: "string \<Rightarrow> program + (parse_error \<times> nat)" where
   "parse s \<equiv> (case tokenize s of
       Inl toks \<Rightarrow> (case parse_decls toks of

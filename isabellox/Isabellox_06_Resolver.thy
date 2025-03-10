@@ -47,7 +47,7 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
 | "resolve\<^sub>e y fc (FlowBinop _ e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
 | "resolve\<^sub>e y fc (Assign _ e) = resolve\<^sub>e y fc e"
 | "resolve\<^sub>e y fc (Call _ e es) = resolve\<^sub>e y fc e @ concat (map (resolve\<^sub>e y fc) es)"
-| "resolve\<^sub>e y fc (Get _ e _) = resolve\<^sub>e y fc e"
+| "resolve\<^sub>e y fc (Get e _) = resolve\<^sub>e y fc e"
 | "resolve\<^sub>e y fc (Set e\<^sub>1 _ e\<^sub>2) = resolve\<^sub>e y fc e\<^sub>1 @ resolve\<^sub>e y fc e\<^sub>2"
 | "resolve\<^sub>e y fc (This l) = (case fc of
       TopLevel \<Rightarrow> [(ThisOutOfClass, Name ''this'' l)] 

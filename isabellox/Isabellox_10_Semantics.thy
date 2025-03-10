@@ -200,14 +200,14 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
                   { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
                else { fail (ArityMismatch (arity f) (length \<nu>s), line) }
         | _ \<Rightarrow> { fail (CallNotFun, line) }))"
-| "denote\<^sub>e (Get line e x) \<rho> \<gamma> \<sigma> = 
+| "denote\<^sub>e (Get e x) \<rho> \<gamma> \<sigma> = 
     Set.bind (denote\<^sub>e e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>). case \<nu> of
       VInstance c f \<alpha> \<Rightarrow> (case f (id_name x) of
           Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
         | None \<Rightarrow> (case find_method (id_name x) c of 
             Some \<alpha>' \<Rightarrow> { (\<nu>, \<sigma>\<^sub>1, \<omega>) | \<nu>. \<nu> \<sqsubseteq>\<^sub>v lookup \<sigma>\<^sub>1 \<alpha>' }
-          | None \<Rightarrow> { fail (UndefinedProp (id_name x), line) }))
-    | _ \<Rightarrow> { fail (PropNotInstance, line) })"
+          | None \<Rightarrow> { fail (UndefinedProp (id_name x), id_line x) }))
+    | _ \<Rightarrow> { fail (PropNotInstance, id_line x) })"
 | "denote\<^sub>e (Set e\<^sub>1 x e\<^sub>2) \<rho> \<gamma> \<sigma> = 
     Set.bind (denote\<^sub>e e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
       Set.bind (denote\<^sub>e e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). case \<nu>\<^sub>1 of

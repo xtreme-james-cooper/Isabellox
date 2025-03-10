@@ -35,7 +35,7 @@ datatype expr =
   | FlowBinop nat expr flow_binop expr
   | Assign identifier expr
   | Call nat expr "expr list"
-  | Get nat expr identifier
+  | Get expr identifier
   | Set expr identifier expr
   | This nat
   | Super identifier

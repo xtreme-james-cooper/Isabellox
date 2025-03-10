@@ -79,7 +79,7 @@ and abstract\<^sub>a\<^sub>g :: "arguments \<Rightarrow> expr list" where
 
 | "abstract\<^sub>c\<^sub>a e (CACall line (Some as)) = Call line e (abstract\<^sub>a\<^sub>g as)"
 | "abstract\<^sub>c\<^sub>a e (CACall line None) = Call line e []"
-| "abstract\<^sub>c\<^sub>a e (CAField line x) = Get line e x"
+| "abstract\<^sub>c\<^sub>a e (CAField x) = Get e x"
 
 | "abstract\<^sub>p\<^sub>r (PBool b) = Literal (BOOLEAN b)"
 | "abstract\<^sub>p\<^sub>r PNil = Literal NIL"

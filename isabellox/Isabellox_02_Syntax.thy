@@ -40,7 +40,7 @@ and call = CCall primary "call_arg list"
 
 and call_arg = 
   CACall nat "arguments option"
-| CAField nat identifier
+| CAField identifier
 
 and primary = 
   PBool bool
@@ -150,7 +150,7 @@ and print\<^sub>a\<^sub>g :: "arguments \<Rightarrow> string" where
 
 | "print\<^sub>c\<^sub>a (CACall _ (Some as)) = ''('' @ print\<^sub>a\<^sub>g as @ '')''"
 | "print\<^sub>c\<^sub>a (CACall _ None) = ''()''"
-| "print\<^sub>c\<^sub>a (CAField _ x) = ''.'' @ print\<^sub>i\<^sub>d x"
+| "print\<^sub>c\<^sub>a (CAField x) = ''.'' @ print\<^sub>i\<^sub>d x"
 
 | "print\<^sub>p\<^sub>r (PBool True) = ''true''"
 | "print\<^sub>p\<^sub>r (PBool False) = ''false''"
