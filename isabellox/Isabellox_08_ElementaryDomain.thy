@@ -116,7 +116,7 @@ cannot prove this per se, since the true value is unrepresentable in Isabelle (a
 formalizing the full Scott-Stratchey domain construction we are trying to avoid). But we can prove 
 the weaker facts that the set is downwardly closed (that is, for any value in the set, all the 
 less-defined versions of that value are there too) and closed under joins (that is, for any two 
-values in the set, there is a third value in the set that is more defined than either of them). This 
+values in the set*, there is a third value in the set that is more defined than either of them). This 
 should hopefully provide an intuition why the values in the set are all connected in a reasonable 
 way by the definedness relation, even if the least upper bound of the set - the "true" denotation we
 have been mentioning - is infinitary and thus isn't within it.\<close>
@@ -127,6 +127,9 @@ _set_ \<open>{ [0 ..< n] | n. True }\<close>: each member of the set is a finite
 approximate the n-length prefix of the infinite list to any given n, since you can always find a 
 list in the set that includes n and all numbers below it. Our \<open>val\<^sub>\<Lambda>\<close> domain has a more complex but 
 essentially similar property.\<close>
+
+text \<open>Technically, we only prove this for expressions in normal form. When we prove our evaluation 
+relation later, we'll be able to extend this to all evaluable expressions.\<close>
 
 lemma downward_closed [simp]: "\<nu> \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu> \<Longrightarrow> \<nu>' \<in> denote\<^sub>\<Lambda> e \<rho>"
 proof (induction e arbitrary: \<nu> \<nu>')
@@ -358,7 +361,7 @@ next
 qed
 
 text \<open>And we can now prove the correctness of our operational semantics with respect to the 
-denotational one: all evaluable terms have denotations, and evaluation does not change the 
+denotational one: all evaluable terms have a denotation, and evaluation does not change the 
 denotation of a term.\<close>
 
 theorem eval_implies_denote [simp]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e' \<rho> \<noteq> {}"
@@ -367,7 +370,7 @@ proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   thus ?case using bot_fset.rep_eq by fastforce
 qed simp_all
 
-theorem evaluation_correctness: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e \<rho> = denote\<^sub>\<Lambda> e' \<rho>"
+theorem evaluation_correctness [simp]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> denote\<^sub>\<Lambda> e \<rho> = denote\<^sub>\<Lambda> e' \<rho>"
 proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   case (ev_app\<^sub>\<Lambda> e\<^sub>1 x e\<^sub>1' e\<^sub>2 e\<^sub>2' e)
   have "\<And>\<nu>. (\<exists>f. (\<forall>(\<nu>\<^sub>1, \<nu>\<^sub>2) \<in> fset f. \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e\<^sub>1' (\<rho>(x \<mapsto> \<nu>\<^sub>1))) \<and> 
@@ -396,5 +399,21 @@ proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   qed
   with ev_app\<^sub>\<Lambda> show ?case by simp
 qed simp_all
+
+text \<open>And, to close off, the fuller version of our closed-under-joins property from above. (We 
+decided not to prove completeness of the evaluation relation above for space reasons; but if we 
+showed that too, we could make the closed-under-joins lemma even more complete.)\<close>
+
+lemma closed_under_joins [elim]: "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow>
+  \<exists>\<nu>. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e \<rho>"
+proof -
+  assume E: "e \<Down>\<^sub>\<Lambda> e'" 
+  hence N: "normal_form\<^sub>\<Lambda> e'" by auto
+  assume "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e \<rho>" and "\<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e \<rho>"
+  with E have "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e' \<rho> \<and> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e' \<rho>" by simp
+  with N obtain \<nu> where "\<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e' \<rho>" 
+    using normal_forms_closed_under_joins by blast
+  with E show "\<exists>\<nu>. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e \<rho>" by simp
+qed
 
 end

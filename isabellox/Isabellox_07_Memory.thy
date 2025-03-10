@@ -116,9 +116,64 @@ text \<open>We also define a way of extending relations on values to relations o
 section we'll explain why we need this.\<close>
 
 fun lift_rel_memory :: "('v \<Rightarrow> 'v \<Rightarrow> bool) \<Rightarrow> 'v memory \<Rightarrow> 'v memory \<Rightarrow> bool" where
-  "lift_rel_memory ord (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of
-      (Inl \<nu>, Inl \<nu>') \<Rightarrow> ord \<nu> \<nu>'
+  "lift_rel_memory R (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of
+      (Inl \<nu>, Inl \<nu>') \<Rightarrow> R \<nu> \<nu>'
     | (Inr \<alpha>', Inr \<alpha>'') \<Rightarrow> \<alpha>' = \<alpha>''
     | _ \<Rightarrow> False))"
+
+lemma lift_rel_memory_refl [simp]: "(\<And>x. R x x) \<Longrightarrow> lift_rel_memory R \<sigma> \<sigma>"
+  by (induction \<sigma>) (simp_all split: sum.splits)
+
+lemma lift_rel_memory_antisym [dest, consumes 2]: "lift_rel_memory R \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> 
+  lift_rel_memory R \<sigma>\<^sub>2 \<sigma>\<^sub>1 \<Longrightarrow> (\<And>x y. R x y \<Longrightarrow> R y x \<Longrightarrow> x = y) \<Longrightarrow> \<sigma>\<^sub>1 = \<sigma>\<^sub>2"
+proof (induction R \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lift_rel_memory.induct)
+  case (1 R hm mem hm' mem')
+  have "mem = mem'" 
+  proof 
+    fix \<alpha>
+    show "mem \<alpha> = mem' \<alpha>" 
+    proof (cases "mem \<alpha>")
+      case (Inl \<nu>)
+      with 1 have "case mem' \<alpha> of
+          Inl \<nu>' \<Rightarrow> \<nu> = \<nu>'
+        | _ \<Rightarrow> False" by (auto split: sum.splits)
+      with Inl show ?thesis by (simp split: sum.splits)
+    next
+      case (Inr \<alpha>')
+      with 1 have "case mem' \<alpha> of
+          Inr \<alpha>'' \<Rightarrow> \<alpha>' = \<alpha>''
+        | Inl \<nu> \<Rightarrow> False" by (simp split: sum.splits) blast
+      with Inr show ?thesis by (simp split: sum.splits)
+    qed
+  qed
+  with 1 show ?case by simp
+qed
+
+lemma lift_re_memory_trans [elim]: "lift_rel_memory R \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> lift_rel_memory R \<sigma>\<^sub>2 \<sigma>\<^sub>3 \<Longrightarrow> 
+    (\<And>x y z. R x y \<Longrightarrow> R y z \<Longrightarrow> R x z) \<Longrightarrow>  lift_rel_memory R \<sigma>\<^sub>1 \<sigma>\<^sub>3"
+proof (induction R \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lift_rel_memory.induct)
+  case (1 R hm\<^sub>1 mem\<^sub>1 hm\<^sub>2 mem\<^sub>2)
+  thus ?case
+  proof (cases \<sigma>\<^sub>3)
+    case (Mem hm\<^sub>3 mem\<^sub>3)  
+    have "\<And>\<alpha>. case mem\<^sub>1 \<alpha> of 
+        Inl \<nu> \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr \<alpha>' \<Rightarrow> False)
+      | Inr \<alpha>' \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu> \<Rightarrow> False | Inr \<alpha>'' \<Rightarrow> \<alpha>' = \<alpha>'')" 
+    proof -
+      fix \<alpha>
+      from 1 have "case mem\<^sub>1 \<alpha> of 
+          Inl \<nu> \<Rightarrow> (case mem\<^sub>2 \<alpha> of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr \<alpha>' \<Rightarrow> False)
+        | Inr \<alpha>' \<Rightarrow> (case mem\<^sub>2 \<alpha> of Inl \<nu> \<Rightarrow> False | Inr \<alpha>'' \<Rightarrow> \<alpha>' = \<alpha>'')" by simp
+      moreover from 1 Mem have "case mem\<^sub>2 \<alpha> of 
+          Inl \<nu> \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr \<alpha>' \<Rightarrow> False)
+        | Inr \<alpha>' \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu> \<Rightarrow> False | Inr \<alpha>'' \<Rightarrow> \<alpha>' = \<alpha>'')" by simp
+      moreover from 1 have "\<And>\<nu> \<nu>' \<nu>''. R \<nu> \<nu>' \<Longrightarrow> R \<nu>' \<nu>'' \<Longrightarrow> R \<nu> \<nu>''" by blast
+      ultimately show "case mem\<^sub>1 \<alpha> of Inl \<nu> \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr \<alpha>' \<Rightarrow> False)
+        | Inr \<alpha>' \<Rightarrow> (case mem\<^sub>3 \<alpha> of Inl \<nu> \<Rightarrow> False | Inr \<alpha>'' \<Rightarrow> \<alpha>' = \<alpha>'')"
+        by (simp split: sum.splits)
+    qed
+    with 1 Mem show ?thesis by simp
+  qed
+qed
 
 end

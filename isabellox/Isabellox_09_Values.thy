@@ -123,19 +123,20 @@ and lte_function_trans [elim]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Long
   by (induction v\<^sub>2 v\<^sub>3 and f\<^sub>2 f\<^sub>3 arbitrary: v\<^sub>1 and f\<^sub>1 rule: lte_value_lte_function.induct)
      (auto split: value.splits function.splits)
 
-text \<open>We also extend it over memories. Proving it is a partial order then follows.\<close>
+text \<open>We also extend it over memories. Proving it is a partial order then follows immediately, since
+we already proved the properties over generically lifted memory relations.\<close>
 
 abbreviation lte_memory :: "value memory \<Rightarrow> value memory \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<sigma>" 50) where
   "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> lift_rel_memory (\<sqsubseteq>\<^sub>v) \<sigma> \<sigma>'"
 
 lemma lte_memory_refl [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>"
-  by (induction \<sigma>) (simp_all split: sum.splits)
+  by simp
 
 lemma lte_memory_antisym [dest, consumes 2]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1 \<Longrightarrow> \<sigma>\<^sub>1 = \<sigma>\<^sub>2"
-  by (induction \<sigma>\<^sub>1, cases \<sigma>\<^sub>2) (auto split: sum.splits)
+  by auto
 
 lemma lte_memory_trans [elim]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3 \<Longrightarrow> \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3"
-  by (induction \<sigma>\<^sub>1, cases \<sigma>\<^sub>2, cases \<sigma>\<^sub>3) (simp_all split: sum.splits)
+  by auto
 
 text \<open>And now we can define function application, which will be useful in the full semantics. It's 
 a bit messy, thanks to the complexity of the function domain, but the basic idea is: collect all the 
