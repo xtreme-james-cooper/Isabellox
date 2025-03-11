@@ -123,8 +123,8 @@ entirely, using the equivalence
 replace it with \<open>true\<close>. We similarly explicitly fill out the else cases of one-armed ifs with 
 \<open>else {}\<close>, and empty returns with \<open>return nil\<close>s, but we have to keep a flag around to say if a 
 return was originally empty - we'll justify this in the next section. We also add a default 
-constructor to classes: since the function list will be turned into a map, if there's one already 
-defined it will safely override this default.\<close>
+constructor to classes: since the function list will be turned into a left-biased map, if there's 
+one already defined it will safely override this default.\<close>
 
 fun abstract\<^sub>s :: "statement \<Rightarrow> stmt" 
 and abstract\<^sub>d :: "declaration \<Rightarrow> decl" 

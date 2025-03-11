@@ -7,13 +7,13 @@ section \<open>Resolver\<close>
 text \<open>At this point, it seems like we could simply begin defining the meaning of program execution. 
 However, Lox has a variable-resolution step (its own phase in jlox; part of the compilation process 
 in clox) that statically eliminates certain programs _before_ interpretation begins: 
-\<open>print 3; fun foo() { var x = x; }\<close>, for example, immediately prints "[line 3] Error at 'x': Can't 
-read local variable in its own initializer." to stderr without printing anything to stdout. (Indeed, 
-if run, the dynamic flow of the program would never even enter the body of the function \<open>foo\<close>; the 
-resolver flags \<open>x\<close>'s initialization as invalid anyways.) Likewise, the program 
-\<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though dynamic execution would 
-have aborted before the function definition was reached. So we need* one initial pass to gather up 
-these errors.\<close>
+\<open>print 3; fun foo() { var x = x; }\<close>, for example, immediately prints 
+\<open>[line 3] Error at 'x': Can't read local variable in its own initializer.\<close> to stderr without 
+printing anything to stdout. (Indeed, if run, the dynamic flow of the program would never even enter 
+the body of the function \<open>foo\<close>; the resolver flags \<open>x\<close>'s initialization as invalid anyways.) 
+Likewise, the program \<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though 
+dynamic execution would have aborted before the function definition was reached. So we need* one 
+initial pass to gather up these errors.\<close>
 
 text \<open>*Well, strictly speaking we _could_ stick it into the denotation, which as we will see 
 evaluates every part of the program, even the dynamically unnecessary ones. But the semantics are 
@@ -66,7 +66,7 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
 
 text \<open>Statements are similarly simple, although \<open>return\<close> provides one point of interest: the 
 resolver considers \<open>class Foo { init() { return; } }\<close> and \<open>class Foo { init() { return nil; } }\<close> to 
-be distinct, the former fine and the latter illegal, so we must too, hence our flag for the \<open>Return\<close>
+be distinct, the former fine and the latter illegal, so we must too, hence our flag on the \<open>Return\<close>
 constructor in the previous section.\<close>
 
 text \<open>Compared to expressions and statements, resolving a declaration is quite complex. We have to 

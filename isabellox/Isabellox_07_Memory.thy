@@ -5,25 +5,25 @@ begin
 section \<open>Memory\<close>
 
 text \<open>We can now move into the actual semantics, but we need one significant abstraction before we 
-can define the semantics of the actual language. Lox is an imperative language, with variables that 
-can change their value over the course of execution, and objects passed and assigned with 
-by-reference semantics. Thus, when we finally build our semantics for Lox, we will need not just an 
-environment mapping names to values, like a purely-functional language might have, but two separate 
-parts: an environment mapping names to addresses, and a memory, a map from addresses to values with 
-some fairly sophisticated behaviours attached. The environment can (and will) be represented just by 
-a simple function; the memory needs a proper definition, which we now provide.\<close>
+can define the actual language. Lox is an imperative language, with variables that can change their 
+value over the course of execution, and objects passed and assigned with by-reference semantics. 
+Thus, when we finally build our semantics for Lox, we will need not just an environment mapping 
+names to values, like a purely-functional language might have, but two separate parts: an 
+environment mapping names to addresses, and a memory, a map from addresses to values with some 
+fairly sophisticated behaviours attached. The environment can (and will) be represented just by a 
+simple function; the memory needs a proper definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 
 implementation-level use of pointers in Java or Python - or Lox - the user of the memory does not 
-need to be aware of the existence of the latter. Our memory lookup operation will automatically 
+need to be aware of the existence of the latter. Our memory \<open>lookup\<close> operation will automatically 
 follow the pointers down to the root value. But they _will_ be necessary for implementing the 
 behaviour of Lox object instances, which have a persistent, by-reference, identity.\<close>
 
 text \<open>Incidentally, we'll introduce our notation here: following the traditional notation 
-for denotational semantics, memories are represented by \<sigma>, addresses by \<alpha>, environments by \<rho>, and 
-errors by \<epsilon>. Outputs, values, and evaluation states have not been defined yet, but they will be 
-represented by \<omega>, \<nu>, and \<Sigma> respectively.\<close>
+for denotational semantics, memories are represented by \<sigma>, addresses by \<alpha>, environments by \<rho>, 
+outputs by \<omega>, and errors by \<epsilon>. Values and full evaluation states have not been defined yet, but they 
+will be represented by \<nu> and \<Sigma> respectively.\<close>
 
 datatype addr = Addr nat
 
@@ -112,8 +112,9 @@ primrec alloc_ptr :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> '
 
 (* TODO *)
 
-text \<open>We also define a way of extending relations on values to relations on memories. In the next 
-section we'll explain why we need this.\<close>
+text \<open>We also define a way of extending relations on values to relations on memories, and and show 
+that some basic ordering properties - reflexivity, antisymmetry, and transivity - carry over from 
+the underlying relation. In the next section we'll explain why we need this.\<close>
 
 fun lift_rel_memory :: "('v \<Rightarrow> 'v \<Rightarrow> bool) \<Rightarrow> 'v memory \<Rightarrow> 'v memory \<Rightarrow> bool" where
   "lift_rel_memory R (Mem hm mem) (Mem hm' mem') = (hm = hm' \<and> (\<forall>\<alpha>. case (mem \<alpha>, mem' \<alpha>) of

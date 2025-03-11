@@ -11,9 +11,9 @@ values _are_ user-visible and so should be reflected in any implementation.\<clo
 text \<open>We would, of course, like to have the function value constructor take a \<open>value list \<Rightarrow> value\<close> 
 argument to represent the meaning of the function, but Isabelle - correctly - doesn't allow such 
 inconsistent recursive types. Domain theory was invented to deal with exactly this issue, but it's 
-quite complex and even then it's still its own issue to make Isabelle accept it as terminating. 
-Fortunately, there's a paper from 2017 by Jeremy G. Siek ("Revisiting Elementary Denotational 
-Semantics", https://arxiv.org/pdf/1707.03762; the underlying Isabelle theories are at 
+quite complex and even then it's still its own whole can of worms to make Isabelle accept it as 
+terminating. Fortunately, there's a paper from 2017 by Jeremy G. Siek ("Revisiting Elementary 
+Denotational Semantics", https://arxiv.org/pdf/1707.03762; the underlying Isabelle theories are at 
 https://www.isa-afp.org/entries/Decl_Sem_Fun_PL.html) on basically exactly this problem. His 
 solution is to encode value-level functions as finite maps - actually, finite sets of 
 domain/codomain pairs, because Isabelle \<open>fset\<close>s are convenient to work with - and then use a 
@@ -22,9 +22,9 @@ function "more defined" if we need to. This preserves many of the nice features 
 semantics - in particular, compositionality - while still being acceptable to Isabelle's termination 
 checker _and_ being relatively simple to work with.\<close>
 
-text \<open>This is still a somewhat technical construction, so we start with a simple (not to say 
+text \<open>This is nevertheless a somewhat technical construction, so we start with a simple (not to say 
 well-trodden) example: the untyped lambda calculus. We will define its denotation using this method, 
-explaining as we go, and then proceed on to the Lox value domain.\<close>
+explaining as we go, and then proceed on to the real Lox value domain.\<close>
 
 text \<open>We define the lambda calculus in the usual way: variables, applications, abstractions, and an 
 uninterpreted base type of constants. (To avoid contaminating our namespace, we subscript everything 
@@ -87,15 +87,15 @@ lemma val\<^sub>\<Lambda>_le_trans [elim]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>\<
   by (induction \<nu>\<^sub>1) (simp_all split: val\<^sub>\<Lambda>.splits)
 
 text \<open>Now the denotation. The meaning of a lambda term is a set of values, each of which represents 
-(possibly less-defined) version of the "true" value. Constants are just a singleton set (since 
+a (possibly less-defined) version of the "true" value. Constants are just a singleton set (since 
 \<open>VBase\<^sub>\<Lambda>\<close>s are always fully defined). Variables are all the values less defined than (the "downward 
 closure of") the value associated with that name in the environment. For abstractions, we get the 
 denotation of the body in an environment with the binder bound to some value \<open>\<nu>\<^sub>1\<close>, then zip all such 
-pairs up into a \<open>VFun\<^sub>\<Lambda>\<close>. Each individual \<open>VFun\<^sub>\<Lambda>\<close> will be finite, but any given input/output pair 
-will be in a \<open>VFun\<^sub>\<Lambda>\<close> somewhere in the set as a whole. Applications are the most complicated. We get 
-the function values from the denotation of the operator*, and the argument values from the 
-denotation of the operand; then, for each input/output pair in the function where the argument is at 
-least as defined as the input, we take the downward closure of the output.\<close>
+pairs up into a \<open>VFun\<^sub>\<Lambda>\<close>. Each individual \<open>VFun\<^sub>\<Lambda>\<close> will be finite, but as we will show any given 
+input/output pair will be in a \<open>VFun\<^sub>\<Lambda>\<close> somewhere in the set as a whole. Applications are the most 
+complicated. We get the function values from the denotation of the operator*, and the argument 
+values from the denotation of the operand; then, for each input/output pair in the function where 
+the argument is at least as defined as the input, we take the downward closure of the output.\<close>
 
 text \<open>*This, incidentally, explains how we treat terms like \<open>App\<^sub>\<Lambda> (Con\<^sub>\<Lambda> 0) (Con\<^sub>\<Lambda> 1)\<close>; the term is 
 legal but since there are no \<open>VFun\<^sub>\<Lambda>\<close>s in the denotation of the operator, the denotation of the whole 
@@ -116,10 +116,13 @@ cannot prove this per se, since the true value is unrepresentable in Isabelle (a
 formalizing the full Scott-Stratchey domain construction we are trying to avoid). But we can prove 
 the weaker facts that the set is downwardly closed (that is, for any value in the set, all the 
 less-defined versions of that value are there too) and closed under joins (that is, for any two 
-values in the set*, there is a third value in the set that is more defined than either of them). This 
-should hopefully provide an intuition why the values in the set are all connected in a reasonable 
-way by the definedness relation, even if the least upper bound of the set - the "true" denotation we
-have been mentioning - is infinitary and thus isn't within it.\<close>
+values in the set*, there is a third value in the set that is more defined than either of them). 
+This should hopefully provide an intuition why the values in the set are all connected in a 
+reasonable way by the definedness relation, even if the least upper bound of the set - the "true" 
+denotation we have been mentioning - is infinitary and thus isn't within it.\<close>
+
+text \<open>*Technically, we only prove this for expressions in normal form. When we prove our evaluation 
+relation later, we'll be able to extend this to all evaluable expressions.\<close>
 
 text \<open>A simpler analogy for what's going on here: we want to represent the infinite list 
 \<open>[0, 1, 2,...]\<close> in Isabelle, which does not permit infinite lists. So instead we take the infinite 
@@ -127,9 +130,6 @@ _set_ \<open>{ [0 ..< n] | n. True }\<close>: each member of the set is a finite
 approximate the n-length prefix of the infinite list to any given n, since you can always find a 
 list in the set that includes n and all numbers below it. Our \<open>val\<^sub>\<Lambda>\<close> domain has a more complex but 
 essentially similar property.\<close>
-
-text \<open>Technically, we only prove this for expressions in normal form. When we prove our evaluation 
-relation later, we'll be able to extend this to all evaluable expressions.\<close>
 
 lemma downward_closed [simp]: "\<nu> \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>' \<sqsubseteq>\<^sub>\<Lambda> \<nu> \<Longrightarrow> \<nu>' \<in> denote\<^sub>\<Lambda> e \<rho>"
 proof (induction e arbitrary: \<nu> \<nu>')
@@ -400,9 +400,9 @@ proof (induction e e' rule: evaluate\<^sub>\<Lambda>.induct)
   with ev_app\<^sub>\<Lambda> show ?case by simp
 qed simp_all
 
-text \<open>And, to close off, the fuller version of our closed-under-joins property from above. (We 
+text \<open>And, as promised, the fuller version of our closed-under-joins property from above. (We 
 decided not to prove completeness of the evaluation relation above for space reasons; but if we 
-showed that too, we could make the closed-under-joins lemma even more complete.)\<close>
+showed that too, we could make the closed-under-joins lemma even more precise.)\<close>
 
 lemma closed_under_joins [elim]: "\<nu>\<^sub>1 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> \<nu>\<^sub>2 \<in> denote\<^sub>\<Lambda> e \<rho> \<Longrightarrow> e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow>
   \<exists>\<nu>. \<nu>\<^sub>1 \<squnion>\<^sub>\<Lambda> \<nu>\<^sub>2 = Some \<nu> \<and> \<nu> \<in> denote\<^sub>\<Lambda> e \<rho>"

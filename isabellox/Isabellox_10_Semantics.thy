@@ -106,9 +106,9 @@ to become anything after the first error, so long as we ignore all further outpu
 and similar to how we evaluated both halves of the short circuit operator before sometimes 
 discarding one, we can "continue" evaluating the program, with the output unchanged. This justifies 
 our use of the much simpler \<open>value \<times> value memory \<times> output\<close> rather than, say 
-\<open>value \<times> value memory \<times> string + output\<close> (more accurate to what is "really" happening in a real 
-implementation, but much more tedious to work with in Isabelle). The left-to-right aborting combine 
-operation on states implements this behaviour.\<close>
+\<open>value \<times> value memory \<times> string + string \<times> string\<close> (more accurate to what is "really" happening in a 
+real implementation, but much more tedious to work with in Isabelle). The left-to-right aborting 
+combine operation on states implements this behaviour.\<close>
 
 definition combine_state :: "output \<Rightarrow> 'v \<times> 'v memory \<times> output \<Rightarrow> 'v \<times> 'v memory \<times> output" 
     (infixr "\<Oplus>" 65) where
@@ -134,11 +134,11 @@ primrec bind_args :: "identifier list \<Rightarrow> value list \<Rightarrow> env
 
 text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
 expect it to. The fact that we're drawing members from a set rather than simply using a 
-subexpression is a bit notationally awkward, but not unmanageably so. We make heavy use of \<open>Set.bind\<close> 
-to keep our code flowing - using set-builders explicitly quickly becomes unreadable. When the 
-denotation looks up variables, it then takes the set of all values no more defined than the one it 
-has. We evaluate operator arguments and then apply them, always making sure to thread the state from 
-one subexpression to the next and to combine the outputs afterwards (except in the case of the 
+subexpression is a bit notationally awkward, but not unmanageably so. We make heavy use of 
+\<open>Set.bind\<close> to keep our code flowing - using set-builders explicitly quickly becomes unreadable. When 
+the denotation looks up variables, it then takes the set of all values no more defined than the one 
+it has. We evaluate operator arguments and then apply them, always making sure to thread the state 
+from one subexpression to the next and to combine the outputs afterwards (except in the case of the 
 short-circuiting operators). We evaluate the callee of a function before the arguments, but the 
 arguments before we check that the callee really is a function or class constructor. Class 
 constructors allocate an instance; field gets and sets and method calls are treated much like 
@@ -231,9 +231,10 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
         { (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
 
 text \<open>The denotation of statements is also fairly simple, with the notable exception of \<open>while\<close>. As 
-usual in imperative denotational semantics, this is where much of the challenge lies. Complicating 
+usual in imperative denotational semantics, this is where much of the interest lies. Complicating 
 matters for us specifically is that our statement denotations aren't simply \<open>state \<Rightarrow> state\<close> 
-functions, so naively applying the fixpoint construction doesn't work. Instead, we have an
+functions, so naively applying the standard denotational fixpoint construction doesn't work. 
+Instead, we have an
 \<open>env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value option \<times> value memory \<times> output) set\<close>, like with expressions
 (except that the value returned is optional, since statements don't usually evaluate to values but 
 can early \<open>return\<close> one). Making a fixpoint out of this isn't impossible, but does require a helper 
@@ -248,18 +249,18 @@ primrec iterate_statement :: "(value memory \<Rightarrow> (value option \<times>
     | None \<Rightarrow> f \<sigma>')"
 
 text \<open>This approach to denoting \<open>while\<close>s does have its disadvantages, however. In particular, 
-\<open>while (true) {}\<close> and \<open>while (true) { print 1; }\<close> both receive the same denotation, \<emptyset>, even though a
-user would likely find them quite distinguishable. A more complicated semantics (a trace semantics, 
-maybe) could resolve this, but for now we just throw up our hands and declare all nonterminating 
-programs identically undefined.\<close>
+\<open>while (true) {}\<close> and \<open>while (true) { print 1; }\<close> both receive the same denotation, \<open>\<emptyset>\<close>, even though 
+a user would likely find them quite distinguishable. A more complicated semantics (a trace 
+semantics, maybe) could resolve this, but for now we just throw up our hands and declare all 
+nonterminating programs identically undefined.\<close>
 
 text \<open>Denotations of declarations are not much more complicated than statements. We accumulate new 
 variable bindings in the lexical environment; we don't need to bother returning them from 
 declaration _lists_ because every time we finish a declaration list, we close the scope. Function
-declarations have to use explicit setbuilder notation in order to convert our infinite sets back to 
-the fset representation within the value.\<close>
+declarations have to use explicit set-builder notation in order to convert our infinite sets back to 
+the fset representation within the value. Classes TODO\<close>
 
-text \<open>Declaration lists \<close>
+text \<open>Declaration lists TODO\<close>
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value option \<times> value memory \<times> output) set"
