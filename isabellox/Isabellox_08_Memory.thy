@@ -1,4 +1,4 @@
-theory Isabellox_07_Memory
+theory Isabellox_08_Memory
   imports Main
 begin
 

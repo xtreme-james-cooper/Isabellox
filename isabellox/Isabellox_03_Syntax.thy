@@ -1,5 +1,5 @@
-theory Isabellox_02_Syntax
-  imports Isabellox_01_Errors
+theory Isabellox_03_Syntax
+  imports Isabellox_02_Errors
 begin
 
 section \<open>Syntax\<close>

@@ -1,5 +1,5 @@
-theory Isabellox_09_Values
-  imports "HOL-Library.FSet" Isabellox_01_Errors Isabellox_07_Memory
+theory Isabellox_10_Values
+  imports "HOL-Library.FSet" Isabellox_02_Errors Isabellox_08_Memory
 begin
 
 section \<open>Values\<close>

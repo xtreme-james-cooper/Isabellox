@@ -1,6 +1,6 @@
-theory Isabellox_11_FullSemantics
-  imports Isabellox_03_Parser Isabellox_05_SyntaxConversion Isabellox_06_Resolver 
-    Isabellox_10_Semantics
+theory Isabellox_12_FullSemantics
+  imports Isabellox_04_Parser Isabellox_06_SyntaxConversion Isabellox_07_Resolver 
+    Isabellox_11_Semantics
 begin
 
 subsection \<open>Full Semantics\<close>

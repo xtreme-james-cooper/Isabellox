@@ -1,5 +1,5 @@
-theory Isabellox_01_Errors
-  imports Isabellox_00_FloatingPoint
+theory Isabellox_02_Errors
+  imports Isabellox_01_FloatingPoint
 begin      
 
 section \<open>Error Reporting\<close>

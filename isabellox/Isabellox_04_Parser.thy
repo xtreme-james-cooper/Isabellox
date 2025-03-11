@@ -1,5 +1,5 @@
-theory Isabellox_03_Parser
-  imports Isabellox_01_Errors Isabellox_02_Syntax
+theory Isabellox_04_Parser
+  imports Isabellox_02_Errors Isabellox_03_Syntax
 begin
 
 section \<open>Parsing\<close>

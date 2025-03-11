@@ -1,4 +1,4 @@
-theory Isabellox_00_FloatingPoint
+theory Isabellox_01_FloatingPoint
   imports Main
 begin
 

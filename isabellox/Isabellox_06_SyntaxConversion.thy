@@ -1,5 +1,5 @@
-theory Isabellox_05_SyntaxConversion
-  imports Isabellox_02_Syntax Isabellox_04_AbstractSyntax
+theory Isabellox_06_SyntaxConversion
+  imports Isabellox_03_Syntax Isabellox_05_AbstractSyntax
 begin
 
 subsection \<open>Syntax Conversion\<close>

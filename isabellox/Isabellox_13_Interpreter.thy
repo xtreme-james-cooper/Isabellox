@@ -1,5 +1,5 @@
-theory Isabellox_12_Interpreter
-  imports Isabellox_10_Semantics
+theory Isabellox_13_Interpreter
+  imports Isabellox_11_Semantics
 begin
 
 text \<open>At this point we have fully-defined the semantics of Lox. And if we had just invented Lox, 

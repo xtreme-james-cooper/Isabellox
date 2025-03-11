@@ -1,4 +1,4 @@
-theory Isabellox_08_ElementaryDomain
+theory Isabellox_09_ElementaryDomain
   imports "HOL-Library.FSet"
 begin
 
