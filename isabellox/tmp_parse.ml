@@ -135,312 +135,269 @@ fun isGet(CCall(p, args) : call): (call * identifier) option = (case isGeta args
 
 datatype 'a parse = Parse of 'a | ParseErr of token * string
 
-fun expression(): expression parse = case or() of
-    Parse expr => 
-      let val equals = hd (!tokens)
-      in if #tok_type equals = EQUAL then (
-          tokens := tl (!tokens);
-          case expression() of
-            Parse value => (case getRootCall(expr) of 
-                SOME root => (case isVar root of
-                  SOME x => Parse (EAssign(NONE, x, value))
-                | NONE => (case isGet root of
-                    SOME (c, x) => Parse (EAssign(SOME c, x, value))
-                  | NONE => ParseErr(equals, "Invalid assignment target.")))
-              | NONE => ParseErr (equals, "Invalid assignment target."))
-          | ParseErr (t, s) => ParseErr (t, s)
-        ) else Parse (EOr expr)
-      end
-  | ParseErr (t, s) => ParseErr (t, s)
+fun pbind (Parse a : 'a parse) (f : 'a -> 'b parse): 'b parse = f a
+  | pbind (ParseErr e) _ = ParseErr e
 
-and or(): logic_or parse = case xand() of
-    Parse expr => (case orp() of
-      Parse e2 => Parse (LOAnd(expr, e2))
-    | ParseErr (t, s) => ParseErr (t, s))
-  | ParseErr (t, s) => ParseErr (t, s)
+fun expression(): expression parse = 
+  pbind (or()) (fn expr =>
+    let val equals = hd (!tokens)
+    in if #tok_type equals = EQUAL then (
+        tokens := tl (!tokens);
+        pbind (expression()) (fn value =>
+          (case getRootCall expr of 
+              SOME root => (case isVar root of
+                SOME x => Parse (EAssign(NONE, x, value))
+              | NONE => (case isGet root of
+                  SOME (c, x) => Parse (EAssign(SOME c, x, value))
+                | NONE => ParseErr(equals, "Invalid assignment target.")))
+            | NONE => ParseErr (equals, "Invalid assignment target.")))
+      ) else Parse (EOr expr)
+    end)
+
+and or(): logic_or parse = 
+  pbind (xand()) (fn expr => 
+  pbind (orp()) (fn e2 => 
+    Parse (LOAnd(expr, e2))))
 
 and orp(): (int * logic_and) list parse =
   let val line = #tok_line (hd (!tokens))
   in if #tok_type (hd (!tokens)) = OR then (
       tokens := tl (!tokens);
-      case xand() of
-        Parse right => (case orp() of
-            Parse ands => Parse ((line, right) :: ands)
-          | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
+      pbind (xand()) (fn right =>
+      pbind (orp()) (fn ands =>
+        Parse ((line, right) :: ands)))
   ) else Parse []
   end
 
-and xand(): logic_and parse = case equality() of
-    Parse expr => (case andp() of 
-      Parse e2 => Parse (LAEq(expr, e2))
-    | ParseErr (t, s) => ParseErr (t, s))
-  | ParseErr (t, s) => ParseErr (t, s)
+and xand(): logic_and parse = 
+  pbind (equality()) (fn expr =>
+  pbind (andp()) (fn e2 =>
+    Parse (LAEq(expr, e2))))
 
 and andp(): (int * equality) list parse =
   let val line = #tok_line (hd (!tokens))
   in if #tok_type (hd (!tokens)) = AND then (
       tokens := tl (!tokens);
-      case equality() of
-        Parse right => (case andp() of
-          Parse e => Parse ((line, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
+      pbind (equality()) (fn right =>
+      pbind (andp()) (fn e =>
+        Parse ((line, right) :: e)))
   ) else Parse []
   end
 
-and equality(): equality parse = case comparison() of
-    Parse expr => (case equalityp() of 
-      Parse e2 => Parse (EQCompare(expr, e2))
-    | ParseErr (t, s) => ParseErr (t, s))
-  | ParseErr (t, s) => ParseErr (t, s)
+and equality(): equality parse = 
+  pbind (comparison()) (fn expr =>
+  pbind (equalityp()) (fn e2 =>
+    Parse (EQCompare(expr, e2))))
 
 and equalityp(): (int * equality_op * comparison) list parse =
   let val line = #tok_line (hd (!tokens))
-  in case #tok_type (hd (!tokens)) of
-      BANG_EQUAL => (
+      val opp = case #tok_type (hd (!tokens)) of
+            BANG_EQUAL => SOME NEQ
+          | EQUAL_EQUAL => SOME EQ
+          | _ => NONE
+  in case opp of
+      SOME opp => (
         tokens := tl (!tokens);
-        case comparison() of
-          Parse right => (case equalityp() of
-            Parse e => Parse ((line, NEQ, right) :: e)
-          | ParseErr (t, s) => ParseErr (t, s))
-        | ParseErr (t, s) => ParseErr (t, s)
+        pbind (comparison()) (fn right =>
+        pbind (equalityp()) (fn e =>
+          Parse ((line, opp, right) :: e)))
       )
-    | EQUAL_EQUAL => (
-        tokens := tl (!tokens);
-        case comparison() of
-          Parse right => (case equalityp() of
-            Parse e => Parse ((line, EQ, right) :: e)
-          | ParseErr (t, s) => ParseErr (t, s))
-        | ParseErr (t, s) => ParseErr (t, s)
-      )
-    | _ => Parse []
+    | NONE => Parse []
   end
 
-and comparison(): comparison parse = case term() of
-    Parse expr => (case comparisonp() of 
-      Parse e2 => Parse (CTerm(expr, e2))
-    | ParseErr (t, s) => ParseErr (t, s))
-  | ParseErr (t, s) => ParseErr (t, s)
+and comparison(): comparison parse = 
+  pbind (term()) (fn expr =>
+  pbind (comparisonp()) (fn e2 =>
+    Parse (CTerm(expr, e2))))
 
 and comparisonp(): (int * comparison_op * term) list parse =
   let val line = #tok_line (hd (!tokens))
-  in if #tok_type (hd (!tokens)) = GREATER then (
-      tokens := tl (!tokens);
-      case term() of
-        Parse right => (case comparisonp() of
-          Parse e => Parse ((line, GT, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else if #tok_type (hd (!tokens)) = GREATER_EQUAL then (
-      tokens := tl (!tokens);
-      case term() of
-        Parse right => (case comparisonp() of
-          Parse e => Parse ((line, GTE, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else if #tok_type (hd (!tokens)) = LESS then (
-      tokens := tl (!tokens);
-      case term() of
-        Parse right => (case comparisonp() of
-          Parse e => Parse ((line, LT, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else if #tok_type (hd (!tokens)) = LESS_EQUAL then (
-      tokens := tl (!tokens);
-      case term() of
-        Parse right => (case comparisonp() of
-          Parse e => Parse ((line, LTE, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else Parse []
+      val opp = case #tok_type (hd (!tokens)) of
+            GREATER => SOME GT
+          | GREATER_EQUAL => SOME GTE
+          | LESS => SOME LT
+          | LESS_EQUAL => SOME LTE
+          | _ => NONE
+  in case opp of
+      SOME opp => (
+        tokens := tl (!tokens);
+        pbind (term()) (fn right =>
+        pbind (comparisonp()) (fn e =>
+          Parse ((line, opp, right) :: e)))
+      ) 
+    | NONE => Parse []
   end
 
-and term(): term parse = case factor() of
-    Parse expr => (case termp() of 
-      Parse e2 => Parse (TFactor(expr, e2))
-    | ParseErr (t, s) => ParseErr (t, s))
-  | ParseErr (t, s) => ParseErr (t, s)
+and term(): term parse = 
+  pbind (factor()) (fn expr =>
+  pbind (termp()) (fn e2 =>
+    Parse (TFactor(expr, e2))))
 
 and termp(): (int * term_op * factor) list parse =
   let val line = #tok_line (hd (!tokens))
-  in if #tok_type (hd (!tokens)) = MINUS then (
-      tokens := tl (!tokens);
-      case factor() of
-        Parse right => (case termp() of
-          Parse e => Parse ((line, MINUSOP, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else if #tok_type (hd (!tokens)) = PLUS then (
-      tokens := tl (!tokens);
-      case factor() of
-        Parse right => (case termp() of
-          Parse e => Parse ((line, PLUSOP, right) :: e)
-        | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else Parse []
+      val opp = case #tok_type (hd (!tokens)) of
+            MINUS => SOME MINUSOP
+          | PLUS => SOME PLUSOP
+          | _ => NONE
+  in case opp of
+        SOME opp => (
+          tokens := tl (!tokens);
+          pbind (factor()) (fn right =>
+          pbind (termp()) (fn e =>
+            Parse ((line, opp, right) :: e)))
+        )
+      | NONE => Parse []
   end
 
-and factor(): factor parse = case unary() of 
-      Parse u => (case factorp() of
-        Parse f => Parse (FUnary(u, f))
-      | ParseErr (t, s) => ParseErr (t, s))
-    | ParseErr (t, s) => ParseErr (t, s)
+and factor(): factor parse = 
+  pbind (unary()) (fn expr =>
+  pbind (factorp()) (fn e2 =>
+    Parse (FUnary(expr, e2))))
 
 and factorp(): (int * factor_op * unary) list parse =
   let val line = #tok_line (hd (!tokens))
-  in if #tok_type (hd (!tokens)) = SLASH then (
-      tokens := tl (!tokens);
-      case unary() of 
-        Parse u => (case factorp() of
-           Parse f => Parse ((line, DIV, u) :: f)
-         | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else if #tok_type (hd (!tokens)) = STAR then (
-      tokens := tl (!tokens);
-      case unary() of 
-        Parse u => (case factorp() of
-           Parse f => Parse ((line, TIMES, u) :: f)
-         | ParseErr (t, s) => ParseErr (t, s))
-      | ParseErr (t, s) => ParseErr (t, s)
-  ) else Parse []
+      val opp = case #tok_type (hd (!tokens)) of
+            SLASH => SOME DIV
+          | STAR => SOME TIMES
+          | _ => NONE
+  in case opp of
+        SOME opp => (
+          tokens := tl (!tokens);
+          pbind (unary()) (fn u =>
+          pbind (factorp()) (fn f =>
+            Parse ((line, opp, u) :: f)))
+        )
+      | NONE => Parse []
   end
 
 and unary(): unary parse =
   let val line = #tok_line (hd (!tokens))
-  in case #tok_type (hd (!tokens)) of
-      BANG => (
-          tokens := tl (!tokens);
-          case unary() of
-            Parse u => Parse (UUnary(line, NOT, u))
-          | ParseErr (t, s) => ParseErr (t, s)
-      ) 
-    | MINUS => (
-          tokens := tl (!tokens);
-          case unary() of
-            Parse u => Parse (UUnary(line, NEG, u))
-          | ParseErr (t, s) => ParseErr (t, s)
-      ) 
-    | _ => (case call() of
-      Parse c => Parse (UCall c)
-    | ParseErr (t, s) => ParseErr(t, s))
+      val opp = case #tok_type (hd (!tokens)) of
+          BANG => SOME NOT
+        | MINUS => SOME NEG
+        | _ => NONE
+  in case opp of
+      SOME opp => (
+        tokens := tl (!tokens);
+        pbind (unary()) (fn u => 
+          Parse (UUnary(line, opp, u)))
+      )
+    | NONE => 
+        pbind (call()) (fn c =>
+          Parse (UCall c))
   end
 
-and call(): call parse = case primary() of
-    Parse expr => (case callp() of
-        Parse args => Parse (CCall(expr, args))
-      | ParseErr (tok, s) => ParseErr(tok, s))
-  | ParseErr (tok, s) => ParseErr(tok, s)
+and call(): call parse = 
+  pbind (primary()) (fn expr =>
+  pbind (callp()) (fn args => 
+    Parse (CCall(expr, args))))
 
-and callp(): call_arg list parse =
-  if #tok_type (hd (!tokens)) = LEFT_PAREN then (
-      tokens := tl (!tokens);
-      case #tok_type (hd (!tokens)) of
-          RIGHT_PAREN =>
-            let val tok = hd (!tokens) 
-            in case callp() of
-                 Parse args => Parse (CACall(#tok_line tok, NONE) :: args)
-               | ParseErr (t, s) => ParseErr (t, s)
-            end
-       | _ => (case finishCallp(0) of
-            ParseErr (t, s) => ParseErr (t, s)
-          | Parse arguments =>
+and callp(): call_arg list parse = case #tok_type (hd (!tokens)) of
+      LEFT_PAREN => (
+        tokens := tl (!tokens);
+        case #tok_type (hd (!tokens)) of
+            RIGHT_PAREN =>
+              let val tok = hd (!tokens) 
+              in pbind (callp()) (fn args =>
+                   Parse (CACall(#tok_line tok, NONE) :: args))
+              end
+         | _ => 
+            pbind (finishCallp(0)) (fn arguments =>
               let val tok = hd (!tokens) 
               in case #tok_type tok of
                   RIGHT_PAREN => (
                     tokens := tl (!tokens);
-                    case callp() of
-                       Parse args => Parse (CACall(#tok_line tok, SOME arguments) :: args)
-                     | ParseErr (t, s) => ParseErr (t, s)
+                    pbind (callp()) (fn args =>
+                       Parse (CACall(#tok_line tok, SOME arguments) :: args))
                   )
                 | _ => ParseErr (tok, "Expect ')' after arguments.")
               end)
-  ) else if #tok_type (hd (!tokens)) = DOT then (
-      tokens := tl (!tokens);
-      case #tok_type (hd (!tokens)) of
-        IDENTIFIER name =>
-          let val name = { id_name = name, id_line = #tok_line (hd (!tokens)) } 
-          in (
-            tokens := tl (!tokens);
-            case callp() of
-              Parse args => Parse (CAField name :: args)
-            | ParseErr (t, s) => ParseErr (t, s)
-          ) end
-      | _ => ParseErr(hd (!tokens), "Expect property name after '.'.")
-  ) else Parse []  
+      )
+    | DOT => (
+        tokens := tl (!tokens);
+        case #tok_type (hd (!tokens)) of
+          IDENTIFIER name =>
+            let val name = { id_name = name, id_line = #tok_line (hd (!tokens)) } 
+            in (
+              tokens := tl (!tokens);
+              pbind (callp()) (fn args =>
+                Parse (CAField name :: args))
+            ) end
+        | _ => ParseErr(hd (!tokens), "Expect property name after '.'.")
+      )
+    | _ => Parse []  
 
 and finishCallp(size: int): arguments parse =
   if (size >= 255) then
     ParseErr (hd (!tokens), "Can't have more than 255 arguments.")
-  else case expression() of
-    Parse expr =>
+  else 
+    pbind (expression()) (fn expr =>
       if #tok_type (hd (!tokens)) = COMMA then (
         tokens := tl (!tokens);
-        case finishCallp(size + 1) of
-          Parse (Arguments(e, es)) => Parse (Arguments(expr, e :: es))
-        | ParseErr (t, s) => ParseErr (t, s)
-      ) else Parse (Arguments(expr, []))
-  | ParseErr (t, s) => ParseErr (t, s)
+        pbind (finishCallp(size + 1)) (fn (Arguments(e, es)) =>
+          Parse (Arguments(expr, e :: es)))
+      ) else Parse (Arguments(expr, [])))
 
 and primary(): primary parse =
   let val line = #tok_line (hd (!tokens))
-  in if #tok_type (hd (!tokens)) = FALSE then (
-      tokens := tl (!tokens);
-      Parse (PBool false)
-  ) else if #tok_type (hd (!tokens)) = TRUE then (
-      tokens := tl (!tokens);
-      Parse (PBool true)
-  ) else if #tok_type (hd (!tokens)) = NIL then (
-      tokens := tl (!tokens);
-      Parse PNil
-  ) else if #tok_type (hd (!tokens)) = THIS then (
-      tokens := tl (!tokens);
-      Parse (PThis line)
-  
-  ) else if #tok_type (hd (!tokens)) = LEFT_PAREN then (
-      tokens := tl (!tokens);
-      case expression() of
-        Parse expr =>
+  in case #tok_type (hd (!tokens)) of
+      FALSE => (
+          tokens := tl (!tokens);
+          Parse (PBool false)
+      ) 
+    | TRUE => (
+        tokens := tl (!tokens);
+        Parse (PBool true)
+      ) 
+    | NIL => (
+        tokens := tl (!tokens);
+        Parse PNil
+      ) 
+    | THIS => (
+        tokens := tl (!tokens);
+        Parse (PThis line)
+      )
+    | LEFT_PAREN => (
+        tokens := tl (!tokens);
+        pbind (expression()) (fn expr =>
           let val tok = hd (!tokens) 
           in if #tok_type tok = RIGHT_PAREN then (
               tokens := tl (!tokens);
               Parse (PParens(expr))
           ) else ParseErr (tok, "Expect ')' after expression.")
-          end
-      | ParseErr (t, s) => ParseErr (t, s)
-  
-  ) else if #tok_type (hd (!tokens)) = SUPER then (
-      tokens := tl (!tokens);
-      let val tok = hd (!tokens) 
-      in if #tok_type tok = DOT then (
-          tokens := tl (!tokens);
-          case #tok_type (hd (!tokens)) of
-              IDENTIFIER name =>
-                let val tok = hd (!tokens)
-                in (
-                  tokens := tl (!tokens);
-                  Parse (PSuper { id_name = name, id_line = #tok_line tok })
-                ) end
-            | _ => ParseErr (hd (!tokens), "Expect superclass method name.")
-      ) else ParseErr (tok, "Expect '.' after 'super'.")
-      end
-  
-  ) else case #tok_type (hd (!tokens)) of
-        NUMBER num => (
-          tokens := tl (!tokens);
-          Parse (PNumber(num))
-        ) 
-      | STRING str => (
-          tokens := tl (!tokens);
-          Parse (PString(str))
-        ) 
-      | IDENTIFIER id =>
-          let val line = #tok_line (hd (!tokens))
-          in (
+          end)
+      )
+    | SUPER => (
+        tokens := tl (!tokens);
+        let val tok = hd (!tokens) 
+        in if #tok_type tok = DOT then (
             tokens := tl (!tokens);
-            Parse (PVar { id_name = id, id_line = line })
-          ) end
-      | _ => ParseErr (hd (!tokens), "Expect expression.")
+            case #tok_type (hd (!tokens)) of
+                IDENTIFIER name =>
+                  let val tok = hd (!tokens)
+                  in (
+                    tokens := tl (!tokens);
+                    Parse (PSuper { id_name = name, id_line = #tok_line tok })
+                  ) end
+              | _ => ParseErr (hd (!tokens), "Expect superclass method name.")
+        ) else ParseErr (tok, "Expect '.' after 'super'.")
+        end
+      )
+    | NUMBER num => (
+        tokens := tl (!tokens);
+        Parse (PNumber(num))
+      ) 
+    | STRING str => (
+        tokens := tl (!tokens);
+        Parse (PString(str))
+      ) 
+    | IDENTIFIER id =>
+        let val line = #tok_line (hd (!tokens))
+        in (
+          tokens := tl (!tokens);
+          Parse (PVar { id_name = id, id_line = line })
+        ) end
+    | _ => ParseErr (hd (!tokens), "Expect expression.")
   end
 
 
