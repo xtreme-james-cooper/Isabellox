@@ -126,6 +126,8 @@ fun peat (t: token_type): token parse = fn ts =>
       if #tok_type (hd ts) = t then Parse (hd ts, tl ts)
       else ParseFail
    
+fun pcheck (t: token_type): bool parse = fn ts => Parse (#tok_type (hd ts) = t, ts)
+
 fun peat_num (): int parse = fn ts => case #tok_type (hd ts) of
       NUMBER n => Parse (n, tl ts)
     | _ => ParseFail
@@ -336,285 +338,159 @@ and primary(): primary parse =
        (pbind (peat_id ("Expect expression.")) (fn name =>
           pure (PVar name))))))))))
 
+fun printStatement(): statement parse =
+  pbind (expression()) (fn value => 
+  pbind (peat_force (SEMICOLON, "Expect ';' after value.")) (fn _ =>
+    pure (SPrint(value))))
 
+fun expressionStatement(): statement parse =
+  pbind (expression()) (fn expr => 
+  pbind (peat_force (SEMICOLON, "Expect ';' after expression.")) (fn _ =>
+    pure (SExpr(expr))))
 
+fun returnStatement(line: int): statement parse =
+  pbind (por (pbind (peat SEMICOLON) (fn _ => 
+                pure NONE))
+             (pbind (expression()) (fn e => 
+             pbind (peat_force (SEMICOLON, "Expect ';' after return value.")) (fn _ =>
+                pure (SOME e))))) (fn value =>
+  pure (SReturn(line, value)))
 
-
-
-
-
-
-
-
-
-val tokens: token list ref = ref []
-
-exception ParseError
-
-fun print_error(_: token, _: string) = ()
-
-fun error(token: token, message: string): 'a = (
-    print_error(token, message);
-    raise ParseError
-  )
-
-val check: token_type -> bool = fn typ => #tok_type (hd (!tokens)) = typ
-
-val consume: token_type * string -> token = (fn (typ, message) =>
-  let val tok = hd (!tokens) 
-  in if #tok_type tok = typ then (
-      tokens := tl (!tokens);
-      tok
-  ) else error(tok, message)
-  end)
-
-fun synchronize(): unit =
-   if #tok_type (hd (!tokens)) = SEMICOLON then (
-      tokens := tl (!tokens);
-      ()
-   ) else if (check(EOF)) then ()
-   else (
-      tokens := tl (!tokens);
-      case (#tok_type (hd (!tokens))) of
-        CLASS => ()
-        | FUN => ()
-        | VAR => ()
-        | FOR => ()
-        | IF => ()
-        | WHILE => ()
-        | PRINT => ()
-        | RETURN => ()
-        | EOF => ()
-        | _ => synchronize()
-   )
-
-fun TODO_expression(): expression = case expression()(!tokens) of 
-      Parse (e, ts) => (
-        tokens := ts;
-        e 
-      )
-    | ParseErr (t, s, ts) => (
-        tokens := ts;
-        error(t, s) 
-      )
-    | ParseFail => error({tok_line = 0, tok_type = EOF}, "Should never get here") 
-
-fun printStatement(): statement =
-  let val value = TODO_expression() 
-      val _ = consume(SEMICOLON, "Expect ';' after value.")
-  in SPrint(value)
-  end
-
-fun expressionStatement(): statement =
-  let val expr = TODO_expression()
-      val _ = consume(SEMICOLON, "Expect ';' after expression.")
-  in SExpr(expr)
-  end
-
-fun returnStatement(line: int): statement =
-  let val value: expression option = 
-            if (check(SEMICOLON)) then NONE 
-            else SOME (TODO_expression())
-      val _ = consume(SEMICOLON, "Expect ';' after return value.")
-  in SReturn(line, value)
-  end
-
-fun parameters(size: int): parameters =
+fun parameters(size: int, tok: token): parameters parse =
   if (size >= 255) then
-      error(hd (!tokens), "Can't have more than 255 parameters.")
+    perr(tok, "Can't have more than 255 parameters.")
   else 
-    let val token = case #tok_type (hd (!tokens)) of
-          IDENTIFIER name => 
-            let val tok = hd (!tokens)
-            in (
-              tokens := tl (!tokens);
-              { id_name = name, id_line = #tok_line tok }
-            ) end
-        | _ => error(hd (!tokens), "Expect parameter name.")
-    in if #tok_type (hd (!tokens)) = COMMA then (
-      tokens := tl (!tokens);
-      let val Parameters (p, ps) = parameters(size + 1) 
-      in Parameters (token, p :: ps)
-      end
-    ) else Parameters(token, [])
-    end
+    pbind (peat_id "Expect parameter name.") (fn name => 
+    por (pbind (peat COMMA) (fn tok => 
+        pbind (parameters(size + 1, tok)) (fn (Parameters (p, ps)) => 
+          pure (Parameters (name, p :: ps)))))
+        (pure (Parameters(name, []))))
 
-fun varDeclaration(): declaration =
-  let val name = case #tok_type (hd (!tokens)) of
-          IDENTIFIER name =>
-            let val tok = hd (!tokens)
-            in (
-              tokens := tl (!tokens);
-              { id_name = name, id_line = #tok_line tok }
-            ) end
-        | _ => error(hd (!tokens), "Expect variable name.")
-      val initializer = 
-            if #tok_type (hd (!tokens)) = EQUAL then (
-              tokens := tl (!tokens);
-              SOME (TODO_expression())
-            ) else NONE
-     in (
-     consume(SEMICOLON, "Expect ';' after variable declaration.");
-     DVar(VDecl(name, initializer))
-   ) end
+fun varDeclaration(): declaration parse =
+  pbind (peat_id "Expect variable name.") (fn name => 
+  pbind (por (pbind (peat EQUAL) (fn _ => 
+             (pbind (expression()) (fn e => 
+               pure (SOME e)))))
+             (pure NONE)) (fn initializer =>
+  pbind (peat_force(SEMICOLON, "Expect ';' after variable declaration.")) (fn _ =>
+    pure (DVar(VDecl(name, initializer))))))
 
-fun ifStatement(): statement =
-  let val _ = consume(LEFT_PAREN, "Expect '(' after 'if'.")
-      val condition = (TODO_expression())
-      val _ = consume(RIGHT_PAREN, "Expect ')' after if condition.")
-      val thenBranch = statement()
-      val elseBranch = 
-            if #tok_type (hd (!tokens)) = ELSE then (
-              tokens := tl (!tokens);
-              SOME (statement())
-            ) else NONE
-  in SIf(condition, thenBranch, elseBranch)
-  end
+val true_expr = 
+  EOr (LOAnd (LAEq (EQCompare (CTerm (TFactor (FUnary (UCall (CCall (PBool true, 
+    [])), []), []), []), []), []), []))
 
-and whileStatement(): statement =
-  let val _ = consume(LEFT_PAREN, "Expect '(' after 'while'.")
-      val condition = (TODO_expression())
-      val _ = consume(RIGHT_PAREN, "Expect ')' after condition.")
-      val body = statement()
-  in SWhile(condition, body)
-  end
+fun forInitializer(): declaration option parse = 
+  por (pbind (peat VAR) (fn _ => 
+      pbind (varDeclaration()) (fn vd => 
+        pure (SOME vd))))
+  (por (pbind (peat SEMICOLON) (fn _ => 
+          pure NONE))
+       (pbind (expressionStatement()) (fn es => 
+          pure (SOME (DStat es)))))
 
-and forStatement(): statement =
-  let val _ = consume(LEFT_PAREN, "Expect '(' after 'for'.")
-      val initializer: declaration option = 
-            if #tok_type (hd (!tokens)) = VAR then (
-                tokens := tl (!tokens);
-                SOME (varDeclaration())
-            ) else if #tok_type (hd (!tokens)) = SEMICOLON then (
-                tokens := tl (!tokens);
-                NONE
-            ) else SOME (DStat(expressionStatement()))
-      val condition: expression = 
-            if (check(SEMICOLON)) 
-            then EOr (LOAnd (LAEq (EQCompare (CTerm (TFactor (FUnary (UCall (CCall 
-              (PBool true, [])), []), []), []), []), []), []))
-            else (TODO_expression())
-      val _ = consume(SEMICOLON, "Expect ';' after loop condition.")
-      val increment: expression option = 
-            if (check(RIGHT_PAREN)) then NONE
-            else SOME (TODO_expression())
-      val _ = consume(RIGHT_PAREN, "Expect ')' after for clauses.")
-      val body = statement()
-      val body2 = case increment of
+fun ifStatement(): statement parse =
+  pbind (peat_force (LEFT_PAREN, "Expect '(' after 'if'.")) (fn _ => 
+  pbind (expression()) (fn condition =>
+  pbind (peat_force (RIGHT_PAREN, "Expect ')' after if condition.")) (fn _ => 
+  pbind (statement()) (fn thenBranch =>
+  pbind (por (pbind (peat ELSE) (fn _ => 
+             pbind (statement()) (fn s => 
+               pure (SOME s)))) 
+             (pure NONE)) (fn elseBranch =>
+    pure (SIf(condition, thenBranch, elseBranch)))))))
+
+and whileStatement(): statement parse =
+  pbind (peat_force(LEFT_PAREN, "Expect '(' after 'while'.")) (fn _ =>
+  pbind (expression()) (fn condition =>
+  pbind (peat_force(RIGHT_PAREN, "Expect ')' after condition.")) (fn _ =>
+  pbind (statement()) (fn body =>
+    pure (SWhile(condition, body))))))
+
+and forStatement(): statement parse =
+  pbind (peat_force(LEFT_PAREN, "Expect '(' after 'for'.")) (fn _ =>
+  pbind (forInitializer()) (fn initializer => 
+  pbind (por (pbind (peat SEMICOLON) (fn _ => 
+                pure true_expr)) 
+             (pbind (expression()) (fn e => 
+             pbind (peat_force(SEMICOLON, "Expect ';' after loop condition.")) (fn _ => 
+               pure e)))) (fn condition =>
+  pbind (por (pbind (peat RIGHT_PAREN) (fn _ => 
+                pure NONE)) 
+             (pbind (expression()) (fn e => 
+             pbind (peat_force(RIGHT_PAREN, "Expect ')' after for clauses.")) (fn _ => 
+               pure (SOME e))))) (fn increment =>
+  pbind (statement()) (fn body =>
+    let val body2 = case increment of
             SOME inc => SBlock([DStat(body), DStat(SExpr(inc))])
           | NONE => body
       val body3 = SWhile(condition, body2)
     in case initializer of
-        SOME init => SBlock([init, DStat(body3)])
-      | NONE => body3
-    end
+        SOME init => pure (SBlock([init, DStat(body3)]))
+      | NONE => pure body3
+    end)))))
 
-and statement(): statement =
-  let val line = #tok_line (hd (!tokens))
-  in case #tok_type (hd (!tokens)) of
-      PRINT => (
-        tokens := tl (!tokens);
-        printStatement()
-      )
-    | LEFT_BRACE => (
-        tokens := tl (!tokens);
-        SBlock(block())
-      )
-    | IF => (
-        tokens := tl (!tokens);
-        ifStatement()
-      )
-    | WHILE => (
-        tokens := tl (!tokens);
-        whileStatement()
-      )
-    | FOR => (
-        tokens := tl (!tokens);
-        forStatement()
-      )
-    | RETURN => (
-        tokens := tl (!tokens);
-        returnStatement(line)
-      )
-    | _ => expressionStatement()
-  end
+and statement(): statement parse =
+  por (pbind (peat PRINT) (fn _ => printStatement()))
+  (por (pbind (peat LEFT_BRACE) (fn _ => pbind (block()) (fn ds => pure (SBlock ds))))
+  (por (pbind (peat IF) (fn _ => ifStatement()))
+  (por (pbind (peat WHILE) (fn _ => whileStatement()))
+  (por (pbind (peat FOR) (fn _ => forStatement()))
+  (por (pbind (peat RETURN) (fn tok => returnStatement(#tok_line tok)))
+       (expressionStatement()))))))
 
-and blockDecls(): declaration list =
-    if (check(RIGHT_BRACE) orelse check(EOF)) then []
-    else declaration() :: blockDecls()
+and blockDecls(): declaration list parse =
+  pbind (pcheck RIGHT_BRACE) (fn isRB =>
+  pbind (pcheck EOF) (fn isEOF => 
+    if isRB orelse isEOF then pure []
+    else pbind (declaration()) (fn decl =>
+         pbind (blockDecls()) (fn ds =>
+           pure (decl :: ds)))))
 
-and block(): declaration list = 
-  let val statements: declaration list = blockDecls()
-      val _ = consume(RIGHT_BRACE, "Expect '}' after block.")
-  in statements
-  end
+and block(): declaration list parse = 
+  pbind (blockDecls()) (fn statements =>
+  pbind (peat_force(RIGHT_BRACE, "Expect '}' after block.")) (fn _ =>
+    pure statements))
 
-and function(kind: string): function =
-  let val name = case #tok_type (hd (!tokens)) of
-            IDENTIFIER name =>
-              let val tok = hd (!tokens)
-              in (
-                tokens := tl (!tokens);
-                { id_name = name, id_line = #tok_line tok }
-              ) end
-          | _ => error(hd (!tokens), "Expect " ^ kind ^ " name.")
-      val _ = consume(LEFT_PAREN, "Expect '(' after " ^ kind ^ " name.")
-      val params: parameters option = if check(RIGHT_PAREN) then NONE else SOME (parameters(0))
-      val _ = consume(RIGHT_PAREN, "Expect ')' after parameters.")
-      val _ = consume(LEFT_BRACE, "Expect '{' before " ^ kind ^ " body.")
-      val body = block()
-  in Function(name, params, body)
-  end
+and function(kind: string): function parse =
+  pbind (peat_id ("Expect " ^ kind ^ " name.")) (fn name =>
+  pbind (peat_force (LEFT_PAREN, "Expect '(' after " ^ kind ^ " name.")) (fn tok =>
+  pbind (por (pbind (peat RIGHT_PAREN) (fn _ => 
+                pure NONE)) 
+             (pbind (parameters(0, tok)) (fn e => 
+             pbind (peat_force(RIGHT_PAREN, "Expect ')' after parameters.")) (fn _ => 
+               pure (SOME e))))) (fn params =>
+  pbind (peat_force (LEFT_BRACE, "Expect '{' before " ^ kind ^ " body.")) (fn _ =>
+  pbind (block()) (fn body => 
+    pure (Function(name, params, body)))))))
 
-and methods(): function list =
-  if (check(RIGHT_BRACE) orelse check(EOF)) then []
-  else function("method") :: methods()
+and methods(): function list parse =
+  pbind (pcheck RIGHT_BRACE) (fn isRB =>
+  pbind (pcheck EOF) (fn isEOF => 
+    if isRB orelse isEOF then pure []
+    else pbind (function("method")) (fn m =>
+         pbind (methods()) (fn ms =>
+           pure (m :: ms)))))
 
-and classDeclaration(): declaration =
-  let val name = case #tok_type (hd (!tokens)) of
-          IDENTIFIER name =>
-            let val tok = hd (!tokens)
-            in (
-              tokens := tl (!tokens);
-              { id_name = name, id_line = #tok_line tok }
-            ) end
-        | _ => error(hd (!tokens), "Expect class name.")
-      val superclass: identifier option = 
-        if #tok_type (hd (!tokens)) = LESS then (
-          tokens := tl (!tokens);
-          SOME (case #tok_type (hd (!tokens)) of
-            IDENTIFIER name => (
-              let val tok = hd (!tokens)
-              in (
-                tokens := tl (!tokens);
-                { id_name = name, id_line = #tok_line tok }
-              ) end
-            )
-          | _ => error(hd (!tokens), "Expect superclass name."))
-        ) else NONE
-      val _ = consume(LEFT_BRACE, "Expect '{' before class body.")
-      val methods: function list = methods()
-      val _ = consume(RIGHT_BRACE, "Expect '}' after class body.")
-  in DClass(name, superclass, methods)
-  end
+and classDeclaration(): declaration parse =
+  pbind (peat_id("Expect class name.")) (fn name => 
+  pbind (por (pbind (peat LESS) (fn _ => 
+             pbind (peat_id "Expect superclass name.") (fn name => 
+               pure (SOME name))))
+             (pure NONE)) (fn superclass =>
+  pbind (peat_force (LEFT_BRACE, "Expect '{' before class body.")) (fn _ =>
+  pbind (methods()) (fn meths => 
+  pbind (peat_force (RIGHT_BRACE, "Expect '}' after class body.")) (fn _ =>
+    pure (DClass(name, superclass, meths)))))))
 
-and declaration(): declaration = (case #tok_type (hd (!tokens)) of
-      VAR => (
-        tokens := tl (!tokens);
-        varDeclaration()
-      )
-    | FUN => (
-        tokens := tl (!tokens);
-        DFun(function("function"))
-      )
-    | CLASS => (
-        tokens := tl (!tokens);
-        classDeclaration()
-      )
-    | _ => DStat(statement())) handle ParseError => (
-    synchronize();
-    DStat(SBlock [])
-  )
+and declaration(): declaration parse = 
+  por (pbind (peat VAR) (fn _ => varDeclaration()))
+  (por (pbind (peat FUN) (fn _ => pbind (function("function")) (fn fnn => pure (DFun fnn))))
+  (por (pbind (peat CLASS) (fn _ => classDeclaration()))
+       (pbind (statement()) (fn s => pure (DStat s)))))
 
-fun parse(): declaration list = 
-  if (check(EOF)) then [] else declaration() :: parse()
+fun parse(): declaration list parse = 
+  pbind (pcheck RIGHT_BRACE) (fn isRB => 
+    if isRB then pure []
+    else pbind (declaration()) (fn d =>
+         pbind (parse()) (fn ds => 
+           pure (d :: ds))))
