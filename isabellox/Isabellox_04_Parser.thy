@@ -318,21 +318,14 @@ fun assignment_lvalue :: "token \<Rightarrow> logic_or \<Rightarrow> (call optio
 
 fun parse_expression :: "nat \<Rightarrow> expression parser" 
 and parse_or :: "nat => logic_or parser"
-and parse_or' :: "nat \<Rightarrow> (nat \<times> logic_and) parser" 
 and parse_and :: "nat => logic_and parser" 
-and parse_and' :: "nat \<Rightarrow> (nat \<times> equality) parser" 
 and parse_equality :: "nat \<Rightarrow> equality parser" 
-and parse_equality' :: "nat \<Rightarrow> (nat \<times> equality_op \<times> comparison) parser" 
 and parse_comparison :: "nat => comparison parser"
-and parse_comparison' :: "nat \<Rightarrow> (nat \<times> comparison_op \<times> term) parser" 
 and parse_term :: "nat \<Rightarrow> term parser" 
-and parse_term' :: "nat \<Rightarrow> (nat \<times> term_op \<times> factor) parser" 
 and parse_factor :: "nat => factor parser" 
-and parse_factor' :: "nat \<Rightarrow> (nat \<times> factor_op \<times> unary) parser" 
 and parse_unary :: "nat \<Rightarrow> unary parser"
 and parse_call :: "nat \<Rightarrow> call parser" 
-and parse_call' :: "nat \<Rightarrow> call_arg parser"
-and parse_arguments :: "nat \<Rightarrow> expression parser" 
+and parse_call_args :: "nat \<Rightarrow> call_arg parser"
 and parse_primary :: "nat \<Rightarrow> primary parser" where
   "parse_expression (Suc k) = do { 
     expr \<leftarrow> parse_or k ;
@@ -346,74 +339,62 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
 
 | "parse_or (Suc k) = do {
     expr \<leftarrow> parse_and k ;
-    e2 \<leftarrow> \<star> (parse_or' k) ;
+    e2 \<leftarrow> \<star> (do {
+      ortok \<leftarrow> check\<^sub>p OR ;
+      right \<leftarrow> parse_and k ;
+      pure\<^sub>p (tok_line ortok, right)
+    }) ;
     pure\<^sub>p (LOAnd expr e2)
-  }"
-
-| "parse_or' (Suc k) = do {
-    ortok \<leftarrow> check\<^sub>p OR ;
-    right \<leftarrow> parse_and k ;
-    pure\<^sub>p (tok_line ortok, right)
   }"
 
 | "parse_and (Suc k) = do {
     expr \<leftarrow> parse_equality k ;
-    e2 \<leftarrow> \<star> (parse_and' k) ;
+    e2 \<leftarrow> \<star> (do {
+      andtok \<leftarrow> check\<^sub>p AND ;
+      right \<leftarrow> parse_equality k ;
+      pure\<^sub>p (tok_line andtok, right)
+    }) ;
     pure\<^sub>p (LAEq expr e2)
-  }"
-
-| "parse_and' (Suc k) = do {
-    andtok \<leftarrow> check\<^sub>p AND ;
-    right \<leftarrow> parse_equality k ;
-    pure\<^sub>p (tok_line andtok, right)
   }"
 
 | "parse_equality (Suc k) = do {
     expr \<leftarrow> parse_comparison k ;
-    e2 \<leftarrow> \<star> (parse_equality' k) ;
+    e2 \<leftarrow> \<star> (do {
+      (line, op) \<leftarrow> parse_eq_op ;
+      right \<leftarrow> parse_comparison k ;
+      pure\<^sub>p (line, op, right)
+    }) ;
     pure\<^sub>p (EQCompare expr e2)
-  }"
-
-| "parse_equality' (Suc k) = do {
-    (line, op) \<leftarrow> parse_eq_op ;
-    right \<leftarrow> parse_comparison k ;
-    pure\<^sub>p (line, op, right)
   }"
 
 | "parse_comparison (Suc k) = do {
     expr \<leftarrow> parse_term k ;
-    e2 \<leftarrow> \<star> (parse_comparison' k) ;
+    e2 \<leftarrow> \<star> (do {
+      (line, op) \<leftarrow> parse_cmp_op ;
+      right \<leftarrow> parse_term k ;
+      pure\<^sub>p (line, op, right)
+    }) ;
     pure\<^sub>p (CTerm expr e2)
-  }"
-
-| "parse_comparison' (Suc k) = do {
-    (line, op) \<leftarrow> parse_cmp_op ;
-    right \<leftarrow> parse_term k ;
-    pure\<^sub>p (line, op, right)
   }"
 
 | "parse_term (Suc k) = do {
     expr \<leftarrow> parse_factor k ;
-    es \<leftarrow> \<star> (parse_term' k) ;
+    es \<leftarrow> \<star> (do {
+      (line, op) \<leftarrow> parse_term_op ;
+      right \<leftarrow> parse_factor k ;
+      pure\<^sub>p (line, op, right)
+    }) ;
     pure\<^sub>p (TFactor expr es)
-  }"
-
-| "parse_term' (Suc k) = do {
-    (line, op) \<leftarrow> parse_term_op ;
-    right \<leftarrow> parse_factor k ;
-    pure\<^sub>p (line, op, right)
   }"
 
 | "parse_factor (Suc k) = do {
     expr \<leftarrow> parse_unary k ;
-    e2 \<leftarrow> \<star> (parse_factor' k) ;
+    e2 \<leftarrow> \<star> (do {
+      (line, op) \<leftarrow> parse_factor_op ;
+      right \<leftarrow> parse_unary k ;
+      pure\<^sub>p (line, op, right)
+    }) ;
     pure\<^sub>p (FUnary expr e2)
-  }"
-
-| "parse_factor' (Suc k) = do {
-    (line, op) \<leftarrow> parse_factor_op ;
-    right \<leftarrow> parse_unary k ;
-    pure\<^sub>p (line, op, right)
   }"
 
 | "parse_unary (Suc k) = 
@@ -428,11 +409,11 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
 
 | "parse_call (Suc k) = do {
     expr \<leftarrow> parse_primary k ;
-    e2 \<leftarrow> \<star> (parse_call' k) ;
+    e2 \<leftarrow> \<star> (parse_call_args k) ;
     pure\<^sub>p (CCall expr e2)
   }"
 
-| "parse_call' (Suc k) = 
+| "parse_call_args (Suc k) = 
     do { 
       check\<^sub>p LEFT_PAREN ;
       tok \<leftarrow> check\<^sub>p RIGHT_PAREN ;
@@ -440,7 +421,10 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
     } \<bbar> do {
       tok1 \<leftarrow> check\<^sub>p LEFT_PAREN ;
       expr \<leftarrow> parse_expression k ;
-      args \<leftarrow> \<star> (parse_arguments k) ;
+      args \<leftarrow> \<star> (do {
+        check\<^sub>p COMMA ;
+        parse_expression k
+      }) ;
       if length args < 254
       then do {
         tok \<leftarrow> eat\<^sub>p RIGHT_PAREN ''Expect ')' after arguments.'' ;
@@ -450,11 +434,6 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
       name \<leftarrow> eat_id\<^sub>p ''Expect property name after '.'.'' ;
       pure\<^sub>p (CAField name)
     }"
-
-| "parse_arguments (Suc k) = do {
-    check\<^sub>p COMMA ;
-    parse_expression k
-  }"
 
 | "parse_primary (Suc k) = 
     do { check\<^sub>p FALSE ; pure\<^sub>p (PBool False) } \<bbar>
@@ -478,12 +457,192 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
     do { name \<leftarrow> eat_id\<^sub>p ''Expect expression.'' ; pure\<^sub>p (PVar name) }"
 
 | "parse_expression 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_or 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_and 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_equality 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_comparison 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_term 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_factor 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_unary 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_call 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_call_args 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+| "parse_primary 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+
+definition parse_print_statement :: "nat \<Rightarrow> statement parser" where
+  "parse_print_statement k \<equiv> do {
+    value \<leftarrow> parse_expression k ;
+    eat\<^sub>p SEMICOLON ''Expect ';' after value.'' ;
+    pure\<^sub>p (SPrint value)
+  }"
+
+definition parse_expression_statement :: "nat \<Rightarrow> statement parser" where
+  "parse_expression_statement k \<equiv> do {
+    expr \<leftarrow> parse_expression k ;
+    eat\<^sub>p SEMICOLON ''Expect ';' after expression.'' ;
+    pure\<^sub>p (SExpr expr)
+  }"
+
+definition parse_return_statement :: "nat \<Rightarrow> nat \<Rightarrow> statement parser" where
+  "parse_return_statement k line \<equiv> do { 
+    check\<^sub>p SEMICOLON ; 
+    pure\<^sub>p (SReturn line None)
+  } \<bbar> do {
+    e \<leftarrow> parse_expression k ;
+    eat\<^sub>p SEMICOLON ''Expect ';' return value.'' ;
+    pure\<^sub>p (SReturn line (Some e))
+  }"
+
+definition parse_parameters :: "parameters parser" where
+  "parse_parameters \<equiv> do {
+    name \<leftarrow> eat_id\<^sub>p ''Expect parameter name.'' ;
+    params \<leftarrow> \<star> (do {
+      tok \<leftarrow> check\<^sub>p COMMA ;
+      name \<leftarrow> eat_id\<^sub>p ''Expect parameter name.'' ;
+      pure\<^sub>p (tok, name)
+    }) ;
+    if length params < 254
+    then pure\<^sub>p (Parameters name (map snd params))
+    else err\<^sub>p (fst (hd params)) ''Can't have more than 255 parameters.''
+  }"
+
+definition parse_var_declaration :: "nat \<Rightarrow> declaration parser" where
+  "parse_var_declaration k \<equiv> do {
+    name \<leftarrow> eat_id\<^sub>p ''Expect variable name.'' ;
+    init \<leftarrow> do { 
+      check\<^sub>p EQUAL ;
+      e \<leftarrow> parse_expression k ;
+      pure\<^sub>p (Some e)
+    } \<bbar> pure\<^sub>p None ;
+    eat\<^sub>p SEMICOLON ''Expect ';' after variable declaration.'' ;
+    pure\<^sub>p (DVar (VDecl name init))
+  }"
+
+definition parse_for_initializer :: "nat \<Rightarrow> declaration option parser" where
+  "parse_for_initializer k \<equiv>
+    do {
+      check\<^sub>p VAR ;
+      vd \<leftarrow> parse_var_declaration k ;
+      pure\<^sub>p (Some vd)
+    } \<bbar> do {
+      check\<^sub>p SEMICOLON ;
+      pure\<^sub>p None
+    } \<bbar> do {
+      e \<leftarrow> parse_expression_statement k ;
+      pure\<^sub>p (Some (DStat e))
+    }"
+
+(* 
+
+fun ifStatement(): statement parse =
+  pbind (check\<^sub>p_force (LEFT_PAREN, "Expect '(' after 'if'.")) (fn _ => 
+  pbind (expression()) (fn condition =>
+  pbind (check\<^sub>p_force (RIGHT_PAREN, "Expect ')' after if condition.")) (fn _ => 
+  pbind (statement()) (fn thenBranch =>
+  pbind (por (pbind (check\<^sub>p ELSE) (fn _ => 
+             pbind (statement()) (fn s => 
+               pure\<^sub>p (SOME s)))) 
+             (pure\<^sub>p NONE)) (fn elseBranch =>
+    pure\<^sub>p (SIf(condition, thenBranch, elseBranch)))))))
+
+and whileStatement(): statement parse =
+  pbind (check\<^sub>p_force(LEFT_PAREN, "Expect '(' after 'while'.")) (fn _ =>
+  pbind (expression()) (fn condition =>
+  pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after condition.")) (fn _ =>
+  pbind (statement()) (fn body =>
+    pure\<^sub>p (SWhile(condition, body))))))
+
+and forStatement(): statement parse =
+  pbind (check\<^sub>p_force(LEFT_PAREN, "Expect '(' after 'for'.")) (fn _ =>
+  pbind (forInitializer()) (fn initializer => 
+  pbind (por (pbind (check\<^sub>p SEMICOLON) (fn _ => 
+                pure\<^sub>p true_expr)) 
+             (pbind (expression()) (fn e => 
+             pbind (check\<^sub>p_force(SEMICOLON, "Expect ';' after loop condition.")) (fn _ => 
+               pure\<^sub>p e)))) (fn condition =>
+  pbind (por (pbind (check\<^sub>p RIGHT_PAREN) (fn _ => 
+                pure\<^sub>p NONE)) 
+             (pbind (expression()) (fn e => 
+             pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after for clauses.")) (fn _ => 
+               pure\<^sub>p (SOME e))))) (fn increment =>
+  pbind (statement()) (fn body =>
+    let val body2 = case increment of
+            SOME inc => SBlock([DStat(body), DStat(SExpr(inc))])
+          | NONE => body
+      val body3 = SWhile(condition, body2)
+    in case initializer of
+        SOME init => pure\<^sub>p (SBlock([init, DStat(body3)]))
+      | NONE => pure\<^sub>p body3
+    end)))))
+
+and statement(): statement parse =
+  por (pbind (check\<^sub>p PRINT) (fn _ => printStatement()))
+  (por (pbind (check\<^sub>p LEFT_BRACE) (fn _ => pbind (block()) (fn ds => pure\<^sub>p (SBlock ds))))
+  (por (pbind (check\<^sub>p IF) (fn _ => ifStatement()))
+  (por (pbind (check\<^sub>p WHILE) (fn _ => whileStatement()))
+  (por (pbind (check\<^sub>p FOR) (fn _ => forStatement()))
+  (por (pbind (check\<^sub>p RETURN) (fn tok => returnStatement(#tok_line tok)))
+       (expressionStatement()))))))
+
+and blockDecls(): declaration list parse =
+  pbind (pcheck RIGHT_BRACE) (fn isRB =>
+  pbind (pcheck EOF) (fn isEOF => 
+    if isRB orelse isEOF then pure\<^sub>p []
+    else pbind (declaration()) (fn decl =>
+         pbind (blockDecls()) (fn ds =>
+           pure\<^sub>p (decl :: ds)))))
+
+and block(): declaration list parse = 
+  pbind (blockDecls()) (fn statements =>
+  pbind (check\<^sub>p_force(RIGHT_BRACE, "Expect '}' after block.")) (fn _ =>
+    pure\<^sub>p statements))
+
+and function(kind: string): function parse =
+  pbind (check\<^sub>p_id ("Expect " ^ kind ^ " name.")) (fn name =>
+  pbind (check\<^sub>p_force (LEFT_PAREN, "Expect '(' after " ^ kind ^ " name.")) (fn tok =>
+  pbind (por (pbind (check\<^sub>p RIGHT_PAREN) (fn _ => 
+                pure\<^sub>p NONE)) 
+             (pbind (parameters(0, tok)) (fn e => 
+             pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after parameters.")) (fn _ => 
+               pure\<^sub>p (SOME e))))) (fn params =>
+  pbind (check\<^sub>p_force (LEFT_BRACE, "Expect '{' before " ^ kind ^ " body.")) (fn _ =>
+  pbind (block()) (fn body => 
+    pure\<^sub>p (Function(name, params, body)))))))
+
+and methods(): function list parse =
+  pbind (pcheck RIGHT_BRACE) (fn isRB =>
+  pbind (pcheck EOF) (fn isEOF => 
+    if isRB orelse isEOF then pure\<^sub>p []
+    else pbind (function("method")) (fn m =>
+         pbind (methods()) (fn ms =>
+           pure\<^sub>p (m :: ms)))))
+
+and classDeclaration(): declaration parse =
+  pbind (check\<^sub>p_id("Expect class name.")) (fn name => 
+  pbind (por (pbind (check\<^sub>p LESS) (fn _ => 
+             pbind (check\<^sub>p_id "Expect superclass name.") (fn name => 
+               pure\<^sub>p (SOME name))))
+             (pure\<^sub>p NONE)) (fn superclass =>
+  pbind (check\<^sub>p_force (LEFT_BRACE, "Expect '{' before class body.")) (fn _ =>
+  pbind (methods()) (fn meths => 
+  pbind (check\<^sub>p_force (RIGHT_BRACE, "Expect '}' after class body.")) (fn _ =>
+    pure\<^sub>p (DClass(name, superclass, meths)))))))
+
+and declaration(): declaration parse = 
+  por (pbind (check\<^sub>p VAR) (fn _ => varDeclaration()))
+  (por (pbind (check\<^sub>p FUN) (fn _ => pbind (function("function")) (fn fnn => pure\<^sub>p (DFun fnn))))
+  (por (pbind (check\<^sub>p CLASS) (fn _ => classDeclaration()))
+       (pbind (statement()) (fn s => pure\<^sub>p (DStat s)))))
+
+fun parse(): declaration list parse = 
+  pbind (pcheck RIGHT_BRACE) (fn isRB => 
+    if isRB then pure\<^sub>p []
+    else pbind (declaration()) (fn d =>
+         pbind (parse()) (fn ds => 
+           pure\<^sub>p (d :: ds))))
 
 
 
-
-
-
+*)
 
 
 
