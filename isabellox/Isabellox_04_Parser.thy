@@ -217,6 +217,22 @@ definition or\<^sub>p :: "'a parser \<Rightarrow> 'a parser \<Rightarrow> 'a par
     | ParseError t e \<Rightarrow> ParseError t e
     | ParseFail => b ts"
 
+definition guarded\<^sub>p :: "'a parser \<Rightarrow> bool" where
+  "guarded\<^sub>p p \<equiv> (\<forall>ts a ts'. p ts = Parsed a ts' \<longrightarrow> length ts' < length ts)"
+
+function many\<^sub>p :: "'a parser \<Rightarrow> 'a list parser" ("\<star>") where 
+  "guarded\<^sub>p p \<Longrightarrow> \<star> p ts = (case p ts of  
+      Parsed a ts' \<Rightarrow> (case \<star> p ts' of
+        Parsed as ts'' \<Rightarrow> Parsed (a # as) ts''
+      | ParseError t e \<Rightarrow> ParseError t e
+      | ParseFail \<Rightarrow> Parsed [a] ts)
+    | ParseError t e \<Rightarrow> ParseError t e
+    | ParseFail \<Rightarrow> Parsed [] ts)" 
+| "\<not>guarded\<^sub>p p \<Longrightarrow> \<star> p ts = undefined"
+  by auto
+termination
+  by (relation "measure (length \<circ> snd)") (simp_all add: guarded\<^sub>p_def)
+
 primrec check\<^sub>p :: "token_type \<Rightarrow> token parser" where
   "check\<^sub>p ty [] = ParseFail"
 | "check\<^sub>p ty (t # ts) = (if tok_type t = ty then Parsed t ts else ParseFail)"
@@ -244,7 +260,13 @@ primrec eat_id\<^sub>p :: "string \<Rightarrow> identifier parser" where
     | _ \<Rightarrow> ParseError t s)"
 
 text \<open>Third, the parser itself. In keeping with our intention to get through it quickly, we do no 
-error recovery, allowing any error to stop the parse at once.\<close>
+error recovery, allowing any error to stop the parse at once. Isabelle has trouble with our nice 
+monadic parser combinators - specifically, even though \<open>parse_x = do { check\<^sub>p TOK ; parse_x }\<close> 
+terminates, because the \<open>check\<^sub>p\<close> always removes a token from the input if it succeeds, the token 
+stream isn't visible and Isabelle can't recurse on it. Rather than unfold all our combinators, we 
+take a simpler - not to say cruder - approach: we give our parser a gas counter and decrement it on 
+every recursive call. Since the length of the token list bounds the depth of the parser, we can be 
+sure this approach works.\<close>
 
 definition parse_eq_op :: "(nat \<times> equality_op) parser" where
   "parse_eq_op \<equiv> 
@@ -293,6 +315,171 @@ fun assignment_lvalue :: "token \<Rightarrow> logic_or \<Rightarrow> (call optio
     (LOAnd (LAEq (EQCompare (CTerm (TFactor (FUnary (UCall c) []) []) []) []) []) []) =
       assignment_lvalue' t c"
 | "assignment_lvalue t _ = err\<^sub>p t ''Invalid assignment target.''"
+
+fun parse_expression :: "nat \<Rightarrow> expression parser" 
+and parse_or :: "nat => logic_or parser"
+and parse_or' :: "nat \<Rightarrow> (nat \<times> logic_and) parser" 
+and parse_and :: "nat => logic_and parser" 
+and parse_and' :: "nat \<Rightarrow> (nat \<times> equality) parser" 
+and parse_equality :: "nat \<Rightarrow> equality parser" 
+and parse_equality' :: "nat \<Rightarrow> (nat \<times> equality_op \<times> comparison) parser" 
+and parse_comparison :: "nat => comparison parser"
+and parse_comparison' :: "nat \<Rightarrow> (nat \<times> comparison_op \<times> term) parser" 
+and parse_term :: "nat \<Rightarrow> term parser" 
+and parse_term' :: "nat \<Rightarrow> (nat \<times> term_op \<times> factor) parser" 
+and parse_factor :: "nat => factor parser" 
+and parse_factor' :: "nat \<Rightarrow> (nat \<times> factor_op \<times> unary) parser" 
+and parse_unary :: "nat \<Rightarrow> unary parser"
+and parse_call :: "nat \<Rightarrow> call parser" 
+and parse_call' :: "nat \<Rightarrow> call_arg parser"
+and parse_arguments :: "nat \<Rightarrow> expression parser" 
+and parse_primary :: "nat \<Rightarrow> primary parser" where
+  "parse_expression (Suc k) = do { 
+    expr \<leftarrow> parse_or k ;
+    do {
+      equals \<leftarrow> check\<^sub>p EQUAL ;
+      value \<leftarrow> parse_expression k ;
+      (c, x) \<leftarrow> assignment_lvalue equals expr ;
+      pure\<^sub>p (EAssign c x value)
+    } \<bbar> pure\<^sub>p (EOr expr)
+  }"
+
+| "parse_or (Suc k) = do {
+    expr \<leftarrow> parse_and k ;
+    e2 \<leftarrow> \<star> (parse_or' k) ;
+    pure\<^sub>p (LOAnd expr e2)
+  }"
+
+| "parse_or' (Suc k) = do {
+    ortok \<leftarrow> check\<^sub>p OR ;
+    right \<leftarrow> parse_and k ;
+    pure\<^sub>p (tok_line ortok, right)
+  }"
+
+| "parse_and (Suc k) = do {
+    expr \<leftarrow> parse_equality k ;
+    e2 \<leftarrow> \<star> (parse_and' k) ;
+    pure\<^sub>p (LAEq expr e2)
+  }"
+
+| "parse_and' (Suc k) = do {
+    andtok \<leftarrow> check\<^sub>p AND ;
+    right \<leftarrow> parse_equality k ;
+    pure\<^sub>p (tok_line andtok, right)
+  }"
+
+| "parse_equality (Suc k) = do {
+    expr \<leftarrow> parse_comparison k ;
+    e2 \<leftarrow> \<star> (parse_equality' k) ;
+    pure\<^sub>p (EQCompare expr e2)
+  }"
+
+| "parse_equality' (Suc k) = do {
+    (line, op) \<leftarrow> parse_eq_op ;
+    right \<leftarrow> parse_comparison k ;
+    pure\<^sub>p (line, op, right)
+  }"
+
+| "parse_comparison (Suc k) = do {
+    expr \<leftarrow> parse_term k ;
+    e2 \<leftarrow> \<star> (parse_comparison' k) ;
+    pure\<^sub>p (CTerm expr e2)
+  }"
+
+| "parse_comparison' (Suc k) = do {
+    (line, op) \<leftarrow> parse_cmp_op ;
+    right \<leftarrow> parse_term k ;
+    pure\<^sub>p (line, op, right)
+  }"
+
+| "parse_term (Suc k) = do {
+    expr \<leftarrow> parse_factor k ;
+    es \<leftarrow> \<star> (parse_term' k) ;
+    pure\<^sub>p (TFactor expr es)
+  }"
+
+| "parse_term' (Suc k) = do {
+    (line, op) \<leftarrow> parse_term_op ;
+    right \<leftarrow> parse_factor k ;
+    pure\<^sub>p (line, op, right)
+  }"
+
+| "parse_factor (Suc k) = do {
+    expr \<leftarrow> parse_unary k ;
+    e2 \<leftarrow> \<star> (parse_factor' k) ;
+    pure\<^sub>p (FUnary expr e2)
+  }"
+
+| "parse_factor' (Suc k) = do {
+    (line, op) \<leftarrow> parse_factor_op ;
+    right \<leftarrow> parse_unary k ;
+    pure\<^sub>p (line, op, right)
+  }"
+
+| "parse_unary (Suc k) = 
+    do {
+      (line, op) \<leftarrow> parse_unary_op ;
+      e2 \<leftarrow> parse_unary k ;
+      pure\<^sub>p (UUnary line op e2)
+    } \<bbar> do { 
+      c \<leftarrow> parse_call k ;
+      pure\<^sub>p (UCall c)
+    }"
+
+| "parse_call (Suc k) = do {
+    expr \<leftarrow> parse_primary k ;
+    e2 \<leftarrow> \<star> (parse_call' k) ;
+    pure\<^sub>p (CCall expr e2)
+  }"
+
+| "parse_call' (Suc k) = 
+    do { 
+      check\<^sub>p LEFT_PAREN ;
+      tok \<leftarrow> check\<^sub>p RIGHT_PAREN ;
+      pure\<^sub>p (CACall (tok_line tok) None)
+    } \<bbar> do {
+      tok1 \<leftarrow> check\<^sub>p LEFT_PAREN ;
+      expr \<leftarrow> parse_expression k ;
+      args \<leftarrow> \<star> (parse_arguments k) ;
+      if length args < 254
+      then do {
+        tok \<leftarrow> eat\<^sub>p RIGHT_PAREN ''Expect ')' after arguments.'' ;
+        pure\<^sub>p (CACall (tok_line tok) (Some (Arguments expr args)))
+      } else err\<^sub>p tok1 ''Can't have more than 255 arguments.''
+    } \<bbar> do { 
+      name \<leftarrow> eat_id\<^sub>p ''Expect property name after '.'.'' ;
+      pure\<^sub>p (CAField name)
+    }"
+
+| "parse_arguments (Suc k) = do {
+    check\<^sub>p COMMA ;
+    parse_expression k
+  }"
+
+| "parse_primary (Suc k) = 
+    do { check\<^sub>p FALSE ; pure\<^sub>p (PBool False) } \<bbar>
+    do { check\<^sub>p TRUE ; pure\<^sub>p (PBool True) } \<bbar>
+    do { check\<^sub>p NIL ; pure\<^sub>p PNil } \<bbar>
+    do { tok \<leftarrow> check\<^sub>p THIS ; pure\<^sub>p (PThis (tok_line tok)) } \<bbar>
+    do { 
+      check\<^sub>p LEFT_PAREN ; 
+      expr \<leftarrow> parse_expression k ;
+      eat\<^sub>p RIGHT_PAREN ''Expect ')' after expression.'' ;
+      pure\<^sub>p (PParens expr) 
+    } \<bbar> 
+    do {
+      check\<^sub>p SUPER ; 
+      eat\<^sub>p DOT ''Expect '.' after 'super'.'' ;
+      name \<leftarrow> eat_id\<^sub>p ''Expect superclass method name.'' ;  
+      pure\<^sub>p (PSuper name)
+    } \<bbar> 
+    do { num \<leftarrow> check_num\<^sub>p ; pure\<^sub>p (PNumber num) } \<bbar> 
+    do { str \<leftarrow> check_str\<^sub>p ; pure\<^sub>p (PString str) } \<bbar>
+    do { name \<leftarrow> eat_id\<^sub>p ''Expect expression.'' ; pure\<^sub>p (PVar name) }"
+
+| "parse_expression 0 = err\<^sub>p (Tok EOF 0) ''Parser out of gas.''" 
+
+
 
 
 
