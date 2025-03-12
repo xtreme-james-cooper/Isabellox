@@ -1,496 +1,302 @@
 
-datatype token_type = 
-  LEFT_PAREN | RIGHT_PAREN | LEFT_BRACE | RIGHT_BRACE | COMMA | DOT | MINUS | PLUS | SEMICOLON 
-  | SLASH | STAR | BANG | BANG_EQUAL | EQUAL | EQUAL_EQUAL | GREATER | GREATER_EQUAL | LESS 
-  | LESS_EQUAL | AND | CLASS | ELSE | FALSE | FUN | FOR | IF | NIL | OR | PRINT | RETURN | SUPER 
-  | THIS | TRUE | VAR | WHILE 
-  | IDENTIFIER of string
-  | STRING of string
-  | NUMBER of int
-  | EOF
 
-type token = { tok_type: token_type, tok_line: int }
-
-datatype equality_op = EQ | NEQ
-datatype comparison_op = GT | GTE | LT | LTE
-datatype term_op = PLUSOP | MINUSOP
-datatype factor_op = TIMES | DIV
-datatype unary_op = NEG | NOT
-
-type identifier = { id_name: string, id_line: int }
-
-datatype expression = 
-  EAssign of call option * identifier * expression
-  | EOr of logic_or
-
-and logic_or = LOAnd of logic_and * (int * logic_and) list
-
-and logic_and = LAEq of equality * (int * equality) list
-
-and equality = EQCompare of comparison * (int * equality_op * comparison) list
-
-and comparison = CTerm of term * (int * comparison_op * term) list
-
-and term = TFactor of factor * (int * term_op * factor) list
-
-and factor = FUnary of unary * (int * factor_op * unary) list
-
-and unary = 
-  UUnary of int * unary_op * unary 
-  | UCall of call
-
-and call = CCall of primary * call_arg list
-
-and call_arg = 
-  CACall of int * arguments option
-| CAField of identifier
-
-and primary = 
-  PBool of bool
-  | PNil 
-  | PThis of int
-  | PNumber of int
-  | PString of string
-  | PVar of identifier
-  | PParens of expression
-  | PSuper of identifier
-
-and arguments = Arguments of expression * expression list
-
-datatype parameters = Parameters of identifier * identifier list
-
-datatype var_decl = VDecl of identifier * expression option
-
-datatype for_initializer = 
-  FIVar of var_decl 
-  | FIExpr of expression 
-  | FIEmpty
-
-datatype statement = 
-  SExpr of expression
-  | SFor of for_initializer * expression option * expression option * statement
-  | SIf of expression * statement * statement option
-  | SPrint of expression
-  | SReturn of int * expression option
-  | SWhile of expression * statement
-  | SBlock of declaration list
-
-and declaration = 
-  DClass of identifier * identifier option * function list
-  | DFun of function
-  | DVar of var_decl
-  | DStat of statement
-
-and function = Function of identifier * parameters option * declaration list
-
-datatype program = Prog of declaration list
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-datatype 'a parsep = Parse of 'a * token list | ParseErr of token * string * token list | ParseFail
-type 'a parse = token list -> 'a parsep
-
-fun pure (a: 'a): 'a parse = fn ts => Parse (a, ts)
-fun perr (a: token, b: string): 'a parse = fn ts => ParseErr (a, b, ts)
-
-fun pbind (a: 'a parse) (f: 'a -> 'b parse): 'b parse = fn ts => case a ts of
-      Parse (a, ts') => f a ts'
-    | ParseErr (t, e, ts') => perr (t, e) ts'
-    | ParseFail => ParseFail
-
-fun por (a: 'a parse) (b: 'a parse): 'a parse = fn ts => case a ts of
-      Parse (a, ts') => Parse (a, ts')
-    | ParseErr (t, e, ts') => ParseErr (t, e, ts')
-    | ParseFail => b ts
-
-fun peat (t: token_type): token parse = fn ts => 
-      if #tok_type (hd ts) = t then Parse (hd ts, tl ts)
-      else ParseFail
-   
-fun pcheck (t: token_type): bool parse = fn ts => Parse (#tok_type (hd ts) = t, ts)
-
-fun peat_num (): int parse = fn ts => case #tok_type (hd ts) of
-      NUMBER n => Parse (n, tl ts)
-    | _ => ParseFail
-
-fun peat_str (): string parse = fn ts => case #tok_type (hd ts) of
-      STRING n => Parse (n, tl ts)
-    | _ => ParseFail
-
-fun peat_force (t: token_type, message: string): token parse = fn ts => 
-      if #tok_type (hd ts) = t then Parse (hd ts, tl ts)
-      else ParseErr (hd ts, message, ts)
-
-fun peat_id (message: string): identifier parse = fn ts => case #tok_type (hd ts) of
-      IDENTIFIER n => Parse ({id_name = n, id_line = #tok_line (hd ts)}, tl ts)
-    | _ => ParseErr (hd ts, message, ts)
-
-fun isGet (t: token) ([]: call_arg list): (call_arg list * identifier) parse = 
-      perr (t, "Invalid assignment target.")
-  | isGet t (CACall k :: args) = 
-      pbind (isGet t args) (fn (args, x) => 
-        pure (CACall k :: args, x))
-  | isGet _ (CAField x :: []) = 
-      pure ([], x)
-  | isGet t (CAField x :: args) = 
-      pbind (isGet t args) (fn (args, y) => 
-        pure (CAField x :: args, y))
-
-fun assign_head (_: token) (CCall(PThis line, []) : call): (call option * identifier) parse = 
-      pure (NONE, { id_name = "this", id_line = line })
-  | assign_head _ (CCall(PVar x, [])) = 
-      pure (NONE, x)
-  | assign_head t (CCall(_, [])) = 
-      perr (t, "Invalid assignment target.")
-  | assign_head t (CCall(p, args)) = 
-      pbind (isGet t args) (fn (args, x) => 
-        pure (SOME (CCall(p, args)), x))
-
-fun getRootCall (t: token) (a: logic_or): (call option * identifier) parse = case a of
-    LOAnd(LAEq(EQCompare(CTerm(TFactor(FUnary(UCall c, l6), l5), l4), l3), l2), l1) =>
-      if l1 = [] andalso l2 = [] andalso l3 = [] andalso l4 = [] andalso l5 = [] andalso l6 = [] 
-      then assign_head t c
-      else perr (t, "Invalid assignment target.")
-  | LOAnd(LAEq(EQCompare(CTerm(TFactor(FUnary(UUnary _, _), _), _), _), _), _) => 
-      perr (t, "Invalid assignment target.")
-
-fun eq_op(): (int * equality_op) parse =
-  por (pbind (peat BANG_EQUAL) (fn tok => pure (#tok_line tok, NEQ)))
-      (pbind (peat EQUAL_EQUAL) (fn tok => pure (#tok_line tok, EQ)))
-
-fun cmp_op(): (int * comparison_op) parse = 
-  por (pbind (peat GREATER) (fn tok => pure (#tok_line tok, GT)))
-  (por (pbind (peat GREATER_EQUAL) (fn tok => pure (#tok_line tok, GTE)))
-  (por (pbind (peat LESS) (fn tok => pure (#tok_line tok, LT)))
-       (pbind (peat LESS_EQUAL) (fn tok => pure (#tok_line tok, LTE)))))
-
-fun term_op(): (int * term_op) parse =
-  por (pbind (peat PLUS) (fn tok => pure (#tok_line tok, PLUSOP)))
-      (pbind (peat MINUS) (fn tok => pure (#tok_line tok, MINUSOP)))
-
-fun factor_op(): (int * factor_op) parse =
-  por (pbind (peat SLASH) (fn tok => pure (#tok_line tok, DIV)))
-      (pbind (peat STAR) (fn tok => pure (#tok_line tok, TIMES)))
-
-fun unary_op(): (int * unary_op) parse =
-  por (pbind (peat MINUS) (fn tok => pure (#tok_line tok, NEG)))
-      (pbind (peat BANG) (fn tok => pure (#tok_line tok, NOT)))
 
 fun expression(): expression parse = 
   pbind (or()) (fn expr =>
     por 
-      (pbind (peat EQUAL) (fn equals => 
+      (pbind (check\<^sub>p EQUAL) (fn equals => 
       pbind (expression()) (fn value =>
-      pbind (getRootCall equals expr) (fn (c, x) =>
-        pure (EAssign (c, x, value)))))) 
-      (pure (EOr expr)))
+      pbind (assignment_lvalue equals expr) (fn (c, x) =>
+        pure\<^sub>p (EAssign (c, x, value)))))) 
+      (pure\<^sub>p (EOr expr)))
 
 and or(): logic_or parse = 
   pbind (xand()) (fn expr => 
   pbind (orp()) (fn e2 => 
-    pure (LOAnd(expr, e2))))
+    pure\<^sub>p (LOAnd(expr, e2))))
 
 and orp(): (int * logic_and) list parse =
   por 
-    (pbind (peat OR) (fn ortok =>
+    (pbind (check\<^sub>p OR) (fn ortok =>
     pbind (xand()) (fn right =>
     pbind (orp()) (fn ands =>
-      pure ((#tok_line ortok, right) :: ands)))))
-    (pure [])
+      pure\<^sub>p ((#tok_line ortok, right) :: ands)))))
+    (pure\<^sub>p [])
 
 and xand(): logic_and parse = 
   pbind (equality()) (fn expr =>
   pbind (andp()) (fn e2 =>
-    pure (LAEq(expr, e2))))
+    pure\<^sub>p (LAEq(expr, e2))))
 
 and andp(): (int * equality) list parse =
   por
-    (pbind (peat AND) (fn andtok =>
+    (pbind (check\<^sub>p AND) (fn andtok =>
     pbind (equality()) (fn right =>
     pbind (andp()) (fn e =>
-      pure ((#tok_line andtok, right) :: e)))))
-    (pure [])
+      pure\<^sub>p ((#tok_line andtok, right) :: e)))))
+    (pure\<^sub>p [])
 
 and equality(): equality parse = 
   pbind (comparison()) (fn expr =>
   pbind (equalityp()) (fn e2 =>
-    pure (EQCompare(expr, e2))))
+    pure\<^sub>p (EQCompare(expr, e2))))
 
 and equalityp(): (int * equality_op * comparison) list parse =
   por 
     (pbind (eq_op()) (fn (line, opp) =>
     pbind (comparison()) (fn right =>
     pbind (equalityp()) (fn e =>
-      pure ((line, opp, right) :: e)))))
-    (pure [])
+      pure\<^sub>p ((line, opp, right) :: e)))))
+    (pure\<^sub>p [])
 
 and comparison(): comparison parse = 
   pbind (term()) (fn expr =>
   pbind (comparisonp()) (fn e2 =>
-    pure (CTerm(expr, e2))))
+    pure\<^sub>p (CTerm(expr, e2))))
 
 and comparisonp(): (int * comparison_op * term) list parse =
   por 
     (pbind (cmp_op()) (fn (line, opp) =>
     pbind (term()) (fn right =>
     pbind (comparisonp()) (fn e =>
-      pure ((line, opp, right) :: e)))))
-    (pure [])
+      pure\<^sub>p ((line, opp, right) :: e)))))
+    (pure\<^sub>p [])
 
 and term(): term parse = 
   pbind (factor()) (fn expr =>
   pbind (termp()) (fn e2 =>
-    pure (TFactor(expr, e2))))
+    pure\<^sub>p (TFactor(expr, e2))))
 
 and termp(): (int * term_op * factor) list parse =
   por
     (pbind (term_op()) (fn (line, opp) =>
     pbind (factor()) (fn right =>
     pbind (termp()) (fn e =>
-      pure ((line, opp, right) :: e)))))
-    (pure [])
+      pure\<^sub>p ((line, opp, right) :: e)))))
+    (pure\<^sub>p [])
 
 and factor(): factor parse = 
   pbind (unary()) (fn expr =>
   pbind (factorp()) (fn e2 =>
-    pure (FUnary(expr, e2))))
+    pure\<^sub>p (FUnary(expr, e2))))
 
 and factorp(): (int * factor_op * unary) list parse =
   por
     (pbind (factor_op()) (fn (line, opp) =>
     pbind (unary()) (fn u =>
     pbind (factorp()) (fn f =>
-      pure ((line, opp, u) :: f)))))
-    (pure [])
+      pure\<^sub>p ((line, opp, u) :: f)))))
+    (pure\<^sub>p [])
 
 and unary(): unary parse =
   por
     (pbind (unary_op()) (fn (line, opp) =>
     pbind (unary()) (fn u => 
-      pure (UUnary(line, opp, u)))))
+      pure\<^sub>p (UUnary(line, opp, u)))))
     (pbind (call()) (fn c =>
-      pure (UCall c)))
+      pure\<^sub>p (UCall c)))
 
 and call(): call parse = 
   pbind (primary()) (fn expr =>
   pbind (callp()) (fn args => 
-    pure (CCall(expr, args))))
+    pure\<^sub>p (CCall(expr, args))))
 
 and callp(): call_arg list parse = 
-  por (pbind (peat LEFT_PAREN) (fn tok1 => 
-        por (pbind (peat RIGHT_PAREN) (fn tok => 
+  por (pbind (check\<^sub>p LEFT_PAREN) (fn tok1 => 
+        por (pbind (check\<^sub>p RIGHT_PAREN) (fn tok => 
             pbind (callp()) (fn args =>
-              pure (CACall(#tok_line tok, NONE) :: args))))
+              pure\<^sub>p (CACall(#tok_line tok, NONE) :: args))))
             (pbind (finishCallp(0, tok1)) (fn arguments =>
-            pbind (peat_force (RIGHT_PAREN, "Expect ')' after arguments.")) (fn tok => 
+            pbind (check\<^sub>p_force (RIGHT_PAREN, "Expect ')' after arguments.")) (fn tok => 
             pbind (callp()) (fn args =>
-              pure (CACall(#tok_line tok, SOME arguments) :: args)))))))
-  (por (pbind (peat DOT) (fn _ => 
-       pbind (peat_id "Expect property name after '.'.") (fn name => 
+              pure\<^sub>p (CACall(#tok_line tok, SOME arguments) :: args)))))))
+  (por (pbind (check\<^sub>p DOT) (fn _ => 
+       pbind (check\<^sub>p_id "Expect property name after '.'.") (fn name => 
        pbind (callp()) (fn args =>
-         pure (CAField name :: args)))))
-       (pure []))
+         pure\<^sub>p (CAField name :: args)))))
+       (pure\<^sub>p []))
 
 and finishCallp(size: int, tok: token): arguments parse =
   if (size >= 255) then
     perr (tok, "Can't have more than 255 arguments.")
   else 
     pbind (expression()) (fn expr =>
-      por (pbind (peat COMMA) (fn tok => 
+      por (pbind (check\<^sub>p COMMA) (fn tok => 
           pbind (finishCallp(size + 1, tok)) (fn (Arguments(e, es)) =>
-            pure (Arguments(expr, e :: es)))))
-          (pure (Arguments(expr, []))))
+            pure\<^sub>p (Arguments(expr, e :: es)))))
+          (pure\<^sub>p (Arguments(expr, []))))
 
 and primary(): primary parse =
-  por (pbind (peat FALSE) (fn _ => pure (PBool false)))
-  (por (pbind (peat TRUE) (fn _ => pure (PBool true)))
-  (por (pbind (peat NIL) (fn _ => pure PNil))
-  (por (pbind (peat THIS) (fn line => pure (PThis (#tok_line line))))
-  (por (pbind (peat LEFT_PAREN) (fn _ =>
+  por (pbind (check\<^sub>p FALSE) (fn _ => pure\<^sub>p (PBool false)))
+  (por (pbind (check\<^sub>p TRUE) (fn _ => pure\<^sub>p (PBool true)))
+  (por (pbind (check\<^sub>p NIL) (fn _ => pure\<^sub>p PNil))
+  (por (pbind (check\<^sub>p THIS) (fn line => pure\<^sub>p (PThis (#tok_line line))))
+  (por (pbind (check\<^sub>p LEFT_PAREN) (fn _ =>
         pbind (expression()) (fn expr =>
-        pbind (peat_force (RIGHT_PAREN, "Expect ')' after expression.")) (fn _ => 
-            pure (PParens(expr))))))
-  (por (pbind (peat SUPER) (fn _ =>  
-          pbind (peat_force (DOT, "Expect '.' after 'super'.")) (fn _ => 
-          pbind (peat_id ("Expect superclass method name.")) (fn name =>
-            pure (PSuper name)))))
-  (por (pbind (peat_num()) (fn num => pure (PNumber(num))))
-  (por (pbind (peat_str()) (fn str => pure (PString(str))))
-       (pbind (peat_id ("Expect expression.")) (fn name =>
-          pure (PVar name))))))))))
+        pbind (check\<^sub>p_force (RIGHT_PAREN, "Expect ')' after expression.")) (fn _ => 
+            pure\<^sub>p (PParens(expr))))))
+  (por (pbind (check\<^sub>p SUPER) (fn _ =>  
+          pbind (check\<^sub>p_force (DOT, "Expect '.' after 'super'.")) (fn _ => 
+          pbind (check\<^sub>p_id ("Expect superclass method name.")) (fn name =>
+            pure\<^sub>p (PSuper name)))))
+  (por (pbind (check\<^sub>p_num()) (fn num => pure\<^sub>p (PNumber(num))))
+  (por (pbind (check\<^sub>p_str()) (fn str => pure\<^sub>p (PString(str))))
+       (pbind (check\<^sub>p_id ("Expect expression.")) (fn name =>
+          pure\<^sub>p (PVar name))))))))))
 
 fun printStatement(): statement parse =
   pbind (expression()) (fn value => 
-  pbind (peat_force (SEMICOLON, "Expect ';' after value.")) (fn _ =>
-    pure (SPrint(value))))
+  pbind (check\<^sub>p_force (SEMICOLON, "Expect ';' after value.")) (fn _ =>
+    pure\<^sub>p (SPrint(value))))
 
 fun expressionStatement(): statement parse =
   pbind (expression()) (fn expr => 
-  pbind (peat_force (SEMICOLON, "Expect ';' after expression.")) (fn _ =>
-    pure (SExpr(expr))))
+  pbind (check\<^sub>p_force (SEMICOLON, "Expect ';' after expression.")) (fn _ =>
+    pure\<^sub>p (SExpr(expr))))
 
 fun returnStatement(line: int): statement parse =
-  pbind (por (pbind (peat SEMICOLON) (fn _ => 
-                pure NONE))
+  pbind (por (pbind (check\<^sub>p SEMICOLON) (fn _ => 
+                pure\<^sub>p NONE))
              (pbind (expression()) (fn e => 
-             pbind (peat_force (SEMICOLON, "Expect ';' after return value.")) (fn _ =>
-                pure (SOME e))))) (fn value =>
-  pure (SReturn(line, value)))
+             pbind (check\<^sub>p_force (SEMICOLON, "Expect ';' after return value.")) (fn _ =>
+                pure\<^sub>p (SOME e))))) (fn value =>
+  pure\<^sub>p (SReturn(line, value)))
 
 fun parameters(size: int, tok: token): parameters parse =
   if (size >= 255) then
     perr(tok, "Can't have more than 255 parameters.")
   else 
-    pbind (peat_id "Expect parameter name.") (fn name => 
-    por (pbind (peat COMMA) (fn tok => 
+    pbind (check\<^sub>p_id "Expect parameter name.") (fn name => 
+    por (pbind (check\<^sub>p COMMA) (fn tok => 
         pbind (parameters(size + 1, tok)) (fn (Parameters (p, ps)) => 
-          pure (Parameters (name, p :: ps)))))
-        (pure (Parameters(name, []))))
+          pure\<^sub>p (Parameters (name, p :: ps)))))
+        (pure\<^sub>p (Parameters(name, []))))
 
 fun varDeclaration(): declaration parse =
-  pbind (peat_id "Expect variable name.") (fn name => 
-  pbind (por (pbind (peat EQUAL) (fn _ => 
+  pbind (check\<^sub>p_id "Expect variable name.") (fn name => 
+  pbind (por (pbind (check\<^sub>p EQUAL) (fn _ => 
              (pbind (expression()) (fn e => 
-               pure (SOME e)))))
-             (pure NONE)) (fn initializer =>
-  pbind (peat_force(SEMICOLON, "Expect ';' after variable declaration.")) (fn _ =>
-    pure (DVar(VDecl(name, initializer))))))
+               pure\<^sub>p (SOME e)))))
+             (pure\<^sub>p NONE)) (fn initializer =>
+  pbind (check\<^sub>p_force(SEMICOLON, "Expect ';' after variable declaration.")) (fn _ =>
+    pure\<^sub>p (DVar(VDecl(name, initializer))))))
 
 val true_expr = 
   EOr (LOAnd (LAEq (EQCompare (CTerm (TFactor (FUnary (UCall (CCall (PBool true, 
     [])), []), []), []), []), []), []))
 
 fun forInitializer(): declaration option parse = 
-  por (pbind (peat VAR) (fn _ => 
+  por (pbind (check\<^sub>p VAR) (fn _ => 
       pbind (varDeclaration()) (fn vd => 
-        pure (SOME vd))))
-  (por (pbind (peat SEMICOLON) (fn _ => 
-          pure NONE))
+        pure\<^sub>p (SOME vd))))
+  (por (pbind (check\<^sub>p SEMICOLON) (fn _ => 
+          pure\<^sub>p NONE))
        (pbind (expressionStatement()) (fn es => 
-          pure (SOME (DStat es)))))
+          pure\<^sub>p (SOME (DStat es)))))
 
 fun ifStatement(): statement parse =
-  pbind (peat_force (LEFT_PAREN, "Expect '(' after 'if'.")) (fn _ => 
+  pbind (check\<^sub>p_force (LEFT_PAREN, "Expect '(' after 'if'.")) (fn _ => 
   pbind (expression()) (fn condition =>
-  pbind (peat_force (RIGHT_PAREN, "Expect ')' after if condition.")) (fn _ => 
+  pbind (check\<^sub>p_force (RIGHT_PAREN, "Expect ')' after if condition.")) (fn _ => 
   pbind (statement()) (fn thenBranch =>
-  pbind (por (pbind (peat ELSE) (fn _ => 
+  pbind (por (pbind (check\<^sub>p ELSE) (fn _ => 
              pbind (statement()) (fn s => 
-               pure (SOME s)))) 
-             (pure NONE)) (fn elseBranch =>
-    pure (SIf(condition, thenBranch, elseBranch)))))))
+               pure\<^sub>p (SOME s)))) 
+             (pure\<^sub>p NONE)) (fn elseBranch =>
+    pure\<^sub>p (SIf(condition, thenBranch, elseBranch)))))))
 
 and whileStatement(): statement parse =
-  pbind (peat_force(LEFT_PAREN, "Expect '(' after 'while'.")) (fn _ =>
+  pbind (check\<^sub>p_force(LEFT_PAREN, "Expect '(' after 'while'.")) (fn _ =>
   pbind (expression()) (fn condition =>
-  pbind (peat_force(RIGHT_PAREN, "Expect ')' after condition.")) (fn _ =>
+  pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after condition.")) (fn _ =>
   pbind (statement()) (fn body =>
-    pure (SWhile(condition, body))))))
+    pure\<^sub>p (SWhile(condition, body))))))
 
 and forStatement(): statement parse =
-  pbind (peat_force(LEFT_PAREN, "Expect '(' after 'for'.")) (fn _ =>
+  pbind (check\<^sub>p_force(LEFT_PAREN, "Expect '(' after 'for'.")) (fn _ =>
   pbind (forInitializer()) (fn initializer => 
-  pbind (por (pbind (peat SEMICOLON) (fn _ => 
-                pure true_expr)) 
+  pbind (por (pbind (check\<^sub>p SEMICOLON) (fn _ => 
+                pure\<^sub>p true_expr)) 
              (pbind (expression()) (fn e => 
-             pbind (peat_force(SEMICOLON, "Expect ';' after loop condition.")) (fn _ => 
-               pure e)))) (fn condition =>
-  pbind (por (pbind (peat RIGHT_PAREN) (fn _ => 
-                pure NONE)) 
+             pbind (check\<^sub>p_force(SEMICOLON, "Expect ';' after loop condition.")) (fn _ => 
+               pure\<^sub>p e)))) (fn condition =>
+  pbind (por (pbind (check\<^sub>p RIGHT_PAREN) (fn _ => 
+                pure\<^sub>p NONE)) 
              (pbind (expression()) (fn e => 
-             pbind (peat_force(RIGHT_PAREN, "Expect ')' after for clauses.")) (fn _ => 
-               pure (SOME e))))) (fn increment =>
+             pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after for clauses.")) (fn _ => 
+               pure\<^sub>p (SOME e))))) (fn increment =>
   pbind (statement()) (fn body =>
     let val body2 = case increment of
             SOME inc => SBlock([DStat(body), DStat(SExpr(inc))])
           | NONE => body
       val body3 = SWhile(condition, body2)
     in case initializer of
-        SOME init => pure (SBlock([init, DStat(body3)]))
-      | NONE => pure body3
+        SOME init => pure\<^sub>p (SBlock([init, DStat(body3)]))
+      | NONE => pure\<^sub>p body3
     end)))))
 
 and statement(): statement parse =
-  por (pbind (peat PRINT) (fn _ => printStatement()))
-  (por (pbind (peat LEFT_BRACE) (fn _ => pbind (block()) (fn ds => pure (SBlock ds))))
-  (por (pbind (peat IF) (fn _ => ifStatement()))
-  (por (pbind (peat WHILE) (fn _ => whileStatement()))
-  (por (pbind (peat FOR) (fn _ => forStatement()))
-  (por (pbind (peat RETURN) (fn tok => returnStatement(#tok_line tok)))
+  por (pbind (check\<^sub>p PRINT) (fn _ => printStatement()))
+  (por (pbind (check\<^sub>p LEFT_BRACE) (fn _ => pbind (block()) (fn ds => pure\<^sub>p (SBlock ds))))
+  (por (pbind (check\<^sub>p IF) (fn _ => ifStatement()))
+  (por (pbind (check\<^sub>p WHILE) (fn _ => whileStatement()))
+  (por (pbind (check\<^sub>p FOR) (fn _ => forStatement()))
+  (por (pbind (check\<^sub>p RETURN) (fn tok => returnStatement(#tok_line tok)))
        (expressionStatement()))))))
 
 and blockDecls(): declaration list parse =
   pbind (pcheck RIGHT_BRACE) (fn isRB =>
   pbind (pcheck EOF) (fn isEOF => 
-    if isRB orelse isEOF then pure []
+    if isRB orelse isEOF then pure\<^sub>p []
     else pbind (declaration()) (fn decl =>
          pbind (blockDecls()) (fn ds =>
-           pure (decl :: ds)))))
+           pure\<^sub>p (decl :: ds)))))
 
 and block(): declaration list parse = 
   pbind (blockDecls()) (fn statements =>
-  pbind (peat_force(RIGHT_BRACE, "Expect '}' after block.")) (fn _ =>
-    pure statements))
+  pbind (check\<^sub>p_force(RIGHT_BRACE, "Expect '}' after block.")) (fn _ =>
+    pure\<^sub>p statements))
 
 and function(kind: string): function parse =
-  pbind (peat_id ("Expect " ^ kind ^ " name.")) (fn name =>
-  pbind (peat_force (LEFT_PAREN, "Expect '(' after " ^ kind ^ " name.")) (fn tok =>
-  pbind (por (pbind (peat RIGHT_PAREN) (fn _ => 
-                pure NONE)) 
+  pbind (check\<^sub>p_id ("Expect " ^ kind ^ " name.")) (fn name =>
+  pbind (check\<^sub>p_force (LEFT_PAREN, "Expect '(' after " ^ kind ^ " name.")) (fn tok =>
+  pbind (por (pbind (check\<^sub>p RIGHT_PAREN) (fn _ => 
+                pure\<^sub>p NONE)) 
              (pbind (parameters(0, tok)) (fn e => 
-             pbind (peat_force(RIGHT_PAREN, "Expect ')' after parameters.")) (fn _ => 
-               pure (SOME e))))) (fn params =>
-  pbind (peat_force (LEFT_BRACE, "Expect '{' before " ^ kind ^ " body.")) (fn _ =>
+             pbind (check\<^sub>p_force(RIGHT_PAREN, "Expect ')' after parameters.")) (fn _ => 
+               pure\<^sub>p (SOME e))))) (fn params =>
+  pbind (check\<^sub>p_force (LEFT_BRACE, "Expect '{' before " ^ kind ^ " body.")) (fn _ =>
   pbind (block()) (fn body => 
-    pure (Function(name, params, body)))))))
+    pure\<^sub>p (Function(name, params, body)))))))
 
 and methods(): function list parse =
   pbind (pcheck RIGHT_BRACE) (fn isRB =>
   pbind (pcheck EOF) (fn isEOF => 
-    if isRB orelse isEOF then pure []
+    if isRB orelse isEOF then pure\<^sub>p []
     else pbind (function("method")) (fn m =>
          pbind (methods()) (fn ms =>
-           pure (m :: ms)))))
+           pure\<^sub>p (m :: ms)))))
 
 and classDeclaration(): declaration parse =
-  pbind (peat_id("Expect class name.")) (fn name => 
-  pbind (por (pbind (peat LESS) (fn _ => 
-             pbind (peat_id "Expect superclass name.") (fn name => 
-               pure (SOME name))))
-             (pure NONE)) (fn superclass =>
-  pbind (peat_force (LEFT_BRACE, "Expect '{' before class body.")) (fn _ =>
+  pbind (check\<^sub>p_id("Expect class name.")) (fn name => 
+  pbind (por (pbind (check\<^sub>p LESS) (fn _ => 
+             pbind (check\<^sub>p_id "Expect superclass name.") (fn name => 
+               pure\<^sub>p (SOME name))))
+             (pure\<^sub>p NONE)) (fn superclass =>
+  pbind (check\<^sub>p_force (LEFT_BRACE, "Expect '{' before class body.")) (fn _ =>
   pbind (methods()) (fn meths => 
-  pbind (peat_force (RIGHT_BRACE, "Expect '}' after class body.")) (fn _ =>
-    pure (DClass(name, superclass, meths)))))))
+  pbind (check\<^sub>p_force (RIGHT_BRACE, "Expect '}' after class body.")) (fn _ =>
+    pure\<^sub>p (DClass(name, superclass, meths)))))))
 
 and declaration(): declaration parse = 
-  por (pbind (peat VAR) (fn _ => varDeclaration()))
-  (por (pbind (peat FUN) (fn _ => pbind (function("function")) (fn fnn => pure (DFun fnn))))
-  (por (pbind (peat CLASS) (fn _ => classDeclaration()))
-       (pbind (statement()) (fn s => pure (DStat s)))))
+  por (pbind (check\<^sub>p VAR) (fn _ => varDeclaration()))
+  (por (pbind (check\<^sub>p FUN) (fn _ => pbind (function("function")) (fn fnn => pure\<^sub>p (DFun fnn))))
+  (por (pbind (check\<^sub>p CLASS) (fn _ => classDeclaration()))
+       (pbind (statement()) (fn s => pure\<^sub>p (DStat s)))))
 
 fun parse(): declaration list parse = 
   pbind (pcheck RIGHT_BRACE) (fn isRB => 
-    if isRB then pure []
+    if isRB then pure\<^sub>p []
     else pbind (declaration()) (fn d =>
          pbind (parse()) (fn ds => 
-           pure (d :: ds))))
+           pure\<^sub>p (d :: ds))))

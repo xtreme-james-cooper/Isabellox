@@ -1,5 +1,5 @@
 theory Isabellox_04_Parser
-  imports Isabellox_02_Errors Isabellox_03_Syntax
+  imports "HOL-Library.Monad_Syntax" Isabellox_02_Errors Isabellox_03_Syntax
 begin
 
 section \<open>Parsing\<close>
@@ -173,7 +173,7 @@ function tokenize' :: "string \<Rightarrow> nat \<Rightarrow> token list" where
         then Tok (keyword_map (takeWhile char_is_alphanumeric s)) line # 
           tokenize' (dropWhile char_is_alphanumeric s) line
         else undefined)"
-  by pat_completeness auto
+  by pat_completeness blast+
 termination
   by (relation "measure (length \<circ> fst)") (simp_all add: le_imp_less_Suc length_dropWhile_le)
 
@@ -182,11 +182,127 @@ definition tokenize :: "string \<Rightarrow> token list + (parse_error \<times> 
       [] \<Rightarrow> Inl (tokenize' s 0)
     | e # es \<Rightarrow> Inr (e # es))"
 
-text \<open>Second, the parser proper. We represent our parsing functions as 
-\<open>token list \<Rightarrow> token list \<times> (v + (parse_error \<times> nat))\<close> functions - returning the remaining tokens, 
-along with either a parsed value or an error message.\<close>
+text \<open>Second, the structure of the parser. We build a small monadic parser-combinator setup to do 
+the parsing, but specialized for our needs. In particular, we have two types of failure: 
+\<open>ParseFail\<close>, to indicate a choice has failed to parse and another needs to be tried, and 
+\<open>ParseError\<close>, for when parsing has encountered something that genuinely cannot be parsed as Lox and 
+we need to abort. (Every choice in our parser is guarded by a specific token, so we never have to 
+worry about an error aborting a choice when another option might have succeeded.) We also import the 
+Isabelle/HOL library's monadic syntax utility, to make our parser a little easier to read.\<close>
 
-SML_file "tmp_parse.ml"
+datatype 'a parse = 
+  Parsed 'a "token list" 
+  | ParseError token string
+  | ParseFail
+
+type_synonym 'a parser = "token list \<Rightarrow> 'a parse"
+
+definition pure\<^sub>p :: "'a \<Rightarrow> 'a parser" where 
+  "pure\<^sub>p a ts \<equiv> Parsed a ts"
+
+definition err\<^sub>p :: "token \<Rightarrow> string \<Rightarrow> 'a parser" where
+  "err\<^sub>p a b ts \<equiv> ParseError a b"
+
+definition bind\<^sub>p :: "'a parser \<Rightarrow> ('a \<Rightarrow> 'b parser) \<Rightarrow> 'b parser" where
+  "bind\<^sub>p a f ts \<equiv> case a ts of
+      Parsed a ts' \<Rightarrow> f a ts'
+    | ParseError t e \<Rightarrow> ParseError t e
+    | ParseFail \<Rightarrow> ParseFail"
+
+adhoc_overloading Monad_Syntax.bind bind\<^sub>p
+
+definition or\<^sub>p :: "'a parser \<Rightarrow> 'a parser \<Rightarrow> 'a parser" (infixr "\<bbar>" 60) where 
+  "(a \<bbar> b) ts \<equiv> case a ts of
+      Parsed a ts' \<Rightarrow> Parsed a ts'
+    | ParseError t e \<Rightarrow> ParseError t e
+    | ParseFail => b ts"
+
+primrec check\<^sub>p :: "token_type \<Rightarrow> token parser" where
+  "check\<^sub>p ty [] = ParseFail"
+| "check\<^sub>p ty (t # ts) = (if tok_type t = ty then Parsed t ts else ParseFail)"
+
+primrec check_num\<^sub>p :: "double parser" where
+  "check_num\<^sub>p [] = ParseFail"
+| "check_num\<^sub>p (t # ts) = (case tok_type t of
+      NUMBER d \<Rightarrow> Parsed d ts 
+    | _ \<Rightarrow> ParseFail)"
+
+primrec check_str\<^sub>p :: "string parser" where
+  "check_str\<^sub>p [] = ParseFail"
+| "check_str\<^sub>p (t # ts) = (case tok_type t of
+      STRING s \<Rightarrow> Parsed s ts 
+    | _ \<Rightarrow> ParseFail)"
+
+primrec eat\<^sub>p :: "token_type \<Rightarrow> string \<Rightarrow> token parser" where
+  "eat\<^sub>p ty s [] = ParseError (Tok EOF 0) s"
+| "eat\<^sub>p ty s (t # ts) = (if tok_type t = ty then Parsed t ts else ParseError t s)"
+
+primrec eat_id\<^sub>p :: "string \<Rightarrow> identifier parser" where
+  "eat_id\<^sub>p s [] = ParseError (Tok EOF 0) s"
+| "eat_id\<^sub>p s (t # ts) = (case tok_type t of
+      IDENTIFIER n \<Rightarrow> Parsed (Name n (tok_line t)) ts 
+    | _ \<Rightarrow> ParseError t s)"
+
+text \<open>Third, the parser itself. In keeping with our intention to get through it quickly, we do no 
+error recovery, allowing any error to stop the parse at once.\<close>
+
+definition parse_eq_op :: "(nat \<times> equality_op) parser" where
+  "parse_eq_op \<equiv> 
+    do { tok \<leftarrow> check\<^sub>p BANG_EQUAL ; pure\<^sub>p (tok_line tok, NEQ) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p EQUAL_EQUAL ; pure\<^sub>p (tok_line tok, EQ) }"
+
+definition parse_cmp_op :: "(nat \<times> comparison_op) parser" where 
+  "parse_cmp_op \<equiv> 
+    do { tok \<leftarrow> check\<^sub>p GREATER ; pure\<^sub>p (tok_line tok, GT) } \<bbar>
+    do { tok \<leftarrow> check\<^sub>p GREATER_EQUAL ; pure\<^sub>p (tok_line tok, GTE) } \<bbar>
+    do { tok \<leftarrow> check\<^sub>p LESS ; pure\<^sub>p (tok_line tok, LT) } \<bbar>
+    do { tok \<leftarrow> check\<^sub>p LESS_EQUAL ; pure\<^sub>p (tok_line tok, LTE) }"
+
+definition parse_term_op :: "(nat \<times> term_op) parser" where 
+  "parse_term_op \<equiv> 
+    do { tok \<leftarrow> check\<^sub>p PLUS ; pure\<^sub>p (tok_line tok, term_op.PLUS) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p MINUS ; pure\<^sub>p (tok_line tok, term_op.MINUS) }"
+
+definition parse_factor_op :: "(nat \<times> factor_op) parser" where 
+  "parse_factor_op \<equiv> 
+    do { tok \<leftarrow> check\<^sub>p SLASH ; pure\<^sub>p (tok_line tok, DIV) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p STAR ; pure\<^sub>p (tok_line tok, TIMES) }"
+
+definition parse_unary_op :: "(nat \<times> unary_op) parser" where 
+  "parse_unary_op \<equiv> 
+    do { tok \<leftarrow> check\<^sub>p MINUS ; pure\<^sub>p (tok_line tok, NEG) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p BANG ; pure\<^sub>p (tok_line tok, NOT) }"
+
+fun shuffle_call_args :: "token \<Rightarrow> call_arg list \<Rightarrow> (call_arg list * identifier) parser" where
+  "shuffle_call_args t [] = err\<^sub>p t ''Invalid assignment target.''"
+| "shuffle_call_args t (CACall l k # args) = 
+    do { (args, x) \<leftarrow> shuffle_call_args t args ; pure\<^sub>p (CACall l k # args, x) }"
+| "shuffle_call_args t (CAField x # []) = pure\<^sub>p ([], x)"
+| "shuffle_call_args t (CAField x # args) = 
+    do { (args, y) \<leftarrow> shuffle_call_args t args ; pure\<^sub>p (CAField x # args, y) }"
+
+fun assignment_lvalue' :: "token \<Rightarrow> call \<Rightarrow> (call option * identifier) parser" where
+  "assignment_lvalue' t (CCall (PThis line) []) = pure\<^sub>p (None, Name ''this'' line)"
+| "assignment_lvalue' t (CCall (PVar x) []) = pure\<^sub>p (None, x)"
+| "assignment_lvalue' t (CCall p []) = err\<^sub>p t ''Invalid assignment target.''"
+| "assignment_lvalue' t (CCall p args) = 
+    do { (args, x) \<leftarrow> shuffle_call_args t args ; pure\<^sub>p (Some (CCall p args), x) }"
+
+fun assignment_lvalue :: "token \<Rightarrow> logic_or \<Rightarrow> (call option \<times> identifier) parser" where
+  "assignment_lvalue t 
+    (LOAnd (LAEq (EQCompare (CTerm (TFactor (FUnary (UCall c) []) []) []) []) []) []) =
+      assignment_lvalue' t c"
+| "assignment_lvalue t _ = err\<^sub>p t ''Invalid assignment target.''"
+
+
+
+
+
+
+
+
+
+
 
 definition parse :: "string \<Rightarrow> program + (parse_error \<times> nat)" where
   "parse s \<equiv> (case tokenize s of
