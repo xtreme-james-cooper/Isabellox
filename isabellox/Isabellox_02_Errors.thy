@@ -13,13 +13,51 @@ appropriate strings.\<close>
 datatype identifier = Name (id_name: string) (id_line: nat)
 
 datatype parse_error = 
-  UnterminatedString | UnexpectedCharacter | ExpectVariableName | ExpectSemicolonAfterVar
+  UnterminatedString | UnexpectedCharacter | InvalidAssignment | ExpectParenAfterArgs 
+  | ExpectParenAfterExpr | TooManyArgs | ExpectKindName string | ExpectSemicolonAfterVar 
+  | ExpectPropertyName | ExpectDotAfterSuper | ExpectSuperclassMethodName | ExpectExpression
+  | ExpectSemicolonAfterVal | ExpectSemicolonAfterExpr | ExpectSemicolonAfterReturn 
+  | ExpectParamName | TooManyParams | ExpectLParenAfterIf | ExpectRParenAfterIf 
+  | ExpectLParenAfterWhile | ExpectRParenAfterWhile | ExpectLParenAfterFor | ExpectSemicolonAfterFor
+  | ExpectRParenAfterFor | ExpectRBraceAfterBlock  | ExpectRParenAfterParams | ExpectClassName
+  | ExpectLParenAfterKind string | ExpectRBraceBeforeKind string | ExpectSuperclassName
+  | ExpectLBraceBeforeClass | ExpectRBraceAfterClass | ParserOutOfGas | ParserUncaughtFail
 
 primrec parse_error_message :: "parse_error \<Rightarrow> string" where
   "parse_error_message UnterminatedString = ''Unterminated string.''"
 | "parse_error_message UnexpectedCharacter = ''Unexpected character.''"
-| "parse_error_message ExpectVariableName = ''Expect variable name.''"
+| "parse_error_message InvalidAssignment = ''Invalid assignment target.''"
+| "parse_error_message ExpectParenAfterArgs = ''Expect ')' after arguments.''"
+| "parse_error_message ExpectParenAfterExpr = ''Expect ')' after expression.''"
+| "parse_error_message TooManyArgs = ''Can't have more than 255 arguments.''"
+| "parse_error_message (ExpectKindName s) = ''Expect '' @ s @ '' name.''"
 | "parse_error_message ExpectSemicolonAfterVar = ''Expect ';' after variable declaration.''"
+| "parse_error_message ExpectPropertyName = ''Expect property name after '.'.''"
+| "parse_error_message ExpectDotAfterSuper = ''Expect '.' after 'super'.''"
+| "parse_error_message ExpectSuperclassMethodName = ''Expect superclass method name.''"
+| "parse_error_message ExpectExpression = ''Expect expression.''"
+| "parse_error_message ExpectSemicolonAfterVal = ''Expect ';' after value.''"
+| "parse_error_message ExpectSemicolonAfterExpr = ''Expect ';' after expression.''"
+| "parse_error_message ExpectSemicolonAfterReturn = ''Expect ';' after return value.''"
+| "parse_error_message ExpectParamName = ''Expect parameter name.''"
+| "parse_error_message ParserOutOfGas = ''Parser out of gas.''"
+| "parse_error_message TooManyParams = ''Can't have more than 255 parameters.''"
+| "parse_error_message ParserUncaughtFail = ''Parser choice failed.''"
+| "parse_error_message ExpectLParenAfterIf = ''Expect '(' after 'if'.''"
+| "parse_error_message ExpectRParenAfterIf = ''Expect ')' after if condition.''"
+| "parse_error_message ExpectLParenAfterWhile = ''Expect '(' after 'while'.''"
+| "parse_error_message ExpectRParenAfterWhile = ''Expect ')' after condition.''"
+| "parse_error_message ExpectLParenAfterFor = ''Expect '(' after 'for'.''"
+| "parse_error_message ExpectRBraceAfterBlock = ''Expect '}' after block.''"
+| "parse_error_message ExpectSemicolonAfterFor = ''Expect ';' after loop condition.''"
+| "parse_error_message ExpectRParenAfterFor = ''Expect ')' after for clauses.''"
+| "parse_error_message ExpectRParenAfterParams = ''Expect ')' after parameters.''"
+| "parse_error_message (ExpectLParenAfterKind kind) = ''Expect '(' after '' @ kind @ '' name.''"
+| "parse_error_message (ExpectRBraceBeforeKind kind) = ''Expect '{' before '' @ kind @ '' body.''"
+| "parse_error_message ExpectClassName = ''Expect class name.''"
+| "parse_error_message ExpectSuperclassName = ''Expect superclass name.''"
+| "parse_error_message ExpectLBraceBeforeClass = ''Expect '{' before class body.''"
+| "parse_error_message ExpectRBraceAfterClass = ''Expect '}' after class body.''"
 
 definition parse_error :: "nat \<Rightarrow> parse_error \<Rightarrow> string" where
   "parse_error line err = ''[line '' @ nat_to_string line @ ''] Error: '' @ parse_error_message err"
