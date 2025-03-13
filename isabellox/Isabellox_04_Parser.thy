@@ -640,21 +640,28 @@ fun parse_program :: "nat \<Rightarrow> declaration list parser" where
   }"
 | "parse_program 0 = err\<^sub>p 0 ParserOutOfGas"
 
-definition parse :: "string \<Rightarrow> program + (parse_error \<times> nat)" where
+definition parse :: "string \<Rightarrow> program + string" where
   "parse s \<equiv> (case tokenize s of
       Inl toks \<Rightarrow> (case parse_program (length toks) toks of
         Parsed a ts' \<Rightarrow> Inl (Prog a)
-      | ParseError l e \<Rightarrow> Inr (e, l)
-      | ParseFail \<Rightarrow> Inr (ParserUncaughtFail, 0))
-    | Inr err \<Rightarrow> Inr err)"
+      | ParseError l e \<Rightarrow> Inr (parse_error l e)
+      | ParseFail \<Rightarrow> Inr (parse_error 0 ParserUncaughtFail))
+    | Inr (e, l) \<Rightarrow> Inr (parse_error l e))"
 
 text \<open>Now, our parser complete, we can prove that the printed version of a parsed program is, modulo
 whitespace, the same as the original string.\<close>
 
+lemma parse_program_preserves [simp]: "scan_for_errors s 0 = [] \<Longrightarrow> tokenize' s 0 = ts \<Longrightarrow>
+  parse_program (length ts) ts = Parsed p ts' \<Longrightarrow>
+    filter (Not \<circ> char_is_whitespace) (concat (map (print\<^sub>d 0) p)) = 
+      filter (Not \<circ> char_is_whitespace) s"
+  apply (induction p)
+   apply simp_all
+  by simp
+
 theorem parsing_preserves_information [simp]: "parse s = Inl p \<Longrightarrow> 
     filter (Not \<circ> char_is_whitespace) (print\<^sub>p p) = filter (Not \<circ> char_is_whitespace) s"
-  apply (induction p)
-  apply (simp_all add: parse_def tokenize_def split: sum.splits list.splits parse.splits)
-  by simp
+  by (induction p) 
+     (simp_all add: parse_def tokenize_def split: sum.splits list.splits parse.splits prod.splits)
 
 end
