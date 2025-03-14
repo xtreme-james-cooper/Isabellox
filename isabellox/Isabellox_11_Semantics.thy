@@ -117,8 +117,11 @@ definition combine_state :: "output \<Rightarrow> 'v \<times> 'v memory \<times>
 text \<open>We also make a generic failed state. Since, as noted, the other parts of a failed state cannot 
 further affect the output, there is no need to give them meaningful values.\<close>
 
-definition fail :: "runtime_error \<times> nat \<Rightarrow> 'v \<times> 'v memory \<times> output" where
+definition fail :: "runtime_error \<times> nat \<Rightarrow> 'a \<times> 'v memory \<times> output" where
   "fail err \<equiv> (undefined, undefined, FailureOut '''' err)"
+
+definition fail2 :: "runtime_error \<times> nat \<Rightarrow> 'a \<times> 'b \<times> 'v memory \<times> output" where
+  "fail2 err \<equiv> (undefined, undefined, undefined, FailureOut '''' err)"
 
 text \<open>We also define an argument-binding utility. It of course respects our calling conventions, but
 it doesn't check that the arities match - we save that for the main semantic definitions.\<close>
@@ -258,16 +261,30 @@ text \<open>Denotations of declarations are not much more complicated than state
 variable bindings in the lexical environment; we don't need to bother returning them from 
 declaration _lists_ because every time we finish a declaration list, we close the scope. Function
 declarations have to use explicit set-builder notation in order to convert our infinite sets back to 
-the fset representation within the value. Classes TODO\<close>
+the fset representation within the value. Classes are the most complex. We bind the class name to 
+the class address and "super" to the superclass address. We denote each of the methods, allocating a
+new function value each time, and then allocate the class itself.\<close>
 
-text \<open>Declaration lists TODO\<close>
+text \<open>Declarations have one final subtlety, to do with variable scope. As noted above, Lox has a 
+second, global and dynamic, environment. The reason for this is to enable mutual recursion at the 
+top level: the static lexical scoping of the rest of the language means that \<open>
+fun odd(n) { if (n == 0) return false; else return !even(n-1); };
+fun even(n) { if (n == 0) return true; else return !odd(n-1); };
+print odd(5);
+\<close> would fail with an unbound variable in the body of odd if we didn't have some way around it. The 
+solution is to create a second environment, which contains all the top-level variables, even those 
+defined later than the currently-executing function, and pass it around dynamically. This means that 
+we need a flag on \<open>denote\<^sub>d\<close> and \<open>denote\<^sub>d\<^sub>s\<close> telling us what environment to place the new definition 
+in.\<close>
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value option \<times> value memory \<times> output) set"
-and denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+and denote\<^sub>d :: "decl \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value option \<times> env \<times> value memory \<times> output) set"
-and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
+and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
     (value option \<times> value memory \<times> output) set" 
+and denote\<^sub>m :: "identifier \<times> func \<Rightarrow> env \<Rightarrow> identifier \<times> (addr \<Rightarrow> value set)"
+and denote\<^sub>m\<^sub>s :: "(identifier \<times> func) list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (env \<times> value memory) set"
 and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow> addr \<Rightarrow> value set" where
   "denote\<^sub>s (Expression e) \<gamma> \<rho> \<sigma> = 
     Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
@@ -292,236 +309,76 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
         then Set.bind (denote\<^sub>s s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
         else { (None, \<sigma>\<^sub>2, \<omega>) })
     in \<Union> (range (iterate_statement (f \<gamma> \<rho>) \<sigma>)))"
-| "denote\<^sub>s (Block ds) \<gamma> \<rho> \<sigma> = denote\<^sub>d\<^sub>s ds \<gamma> \<rho> \<sigma>"
+| "denote\<^sub>s (Block ds) \<gamma> \<rho> \<sigma> = denote\<^sub>d\<^sub>s ds False \<gamma> \<rho> \<sigma>"
 
-| "denote\<^sub>d (Statement s) \<gamma> \<rho> \<sigma> = 
+| "denote\<^sub>d (Statement s) isG \<gamma> \<rho> \<sigma> = 
     Set.bind (denote\<^sub>s s \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
       { (\<nu>, \<rho>, \<sigma>', \<omega>) })"
-| "denote\<^sub>d (VarDecl x e) \<gamma> \<rho> \<sigma> = 
+| "denote\<^sub>d (VarDecl x e) isG \<gamma> \<rho> \<sigma> = 
     Set.bind (denote\<^sub>e e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
       let (\<alpha>, \<sigma>\<^sub>3) = case value_cc \<nu> of
           ByValue \<Rightarrow> alloc \<sigma>\<^sub>2 \<nu>
         | ByReference \<alpha>' \<Rightarrow> alloc_ptr \<sigma>\<^sub>2 \<alpha>'
-      in { (None, \<rho>(id_name x \<mapsto> \<alpha>), \<sigma>\<^sub>3, \<omega>) })"
-| "denote\<^sub>d (FunDecl x f) \<gamma> \<rho> \<sigma> = 
+      in { (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>), \<sigma>\<^sub>3, \<omega>) })"
+| "denote\<^sub>d (FunDecl x f) isG \<gamma> \<rho> \<sigma> = 
     Set.bind (denote\<^sub>f f (id_name x) \<rho> (next_addr \<sigma>)) (\<lambda>f. 
       let (\<alpha>, \<sigma>') = alloc \<sigma> f
-      in { (None, \<rho>(id_name x \<mapsto> \<alpha>), \<sigma>', empty_output ) })"
+      in { (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>), \<sigma>', empty_output ) })"
+| "denote\<^sub>d (ClassDecl x sc ms) isG \<gamma> \<rho> \<sigma> = (case sc of
+    Some sc \<Rightarrow> (case (\<rho> ++ \<gamma>) (id_name sc) of
+      Some \<alpha>\<^sub>s \<Rightarrow> (case lookup \<sigma> \<alpha>\<^sub>s of
+        VClass sk _ \<Rightarrow> 
+          Set.bind (denote\<^sub>m\<^sub>s ms (\<rho>(''super'' \<mapsto> \<alpha>\<^sub>s)) \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
+            let k = VClass (VCClass (id_name x) (id_line x) (Some sk) \<rho>\<^sub>m) (next_addr \<sigma>1)
+            in let (\<alpha>, \<sigma>2) = alloc \<sigma>1 k
+            in { (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>), \<sigma>2, empty_output) })
+      | _ \<Rightarrow> { fail2 (SuperclassNotClass, id_line sc) } )
+    | None \<Rightarrow> { fail2 (UndefinedVariable (id_name sc), id_line sc) })
+  | None \<Rightarrow> 
+      Set.bind (denote\<^sub>m\<^sub>s ms \<rho> \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
+        let (\<alpha>, \<sigma>2) = alloc \<sigma>1 (VClass (VCClass (id_name x) (id_line x) None \<rho>\<^sub>m) (next_addr \<sigma>1))
+        in { (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>), \<sigma>2, empty_output) }))"
 
-| "denote\<^sub>d\<^sub>s [] \<gamma> \<rho> \<sigma> = 
+| "denote\<^sub>d\<^sub>s [] isG \<gamma> \<rho> \<sigma> = 
     { (None, \<sigma>, empty_output) }"
-| "denote\<^sub>d\<^sub>s (d # ds) \<gamma> \<rho> \<sigma> = 
-    Set.bind (denote\<^sub>d d \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<rho>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
+| "denote\<^sub>d\<^sub>s (d # ds) isG \<gamma> \<rho> \<sigma> = 
+    Set.bind (denote\<^sub>d d isG \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<rho>', \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
         Some \<nu>' \<Rightarrow> { (Some \<nu>', \<sigma>\<^sub>1, \<omega>\<^sub>1) }
-      | None \<Rightarrow> Set.bind (denote\<^sub>d\<^sub>s ds \<gamma> \<rho>\<^sub>1 \<sigma>\<^sub>1) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-          { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
+      | None \<Rightarrow> Set.bind (denote\<^sub>d\<^sub>s ds isG (if isG then \<rho>' else \<gamma>) (if isG then \<rho> else \<rho>') \<sigma>\<^sub>1) 
+          (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+            { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
+
+| "denote\<^sub>m (x, f) \<rho> = (x, denote\<^sub>f f (id_name x) \<rho>)"
+
+| "denote\<^sub>m\<^sub>s [] \<rho> \<sigma> = { (Map.empty, \<sigma>) }"
+| "denote\<^sub>m\<^sub>s (m # ms) \<rho> \<sigma> = (
+    let (x, \<nu>s) = denote\<^sub>m m \<rho>
+    in Set.bind (\<nu>s (next_addr \<sigma>)) (\<lambda>\<nu>.
+      let (\<alpha>, \<sigma>') = alloc \<sigma> \<nu>
+      in Set.bind (denote\<^sub>m\<^sub>s ms \<rho> \<sigma>') (\<lambda>(\<rho>\<^sub>m, \<sigma>'').
+        { (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>), \<sigma>'') })))"
 
 | "denote\<^sub>f (Function args ds) x \<rho> \<alpha> = 
     { VFunc (VFFunc x (length args) f) \<alpha> | f. 
       \<forall>((\<gamma>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset f. 
         let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
-        in (Some \<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>d\<^sub>s ds \<gamma> \<rho>' \<sigma>\<^sub>1 }"
+        in (Some \<nu>, \<sigma>', \<omega>) \<in> denote\<^sub>d\<^sub>s ds False \<gamma> \<rho>' \<sigma>\<^sub>1 }"
+
+text \<open>Now, we can define the denotation of an entire program. We can't quite just extract the 
+definition list from a \<open>Program\<close> constructor and call \<open>denote\<^sub>d\<^sub>s\<close> in an empty initial state, though:
+Lox has one built-in function, a clock. Rather than try to denote actual behaviour of the clock 
+function, we underspecify it: it returns _some_ double representing the current time.\<close>
+
+definition clock_fun :: 
+    "((env \<times> value memory \<times> value list) \<times> (value \<times> value memory \<times> output)) fset set" where
+  "clock_fun \<equiv> 
+    { fs. \<forall>((\<rho>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset fs. \<sigma>' = \<sigma> \<and> \<omega> = empty_output \<and> (\<exists>d. \<nu> = VNum d) } "
 
 primrec denote\<^sub>p :: "prog \<Rightarrow> output set" where
   "denote\<^sub>p (Program ds) = 
-    Set.bind (denote\<^sub>d\<^sub>s ds Map.empty Map.empty empty_mem) (\<lambda>(\<sigma>, \<nu>, \<omega>). { \<omega> })"
-
-(*
-
-package com.craftinginterpreters.lox
-
-object Interpreter {
-    private val clockFun = Value.FUNCTION("<native fn>") { line, _, memory, args, econt, cont ->
-        checkArgs(line, args, listOf(), econt) { _ ->
-            cont(memory, Value.NUMBER(System.currentTimeMillis().toDouble() / 1000.0), "")
-        }
-    }
-
-    fun interpret(decls: List<Decl>, econt: (String, Int, String) -> Unit, cont: (String) -> Unit): Unit =
-        executeGlobalBlock(
-            decls, 
-            mapOf("clock" to Addr(0)), 
-            mapOf(), 
-            Memory(1, mapOf(Addr(0) to clockFun)),
-            econt,
-            cont
-        )
-
-    private fun executeGlobalBlock(
-        decls: List<Decl>, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (String) -> Unit
-    ): Unit = 
-        if (decls.size == 0) 
-            cont("")
-        else
-            executeGlobalDeclaration(
-                decls.first(), globals, environment, memory, econt
-            ) { glbs, mem2, s1 ->
-                executeGlobalBlock(
-                    decls.drop(1), glbs, environment, mem2, extendEcont(s1, econt)
-                ) { s2 -> 
-                    cont(s1 + s2)
-                }
-            } 
-
-    private fun executeGlobalDeclaration(
-        decl: Decl, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, String) -> Unit
-    ): Unit =
-        when (decl) {
-            is Decl.Var ->         
-                evaluate(decl.initializer, globals, environment, memory, econt) { mem2, value, s ->
-                    val (addr, mem3) = mem2.alloc(value.copy())
-                    cont(globals + (decl.name.name to addr), mem3, s)
-                }
-            is Decl.Class -> 
-                visitClassDecl(
-                    decl, globals, environment, memory, true, econt
-                ) { glbs, _, mem2, s -> 
-                    cont(glbs, mem2, s) 
-                }
-            is Decl.Function -> {
-                val (addr, mem2) = memory.alloc(makeFunction(decl, environment))
-                cont(globals + (decl.name.name to addr), mem2, "")
-            }
-            is Decl.Statement -> 
-                executeStatement(decl.stmt, globals, environment, memory, econt) { _, mem2, _, s -> 
-                    cont(globals, mem2, s) 
-                }
-        }
-        }
-
-    private fun executeDeclaration(
-        decl: Decl, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory,
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Memory, Value?, String) -> Unit
-    ): Unit =
-        when (decl) {
-            is Decl.Class -> 
-                visitClassDecl(
-                    decl, globals, environment, memory, false, econt
-                ) { _, env, mem2, s -> 
-                    cont(env, mem2, null, s) 
-                } 
-            is Decl.Statement -> 
-                executeStatement(decl.stmt, globals, environment, memory, econt, cont)
-        }
-            
-    private fun visitClassDecl(
-        stmt: Decl.Class, 
-        globals: Environment,
-        environment: Environment,
-        memory: Memory, 
-        isGlobal: Boolean,
-        econt: (String, Int, String) -> Unit,
-        cont: (Environment, Environment, Memory, String) -> Unit
-    ): Unit {
-        val classAddr = memory.next()
-        val environment1 = 
-            if (isGlobal) environment else environment + (stmt.name.name to classAddr)
-        val globals1 = 
-            if (isGlobal) globals + (stmt.name.name to classAddr) else globals
-
-        //"super" is actually this class
-        val environment2 = 
-            if (stmt.superclass != null) environment1 + ("super" to classAddr) 
-            else environment1
-
-        val methods = 
-            stmt.methods.associate { method -> 
-                (method.name.name to makeMethod(method, environment2)) 
-            }
-        val arity: Int? = methods["init"]?.arity
-
-        return if (stmt.superclass != null)
-            lookUpVariable(stmt.superclass, globals, environment, memory, econt) { superclass ->
-                if (superclass is Value.CLASS) {
-                    val klass = Value.CLASS(
-                        stmt.name.name, 
-                        arity ?: superclass?.arity ?: 0, 
-                        superclass, 
-                        methods
-                    )
-                    val (_, mem2) = memory.alloc(klass)
-                    cont(globals1, environment1, mem2, "")
-                } else
-                    econt stmt.superclass.line SuperclassNotClass
-            }
-        else {
-            val klass = Value.CLASS(
-                stmt.name.name, 
-                arity ?: 0, 
-                null, 
-                methods
-            )
-            val (_, mem2) = memory.alloc(klass)
-            cont(globals1, environment1, mem2, "")
-        }
-    }
-
-    private fun checkArgs(
-        line: Int, 
-        args: List<Value>, 
-        params: List<Name>,
-        econt: (String, Int, String) -> Unit,
-        cont: (Unit) -> Unit
-    ): Unit = 
-        if (args.size != params.size)
-      
-            econt line, ArityMismatch ${params.size} {args.size}
-        else 
-            cont(Unit)
-
-    private fun bindArgs(
-        environment: Environment, 
-        memory: Memory,
-        arguments: List<Value>, 
-        params: List<Name>
-    ): Pair<Environment, Memory> = 
-        params.zip(arguments).fold(Pair(environment, memory)) { envMem, pa -> 
-            val (addr, mem2) = envMem.second.alloc(pa.second.copy())
-            Pair(envMem.first + (pa.first.name to addr), mem2)
-        }
-
-
-    private fun makeMethod(
-        declaration: Decl.Function, 
-        closure: Environment
-    ): Value.CLASS.METHOD =
-        Value.CLASS.METHOD(
-            "<fn ${declaration.name.name}>", 
-            declaration.params.size
-        ) { instance, line, globals, memory, arguments, econt, cont ->
-            checkArgs(line, arguments, declaration.params, econt) { _ ->
-                val closure2 = closure + ("this" to instance)
-                val (environment, mem2) = bindArgs(closure2, memory, arguments, declaration.params)
-
-                executeBlock(
-                    declaration.body, globals, environment, mem2, econt
-                ) { env, mem3, value, s ->
-                    if (declaration.name.name == "init") 
-                        lookUpVariable(
-                            Name("this", 0), globals, closure2, mem3, extendEcont(s, econt)
-                        ) {
-                            cont(mem3, it, s)
-                        }
-                    else 
-                        cont(mem3, value ?: Value.NIL, s)
-                }
-            }
-        }
-
-*)
+    Set.bind clock_fun (\<lambda>\<nu>\<^sub>c.
+      let \<sigma>\<^sub>0 = empty_mem
+      in let (\<alpha>, \<sigma>) = alloc \<sigma>\<^sub>0 (VFunc (VFFunc ''<native fn>'' 0 \<nu>\<^sub>c) (next_addr \<sigma>\<^sub>0))
+      in Set.bind (denote\<^sub>d\<^sub>s ds True [''clock'' \<mapsto> \<alpha>] Map.empty \<sigma>) (\<lambda>(\<sigma>, \<nu>, \<omega>). { \<omega> }))"
 
 end
