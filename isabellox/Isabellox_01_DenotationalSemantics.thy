@@ -69,7 +69,7 @@ text \<open>*Option is defined as \<open>datatype 'a option = Some 'a | None\<cl
 (except for names) as Haskell's Maybe type. Isabelle also provides an abbreviation \<open>a \<rightharpoonup> b\<close> for 
 \<open>a \<Rightarrow> b option\<close>.\<close>
 
-abbreviation some_value\<^sub>V :: "value\<^sub>V \<Rightarrow> value\<^sub>V option" ("\<langle> _ \<rangle>") where "\<langle> a \<rangle> \<equiv> Some a"
+abbreviation some_value\<^sub>V :: "value\<^sub>V \<Rightarrow> value\<^sub>V option" ("\<langle> _ \<rangle>\<^sub>V") where "\<langle> a \<rangle>\<^sub>V \<equiv> Some a"
 abbreviation bottom_value\<^sub>V :: "value\<^sub>V option" ("\<bottom>\<^sub>V") where "\<bottom>\<^sub>V \<equiv> None"
 
 text \<open>We also need a state (traditionally written \<sigma>, for state) to tell us the values of variables. 
@@ -78,36 +78,43 @@ subexpression. We write values as \<nu> (a Greek "nu", but resembling a v for va
 
 type_synonym state\<^sub>V = "string \<Rightarrow> value\<^sub>V"
 
+abbreviation some_state\<^sub>V :: "state\<^sub>V \<Rightarrow> state\<^sub>V option" ("\<langle> _ \<rangle>\<^sub>\<sigma>") where "\<langle> a \<rangle>\<^sub>\<sigma> \<equiv> Some a"
+abbreviation bottom_state\<^sub>V :: "state\<^sub>V option" ("\<bottom>\<^sub>\<sigma>") where "\<bottom>\<^sub>\<sigma> \<equiv> None"
+
+text \<open>(If you wonder why we're defining syntax for each type option separately, it's because 
+Isabelle provides no way of _un_doing an abbreviation, so we don't want options after we're done 
+this section to continue to use our domain syntax.\<close>
+
 text \<open>Now, the domain equations themselves.\<close>
 
 primrec denote\<^sub>E :: "expr\<^sub>E \<Rightarrow> state\<^sub>V \<rightharpoonup> value\<^sub>V" where
-  "denote\<^sub>E (NumConst\<^sub>E k) \<sigma> = \<langle> Num\<^sub>V k \<rangle>"
+  "denote\<^sub>E (NumConst\<^sub>E k) \<sigma> = \<langle> Num\<^sub>V k \<rangle>\<^sub>V"
 | "denote\<^sub>E (Plus\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> Num\<^sub>V k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> Num\<^sub>V k\<^sub>2 \<rangle> \<Rightarrow> \<langle> Num\<^sub>V (k\<^sub>1 + k\<^sub>2) \<rangle>
+    \<langle> Num\<^sub>V k\<^sub>1 \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
+      \<langle> Num\<^sub>V k\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> Num\<^sub>V (k\<^sub>1 + k\<^sub>2) \<rangle>\<^sub>V
       | _ \<Rightarrow> \<bottom>\<^sub>V)
     | _ \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Eq\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> Num\<^sub>V k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> Num\<^sub>V k\<^sub>2 \<rangle> \<Rightarrow> \<langle> Bool\<^sub>V (k\<^sub>1 = k\<^sub>2) \<rangle>
+    \<langle> Num\<^sub>V k\<^sub>1 \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
+      \<langle> Num\<^sub>V k\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> Bool\<^sub>V (k\<^sub>1 = k\<^sub>2) \<rangle>\<^sub>V
       | _ \<Rightarrow> \<bottom>\<^sub>V)
     | _ \<Rightarrow> \<bottom>\<^sub>V)"
-| "denote\<^sub>E (BoolConst\<^sub>E b) \<sigma> = \<langle> Bool\<^sub>V b \<rangle>"
+| "denote\<^sub>E (BoolConst\<^sub>E b) \<sigma> = \<langle> Bool\<^sub>V b \<rangle>\<^sub>V"
 | "denote\<^sub>E (IfThenElse\<^sub>E e\<^sub>1 e\<^sub>2 e\<^sub>3) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> if b then denote\<^sub>E e\<^sub>2 \<sigma> else denote\<^sub>E e\<^sub>3 \<sigma>
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> if b then denote\<^sub>E e\<^sub>2 \<sigma> else denote\<^sub>E e\<^sub>3 \<sigma>
     | _ \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Pair\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> \<nu>\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>
+    \<langle> \<nu>\<^sub>1 \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
+      \<langle> \<nu>\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>\<^sub>V
       | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
     | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Fst\<^sub>E e) \<sigma> = (case denote\<^sub>E e \<sigma> of
-    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>1 \<rangle>
+    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> \<nu>\<^sub>1 \<rangle>\<^sub>V
     | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Snd\<^sub>E e) \<sigma> = (case denote\<^sub>E e \<sigma> of
-    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>2 \<rangle>
+    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> \<nu>\<^sub>2 \<rangle>\<^sub>V
     | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
-| "denote\<^sub>E (Var\<^sub>E x) \<sigma> = \<langle> \<sigma> x \<rangle>"
+| "denote\<^sub>E (Var\<^sub>E x) \<sigma> = \<langle> \<sigma> x \<rangle>\<^sub>V"
 
 text \<open>So far, so straightforward. Our denotation looks almost exactly like a conventional 
 interpreter. (In a denotation in an actual computer-science paper, where space is at a premium, we 
@@ -145,20 +152,20 @@ need to do for assignments.)\<close>
 
 text \<open>\<open>primrec denote\<^sub>S :: stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V where
   denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>
-    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
-| denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>
+    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>\<sigma>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>\<sigma>)
+| denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>\<sigma>
 | denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
-    \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
+    \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
+    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
 | denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>
-    | _ \<Rightarrow> \<bottom>\<^sub>V)
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>
+    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)
 | denote\<^sub>S (While\<^sub>S e s) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> (case denote\<^sub>S s \<sigma> of
-      \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S (While\<^sub>S e s) \<sigma>
-      | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
-    | _ \<Rightarrow> \<bottom>\<^sub>V)\<close>\<close>
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma> of
+      \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S (While\<^sub>S e s) \<sigma>
+      | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
+    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>\<close>
 
 text \<open>This "definition" works just fine for four out of the five cases. Unfortunately, the final 
 equation, for \<open>While\<^sub>S\<close>, isn't compositional: \<open>denote\<^sub>S (While\<^sub>S e s)\<close> isn't defined purely in terms of 
@@ -188,12 +195,12 @@ text \<open>But we already know how to denote if, seqencing, and skip, so\<close
 text \<open>\<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma> \<equiv> 
   \<lbrakk> IF e THEN s ; WHILE e DO s ELSE SKIP \<rbrakk>\<^sub>S \<sigma> \<equiv> 
   (case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of 
-    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> (if b then (case \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> of 
-      \<langle> \<sigma>' \<rangle> \<Rightarrow> \<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma>'
-    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V) else \<langle> \<sigma> \<rangle>)
-  | _ \<Rightarrow> \<bottom>\<^sub>V)\<close>\<close>
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then (case \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> of 
+      \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> \<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma>'
+    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>) else \<langle> \<sigma> \<rangle>\<^sub>\<sigma>)
+  | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>\<close>
 text \<open>If we can somehow "solve for \<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S\<close>" in terms of the single-step unfolding, 
-\<open>(case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of Some (Bool\<^sub>V b) \<Rightarrow> (if b then \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> else Some \<sigma>) | None \<Rightarrow> None)\<close>, we can 
+\<open>(case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> else \<langle> \<sigma> \<rangle>\<^sub>\<sigma>) | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>, we can 
 compositionally denote while statements. The trick is recognizing that any given terminating run of 
 the loop will only go through it a finite number of times before making \<open>\<lbrakk> e \<rbrakk>\<^sub>E \<sigma>\<close> false, after which 
 the single-step unfolding can't change the state anymore, even if we apply it more times. So the 
@@ -207,9 +214,9 @@ Specifically, \<bottom> is less defined than any \<langle> \<nu> \<rangle>, but 
 or less defined than the other. (In domain theory this is referred to as a "flat" domain, because 
 there is no interesting structure to the underlying values.)\<close>
 
-text \<open>*One of Isabelle's marquee uses being programming language semantics, everything we will do 
-in this section is already formalized in the standard library. We do it ourselves anyways for 
-tutorial purposes.\<close>
+text \<open>*One of Isabelle's marquee uses being programming language semantics [TODO concrete semantics 
+book], everything we will do in this section is already formalized in the standard library. We do it 
+ourselves anyways for tutorial purposes.\<close>
 
 fun lte_partial :: "'a option \<Rightarrow> 'a option \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>p" 50) where
   "None \<sqsubseteq>\<^sub>p a\<^sub>2 = True"
@@ -283,8 +290,8 @@ ordering finding the least upper bound is also straightforward, since as mention
 can be at most two objects long; so the "least upper bound" is just the most-defined element, and 
 _any_ defined value will work, because there can be at most one of them. The operation to get the 
 least upper bound of a chain in a ccpo is usually called "join" and is written \<squnion>. The join of the
-empty set - trivially a chain - is just \<bottom>: we can see that any ccpo must have a least value for 
-exactly this case.\<close>
+empty set - trivially a chain - is just \<bottom>: we can see that any ccpo must have a least value because
+of exactly this case.\<close>
 
 definition join_partial :: "'a option set \<Rightarrow> 'a option" ("\<Squnion>\<^sub>p") where
   "\<Squnion>\<^sub>p as \<equiv> (if \<exists>a. Some a \<in> as then SOME a. a \<in> as \<and> a \<noteq> None else None)"
@@ -393,27 +400,8 @@ qed
 lemma lte_func_chain_complete\<^sub>F [simp]: "is_ccpo (\<sqsubseteq>\<^sub>f)" 
   by (metis is_ccpo_def join_func_is_least_upper_bound lte_func_is_partial_order)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-text \<open>Our ordering has a unique least element, \<open>\<bottom>\<^sub>f\<close>, which is simply the function undefined 
-everywhere.\<close>
+text \<open>Similar to the ordering on values, our ordering on functions has a unique least element, \<open>\<bottom>\<^sub>f\<close>, 
+which is simply the function undefined everywhere.\<close>
 
 definition bottom_fun :: "'a \<rightharpoonup> 'b" ("\<bottom>\<^sub>f") where
   "\<bottom>\<^sub>f \<equiv> (\<lambda>a. None)"
@@ -423,6 +411,8 @@ lemma bottom_is_least_element [simp]: "\<bottom>\<^sub>f \<sqsubseteq>\<^sub>f f
 
 lemma bottom_is_unique [simp]: "(\<forall>g. f \<sqsubseteq>\<^sub>f g) \<Longrightarrow> f = \<bottom>\<^sub>f"
   by (simp add: bottom_fun_def lte_func_def) force
+
+subsubsection \<open>While, continued\<close>
 
 text \<open>We can now be a little more precise about our fixed point - we want the _least_ fixed point of 
 the loop. To see why, consider \<open>WHILE TRUE DO SKIP\<close>. Any functional at all works - \<open>\<sigma> \<mapsto> \<sigma>\<close>, 
@@ -434,6 +424,39 @@ loop is non-terminating; and that is exactly what we have defined as the _least_
 initially positive, and leave other variable unchanged. But if x was negative, any output state 
 again works. We again want the least-defined of all these (slightly restricted) functionals; that 
 is, \<open>\<sigma> \<mapsto> if \<sigma> x \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom>\<close>.\<close>
+
+text \<open>We define the n-fold iteration of a partial function. We can't just use the standard library's
+function iteration operator \<open>^^\<close> because the partiality gets in the way; but it's simple to abort on 
+\<bottom>.\<close>
+
+primrec iterate_partial :: "nat \<Rightarrow> ('a \<rightharpoonup> 'a) \<Rightarrow> 'a \<rightharpoonup> 'a" where
+  "iterate_partial 0 f a = Some a"
+| "iterate_partial (Suc n) f a = (case f a of 
+    Some b \<Rightarrow> iterate_partial n f b
+    | None \<Rightarrow> None)"
+
+text \<open>With these utilities we can now define exactly the fixed point we want. The least fixed point 
+of a \<open>(state\<^sub>V \<rightharpoonup> state\<^sub>V) \<rightharpoonup> (state\<^sub>V \<rightharpoonup> state\<^sub>V)\<close> functional f is the exactly the join of all possible 
+n-fold iterations of f over \<open>\<bottom>\<^sub>f\<close>. TODO iteration is chain\<close>
+
+definition lfp\<^sub>S :: "((state\<^sub>V \<rightharpoonup> state\<^sub>V) \<rightharpoonup> (state\<^sub>V \<rightharpoonup> state\<^sub>V)) \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
+  "lfp\<^sub>S f \<equiv> \<Squnion>\<^sub>f (error ` { iterate_partial n f \<bottom>\<^sub>f | n. True })"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 text \<open>We now define the join of a set of functions: the least-defined function that is more defined 
 than any of them. This is itself a partial operation, because (for instance) \<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> 3)\<close> and 
@@ -454,32 +477,26 @@ theorem monotone_functional_has_join [simp]: "monotone f \<Longrightarrow>
     \<exists>f'. \<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True } = \<langle> f' \<rangle>"
   by simp
 
-text \<open>With these utilities we can now define the fixed point we want. The least fixed point of a 
-\<open>state\<^sub>E \<hookrightarrow> state\<^sub>E\<close> functional f is the exactly the join of all possible n-fold iterations of f over 
-\<open>\<bottom>\<^sub>f\<close>. It's guaranteed to exist if f is monotone.\<close>
-
-definition lfp\<^sub>S :: "((state\<^sub>V \<rightharpoonup> state\<^sub>V) \<Rightarrow> (state\<^sub>V \<rightharpoonup> state\<^sub>V)) \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
-  "lfp\<^sub>S f \<equiv> the (\<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True })"
 
 text \<open>Our denotiational equations are now fully compositional.\<close>
 
-primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>E \<rightharpoonup> state\<^sub>E" where
+primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
   "denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>
-    | \<bottom> \<Rightarrow> \<bottom>)"
-| "denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>"
+    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>\<sigma>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
+| "denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>\<sigma>"
 | "denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
-    \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | \<bottom> \<Rightarrow> \<bottom>)"
+    \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
+    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
 | "denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>)
-    | \<bottom> \<Rightarrow> \<bottom>)"
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>)
+    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
 | "denote\<^sub>S (While\<^sub>S e s) \<sigma> = 
     lfp\<^sub>S (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
-      \<langle> \<sigma>'' \<rangle> \<Rightarrow> f \<sigma>''
-      | \<bottom> \<Rightarrow> \<bottom>)
-    | _ \<Rightarrow> \<bottom>) \<sigma>"
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
+      \<langle> \<sigma>'' \<rangle>\<^sub>\<sigma> \<Rightarrow> f \<sigma>''
+      | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
+    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>) \<sigma>"
 
 text \<open>We have a proof obligation now, though: we have to prove that the denotation function really 
 _is_ monotone, so that the least fixed point construction in the while case is valid.\<close>
