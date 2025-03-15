@@ -35,7 +35,7 @@ subsection \<open>Why Denotational Semantics?\<close>
 
 text \<open>Of the three main approaches to programming language semantics, operational, denotational, and 
 axiomatic, the first is far and away the most popular. Its techniques scale well to any number of 
-language features (especially concurrency, which the latter two struggle badly with) and much modern
+language features (especially concurrency, which the latter two struggle with) and much modern
 programming language research is done using operational semantics (_Types and Programming 
 Languages_, for instance, or any number of Simon Peyton-Jones' papers on Haskell TODO). But as 
 theoretical construct, an operational semantics looks a lot like an interpreter, which the book 
