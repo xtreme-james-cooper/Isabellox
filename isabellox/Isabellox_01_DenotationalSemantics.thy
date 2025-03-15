@@ -26,9 +26,9 @@ shall see.\<close>
 
 text \<open>We will introduce denotational semantics with three small case studies: a simple expression 
 language, a simple statement language, and the untyped lambda-calculus. Lox has expressions, 
-statements, and first-class functions, so some of the effort will able to be reused in the full 
-language semantics. We will, however, subscript all our definitions with E, S, or \<Lambda>, to avoid
-polluting the theory namespace.\<close>
+statements, and first-class functions, so much of the effort will able to be reused in the full 
+language semantics. We will, however, subscript all the definitions specific to these languages to 
+avoid polluting the theory namespace.\<close>
 
 subsection \<open>Expressions\<close>
 
@@ -55,57 +55,59 @@ the function terminology as much as possible to reduce confusion, instead prefer
 computational "input" and "output".) For our language, the domain is small and simple: just exactly 
 the possible values of an expression.\<close>
 
-datatype value\<^sub>E = NumV\<^sub>E int | BoolV\<^sub>E bool | PairV\<^sub>E value\<^sub>E value\<^sub>E
+datatype value\<^sub>V = Num\<^sub>V int | Bool\<^sub>V bool | Pair\<^sub>V value\<^sub>V value\<^sub>V
 
 text \<open>In defining our semantic equations, We have the slight complication of determining what, say, 
 \<open>Fst\<^sub>E (NumConst\<^sub>E 0)\<close> means; in most languages this would produce an error of some sort. In 
 denotational semantics we represent that error by an extra sort of value, usually written \<bottom> (and 
 pronounced "bottom", not "error"). In our full semantics we will make a whole separate error domain 
 to cover all the different sorts of errors we can get (since they produce observable different 
-messages); for now, we simply represent the possibility of errors through a single extra constructor 
-added to the domain (and some pretty syntax).\<close>
+messages); for now, we simply represent the possibility of errors through the built-in option* type 
+(and some pretty syntax).\<close>
 
-datatype 'a partial = Defined (extract_val: 'a) ("\<langle> _ \<rangle>") | Undefined ("\<bottom>")
+text \<open>*Option is defined as \<open>datatype 'a option = Some 'a | None\<close>, the same as ML/OCaml and the same 
+(except for names) as Haskell's Maybe type. Isabelle also provides an abbreviation \<open>a \<rightharpoonup> b\<close> for 
+\<open>a \<Rightarrow> b option\<close>.\<close>
+
+abbreviation some_value\<^sub>V :: "value\<^sub>V \<Rightarrow> value\<^sub>V option" ("\<langle> _ \<rangle>") where "\<langle> a \<rangle> \<equiv> Some a"
+abbreviation bottom_value\<^sub>V :: "value\<^sub>V option" ("\<bottom>\<^sub>V") where "\<bottom>\<^sub>V \<equiv> None"
 
 text \<open>We also need a state (traditionally written \<sigma>, for state) to tell us the values of variables. 
 Since this never changes in evaluation of the expression, we can just pass it down directly to each 
-subexpression. We write values as \<nu> (a Greek "nu", but resembling a v for value). For brevity, we 
-also define some syntax for partial functions.\<close>
+subexpression. We write values as \<nu> (a Greek "nu", but resembling a v for value).\<close>
 
-type_synonym ('a, 'b) partial_fun = "'a \<Rightarrow> 'b partial" (infixr "\<hookrightarrow>" 0) 
-
-type_synonym state\<^sub>E = "string \<hookrightarrow> value\<^sub>E"
+type_synonym state\<^sub>V = "string \<Rightarrow> value\<^sub>V"
 
 text \<open>Now, the domain equations themselves.\<close>
 
-primrec denote\<^sub>E :: "expr\<^sub>E \<Rightarrow> state\<^sub>E \<hookrightarrow> value\<^sub>E" where
-  "denote\<^sub>E (NumConst\<^sub>E k) \<sigma> = \<langle> NumV\<^sub>E k \<rangle>"
+primrec denote\<^sub>E :: "expr\<^sub>E \<Rightarrow> state\<^sub>V \<rightharpoonup> value\<^sub>V" where
+  "denote\<^sub>E (NumConst\<^sub>E k) \<sigma> = \<langle> Num\<^sub>V k \<rangle>"
 | "denote\<^sub>E (Plus\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> NumV\<^sub>E k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> NumV\<^sub>E k\<^sub>2 \<rangle> \<Rightarrow> \<langle> NumV\<^sub>E (k\<^sub>1 + k\<^sub>2) \<rangle>
-      | _ \<Rightarrow> \<bottom>)
-    | _ \<Rightarrow> \<bottom>)"
+    \<langle> Num\<^sub>V k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
+      \<langle> Num\<^sub>V k\<^sub>2 \<rangle> \<Rightarrow> \<langle> Num\<^sub>V (k\<^sub>1 + k\<^sub>2) \<rangle>
+      | _ \<Rightarrow> \<bottom>\<^sub>V)
+    | _ \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Eq\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> NumV\<^sub>E k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> NumV\<^sub>E k\<^sub>2 \<rangle> \<Rightarrow> \<langle> BoolV\<^sub>E (k\<^sub>1 = k\<^sub>2) \<rangle>
-      | _ \<Rightarrow> \<bottom>)
-    | _ \<Rightarrow> \<bottom>)"
-| "denote\<^sub>E (BoolConst\<^sub>E b) \<sigma> = \<langle> BoolV\<^sub>E b \<rangle>"
+    \<langle> Num\<^sub>V k\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
+      \<langle> Num\<^sub>V k\<^sub>2 \<rangle> \<Rightarrow> \<langle> Bool\<^sub>V (k\<^sub>1 = k\<^sub>2) \<rangle>
+      | _ \<Rightarrow> \<bottom>\<^sub>V)
+    | _ \<Rightarrow> \<bottom>\<^sub>V)"
+| "denote\<^sub>E (BoolConst\<^sub>E b) \<sigma> = \<langle> Bool\<^sub>V b \<rangle>"
 | "denote\<^sub>E (IfThenElse\<^sub>E e\<^sub>1 e\<^sub>2 e\<^sub>3) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> if b then denote\<^sub>E e\<^sub>2 \<sigma> else denote\<^sub>E e\<^sub>3 \<sigma>
-    | _ \<Rightarrow> \<bottom>)"
+    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> if b then denote\<^sub>E e\<^sub>2 \<sigma> else denote\<^sub>E e\<^sub>3 \<sigma>
+    | _ \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Pair\<^sub>E e\<^sub>1 e\<^sub>2) \<sigma> = (case denote\<^sub>E e\<^sub>1 \<sigma> of
     \<langle> \<nu>\<^sub>1 \<rangle> \<Rightarrow> (case denote\<^sub>E e\<^sub>2 \<sigma> of
-      \<langle> \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> PairV\<^sub>E \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>
-      | \<bottom> \<Rightarrow> \<bottom>)
-    | \<bottom> \<Rightarrow> \<bottom>)"
+      \<langle> \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle>
+      | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Fst\<^sub>E e) \<sigma> = (case denote\<^sub>E e \<sigma> of
-    \<langle> PairV\<^sub>E \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>1 \<rangle>
-    | \<bottom> \<Rightarrow> \<bottom>)"
+    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>1 \<rangle>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
 | "denote\<^sub>E (Snd\<^sub>E e) \<sigma> = (case denote\<^sub>E e \<sigma> of
-    \<langle> PairV\<^sub>E \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>2 \<rangle>
-    | \<bottom> \<Rightarrow> \<bottom>)"
-| "denote\<^sub>E (Var\<^sub>E x) \<sigma> = \<sigma> x"
+    \<langle> Pair\<^sub>V \<nu>\<^sub>1 \<nu>\<^sub>2 \<rangle> \<Rightarrow> \<langle> \<nu>\<^sub>2 \<rangle>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)"
+| "denote\<^sub>E (Var\<^sub>E x) \<sigma> = \<langle> \<sigma> x \<rangle>"
 
 text \<open>So far, so straightforward. Our denotation looks almost exactly like a conventional 
 interpreter. (In a denotation in an actual computer-science paper, where space is at a premium, we 
@@ -126,45 +128,46 @@ datatype stmt\<^sub>S =
   | IfThenElse\<^sub>S expr\<^sub>E stmt\<^sub>S stmt\<^sub>S
   | While\<^sub>S expr\<^sub>E stmt\<^sub>S
 
-text \<open>We don't need a new base value domain for statements - our expression domain will do just 
-fine - but the meaning of a statement isn't a \<open>value\<^sub>E\<close>. Rather, a statement takes a state and then 
-produces a new state, updated by the process of running the statement on it. So our \<open>denote\<^sub>S\<close> 
-function might be expected to have type \<open>stmt\<^sub>S \<Rightarrow> state\<^sub>E \<hookrightarrow> state\<^sub>E\<close>, with errors in 
+text \<open>We don't need a new base value domain for statements - the same values we used for expressions 
+will do just fine - but the meaning of a statement isn't a \<open>value\<^sub>V\<close>. Rather, a statement takes a 
+state and then produces a new state, updated by the process of running the statement on it. So our 
+\<open>denote\<^sub>S\<close> function might be expected to have type \<open>stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V\<close>, with errors in 
 expressions (or non-booleans in statement conditionals) being represented by \<bottom>. If we recall that 
-\<open>state\<^sub>E\<close> is, itself, a function from strings to \<open>value\<^sub>E partial\<close>s, then the denotation of a statement 
+\<open>state\<^sub>V\<close> is, itself, a function from strings to \<open>value\<^sub>V options\<close>s, then the denotation of a statement 
 is a function from functions to functions: a _higher-order_ function or sometimes (for brevity) a 
 "functional". Higher-order functions will be used throughout our denotational semantics and, indeed, 
 the Lox source language: we will mostly reserve the word "functional" for describing higher-order 
 function _domains_ specifically.\<close>
 
-text \<open>We push ahead with our "interpreter-style" denotation for statements.\<close>
+text \<open>We push ahead with our "interpreter-style" denotation for statements. (\<open>f(x := y)\<close> is 
+Isabelle's syntax for function update: updating the state function, of course, being exactly what we
+need to do for assignments.)\<close>
 
-text \<open>\<open>primrec denote\<^sub>S :: stmt\<^sub>S \<Rightarrow> state\<^sub>E \<hookrightarrow> state\<^sub>E where
+text \<open>\<open>primrec denote\<^sub>S :: stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V where
   denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<sigma>(x \<mapsto> \<nu>) \<rangle>
-    | \<bottom> \<Rightarrow> \<bottom>)
+    \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
 | denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>
 | denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
     \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | \<bottom> \<Rightarrow> \<bottom>)
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
 | denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>
-    | _ \<Rightarrow> \<bottom>)
+    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>
+    | _ \<Rightarrow> \<bottom>\<^sub>V)
 | denote\<^sub>S (While\<^sub>S e s) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (case denote\<^sub>S s \<sigma> of
+    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> (case denote\<^sub>S s \<sigma> of
       \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S (While\<^sub>S e s) \<sigma>
-      | \<bottom> \<Rightarrow> \<bottom>)
-    | _ \<Rightarrow> \<bottom>)\<close>\<close>
+      | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V)
+    | _ \<Rightarrow> \<bottom>\<^sub>V)\<close>\<close>
 
-text \<open>Our "interpreter-style" definition works just fine for four out of the five cases. 
-Unfortunately, the final equation, for \<open>While\<^sub>S\<close>, isn't compositional: \<open>denote\<^sub>S (While\<^sub>S e s)\<close> isn't 
-defined purely in terms of \<open>denote\<^sub>E e\<close> and \<open>denote\<^sub>S s\<close>; it is also defined in terms of 
-\<open>denote\<^sub>S (While\<^sub>S e s)\<close> itself. The "obvious" equation for \<open>While\<^sub>S\<close> is non-compositional, which is 
-where compositionality starts to become a challenge. Isabelle won't even accept this definition; the
-potentially unbounded recursion would make its logic inconsistent, so it throws an error ("Could not 
-find lexicographic termination order"). Building a Turing-complete interpreter in Isabelle requires 
-either an explicit termination bound or more advanced, non-executable features like \<open>inductive\<close> 
-relation definitions.\<close>
+text \<open>This "definition" works just fine for four out of the five cases. Unfortunately, the final 
+equation, for \<open>While\<^sub>S\<close>, isn't compositional: \<open>denote\<^sub>S (While\<^sub>S e s)\<close> isn't defined purely in terms of 
+\<open>denote\<^sub>E e\<close> and \<open>denote\<^sub>S s\<close>; it is also defined in terms of \<open>denote\<^sub>S (While\<^sub>S e s)\<close> itself. The 
+"obvious" equation for \<open>While\<^sub>S\<close> is non-compositional, which is where compositionality starts to 
+become a challenge. Isabelle won't even accept this definition; the potentially unbounded recursion 
+would make its logic inconsistent, so it throws an error ("Could not find lexicographic termination 
+order"). Building a Turing-complete interpreter in Isabelle requires either an explicit termination 
+bound or more advanced, non-executable features like \<open>inductive\<close> relation definitions.\<close>
 
 text \<open>Producing a compositional definition for \<open>While\<^sub>S\<close> will solve both problems: it would be a 
 legitimate denotation, and Isabelle would accept it without trouble, since "compositional" recursion
@@ -185,17 +188,19 @@ text \<open>But we already know how to denote if, seqencing, and skip, so\<close
 text \<open>\<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma> \<equiv> 
   \<lbrakk> IF e THEN s ; WHILE e DO s ELSE SKIP \<rbrakk>\<^sub>S \<sigma> \<equiv> 
   (case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of 
-    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (if b then (case \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> of 
+    \<langle> Bool\<^sub>V b \<rangle> \<Rightarrow> (if b then (case \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> of 
       \<langle> \<sigma>' \<rangle> \<Rightarrow> \<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma>'
-    | \<bottom> \<Rightarrow> \<bottom>) else \<langle> \<sigma> \<rangle>)
-  | _ \<Rightarrow> \<bottom>)\<close>\<close>
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>V) else \<langle> \<sigma> \<rangle>)
+  | _ \<Rightarrow> \<bottom>\<^sub>V)\<close>\<close>
 text \<open>If we can somehow "solve for \<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S\<close>" in terms of the single-step unfolding, 
-\<open>(case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of Some (BoolV\<^sub>E b) \<Rightarrow> (if b then \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> else Some \<sigma>) | None \<Rightarrow> None)\<close>, we can 
+\<open>(case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of Some (Bool\<^sub>V b) \<Rightarrow> (if b then \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> else Some \<sigma>) | None \<Rightarrow> None)\<close>, we can 
 compositionally denote while statements. The trick is recognizing that any given terminating run of 
 the loop will only go through it a finite number of times before making \<open>\<lbrakk> e \<rbrakk>\<^sub>E \<sigma>\<close> false, after which 
 the single-step unfolding can't change the state anymore, even if we apply it more times. So the 
 loop is a fixed point of the single-step unfolding. But defining precisely what we mean by "fixed 
 point" will take a bit more work.\<close>
+
+subsubsection \<open>Domain Theory\<close>
 
 text \<open>We begin by formalizing the idea of one value being at least as defined as another*. 
 Specifically, \<bottom> is less defined than any \<langle> \<nu> \<rangle>, but with two distinct defined values neither is more 
@@ -203,39 +208,131 @@ or less defined than the other. (In domain theory this is referred to as a "flat
 there is no interesting structure to the underlying values.)\<close>
 
 text \<open>*One of Isabelle's marquee uses being programming language semantics, everything we will do 
-here is already formalized in the standard library. We do it ourselves anyways for tutorial 
-purposes.\<close>
+in this section is already formalized in the standard library. We do it ourselves anyways for 
+tutorial purposes.\<close>
 
-fun lte_partial :: "'a partial \<Rightarrow> 'a partial \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>p" 50) where
-  "\<bottom> \<sqsubseteq>\<^sub>p \<nu>\<^sub>2 = True"
-| "\<langle> \<nu>\<^sub>1 \<rangle> \<sqsubseteq>\<^sub>p \<bottom> = False"
-| "\<langle> \<nu>\<^sub>1 \<rangle> \<sqsubseteq>\<^sub>p \<langle> \<nu>\<^sub>2 \<rangle> = (\<nu>\<^sub>1 = \<nu>\<^sub>2)"
+fun lte_partial :: "'a option \<Rightarrow> 'a option \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>p" 50) where
+  "None \<sqsubseteq>\<^sub>p a\<^sub>2 = True"
+| "Some a\<^sub>1 \<sqsubseteq>\<^sub>p None = False"
+| "Some a\<^sub>1 \<sqsubseteq>\<^sub>p Some a\<^sub>2 = (a\<^sub>1 = a\<^sub>2)"
 
-lemma value_below_bottom [simp]: "\<nu> \<sqsubseteq>\<^sub>p \<bottom> = (\<nu> = \<bottom>)"
-  by (induction \<nu>) simp_all
+lemma value_below_bottom [simp]: "a \<sqsubseteq>\<^sub>p None = (a = None)"
+  by (induction a) simp_all
 
-text \<open>This ordering is a _partial_ order: that is, the relation is reflexive, transitive, and 
-antisymmetric, as proven below. Most regular orderings you may have encountered (\<le> on numbers, for 
-instance) have these properties and so are also partial orders. \<le> is also a _total_ ordering, where 
-any two members are either equal, or one is greater than the other. Our ordering is not: for 
-instance, we treat the values \<open>\<langle> 3 \<rangle>\<close> and \<open>\<langle> 5 \<rangle>\<close> as simply incomparable, because their defined 
-values are different.\<close>
+lemma defined_below_value [simp]: "Some a \<sqsubseteq>\<^sub>p b = (b = Some a)"
+  by (induction b) auto
 
-lemma lte_partial_reflexive [simp]: "\<nu> \<sqsubseteq>\<^sub>p \<nu>"
-  by (induction \<nu>) simp_all
+text \<open>We now need to bring in some definitions from order theory. This ordering is a _partial_ 
+order: that is, the relation is reflexive, transitive, and antisymmetric, as proven below. Most 
+regular orderings you may have encountered (\<le> on numbers, for instance) have these properties and 
+so are also partial orders. \<le> is also a _total_ ordering, where any two members are either equal, 
+or one is greater than the other. Our ordering is not: for instance, we treat the values \<open>\<langle> 3 \<rangle>\<close> and 
+\<open>\<langle> 5 \<rangle>\<close> as simply incomparable, because their defined values are different.\<close>
 
-lemma lte_partial_antisymmetric [dest, consumes 2]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>p \<nu>\<^sub>2 \<Longrightarrow> \<nu>\<^sub>2 \<sqsubseteq>\<^sub>p \<nu>\<^sub>1 \<Longrightarrow> \<nu>\<^sub>1 = \<nu>\<^sub>2"
-  by (induction \<nu>\<^sub>1 \<nu>\<^sub>2 rule: lte_partial.induct) simp_all
+definition is_partial_order :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> bool" where 
+  "is_partial_order ord \<equiv> 
+    (\<forall>a. ord a a \<and> (\<forall>b. ord a b \<longrightarrow> ord b a \<longrightarrow> a = b) \<and> (\<forall>b c. ord a b \<longrightarrow> ord b c \<longrightarrow> ord a c))"
 
-lemma lte_partial_transitive [elim]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>p \<nu>\<^sub>2 \<Longrightarrow> \<nu>\<^sub>2 \<sqsubseteq>\<^sub>p \<nu>\<^sub>3 \<Longrightarrow> \<nu>\<^sub>1 \<sqsubseteq>\<^sub>p \<nu>\<^sub>3"
-  by (induction \<nu>\<^sub>1 \<nu>\<^sub>2 rule: lte_partial.induct) simp_all
+lemma lte_partial_reflexive [simp]: "a \<sqsubseteq>\<^sub>p a"
+  by (induction a) simp_all
+
+lemma lte_partial_antisymmetric [dest, consumes 2]: "a\<^sub>1 \<sqsubseteq>\<^sub>p a\<^sub>2 \<Longrightarrow> a\<^sub>2 \<sqsubseteq>\<^sub>p a\<^sub>1 \<Longrightarrow> a\<^sub>1 = a\<^sub>2"
+  by (induction a\<^sub>1 a\<^sub>2 rule: lte_partial.induct) simp_all
+
+lemma lte_partial_transitive [elim]: "a\<^sub>1 \<sqsubseteq>\<^sub>p a\<^sub>2 \<Longrightarrow> a\<^sub>2 \<sqsubseteq>\<^sub>p a\<^sub>3 \<Longrightarrow> a\<^sub>1 \<sqsubseteq>\<^sub>p a\<^sub>3"
+  by (induction a\<^sub>1 a\<^sub>2 rule: lte_partial.induct) simp_all
+
+lemma lte_partial_is_partial_order [simp]: "is_partial_order (\<sqsubseteq>\<^sub>p)"
+  by (auto simp add: is_partial_order_def)
+
+text \<open>Because it is merely a partial order, there's no guarantee that any given set of values are 
+all mutually comparable. Sets that _do_ have this property are called "chains" (because, using 
+antisymmetry and transitivity, they can be arranged into a single ordered chain of values). We 
+write this definition with respect to a generic ordering, so we can reuse it later.\<close>
+
+definition is_chain :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a set \<Rightarrow> bool" where
+  "is_chain ord as \<equiv> (\<forall>a \<in> as. \<forall>b \<in> as. ord a b \<or> ord b a)"
+
+text \<open>Since a chain is totally-ordered, we can also define the least upper bound of a chain. This is 
+analogous to the least upper bound on real numbers (indeed, using the ordering \<open>\<le>\<close>, it's the same 
+property): it is the least value at least as great as every member of the set. Just as with real 
+numbers, it may or may not actually be a member of the set. (Well, for our partial values, it always 
+will be, because the domain is flat and so a chain can contain at most two members, \<open>\<bottom>\<^sub>v\<close> and \<open>\<langle> \<nu> \<rangle>\<close> 
+for some \<nu>; but in general it might not be a member. We will see an explicit example where it isn't 
+a little later in this section.)\<close>
+
+definition is_upper_bound :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a set \<Rightarrow> 'a \<Rightarrow> bool" where
+  "is_upper_bound ord as a \<equiv> (\<forall>b \<in> as. ord b a)"
+
+definition is_least_upper_bound :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a set \<Rightarrow> 'a \<Rightarrow> bool" where
+  "is_least_upper_bound ord as a \<equiv> 
+    (is_upper_bound ord as a \<and> (\<forall>b. is_upper_bound ord as b \<longrightarrow> ord a b))"
+
+text \<open>If every chain has a least upper bound, then an ordering has a stronger property than merely 
+being a partial order: it is a _chain-complete_ partial order ("ccpo"). Our definedness ordering is 
+chain-complete.\<close>
+
+definition is_ccpo :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> bool" where
+  "is_ccpo ord \<equiv> 
+    (is_partial_order ord \<and> (\<forall>as. is_chain ord as \<longrightarrow> (\<exists>a. is_least_upper_bound ord as a)))"
+
+text \<open>Proving that our ordering is chain-complete is the first theorem we've had that doesn't follow 
+more or less immediately from the definitions. We have to actually find the least upper bound: once 
+we've done that, proving it has the required properties is simple calculation. Fortunately, for this
+ordering finding the least upper bound is also straightforward, since as mentioned above, the chain 
+can be at most two objects long; so the "least upper bound" is just the most-defined element, and 
+_any_ defined value will work, because there can be at most one of them. The operation to get the 
+least upper bound of a chain in a ccpo is usually called "join" and is written \<squnion>. The join of the
+empty set - trivially a chain - is just \<bottom>: we can see that any ccpo must have a least value for 
+exactly this case.\<close>
+
+definition join_partial :: "'a option set \<Rightarrow> 'a option" ("\<Squnion>\<^sub>p") where
+  "\<Squnion>\<^sub>p as \<equiv> (if \<exists>a. Some a \<in> as then SOME a. a \<in> as \<and> a \<noteq> None else None)"
+
+lemma join_partial_is_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>p) as \<Longrightarrow> is_upper_bound (\<sqsubseteq>\<^sub>p) as (\<Squnion>\<^sub>p as)"
+proof (cases "\<exists>a. Some a \<in> as")
+  case True
+  let ?j = "SOME a. a \<in> as \<and> a \<noteq> None"
+  from True have "?j \<in> as \<and> ?j \<noteq> None" 
+    by (metis (mono_tags, lifting) option.distinct(1) some_eq_ex)
+  then obtain a where A: "Some a \<in> as \<and> ?j = Some a" by auto 
+  assume "is_chain (\<sqsubseteq>\<^sub>p) as" 
+  with A have "\<And>b. b \<in> as \<Longrightarrow> Some a \<sqsubseteq>\<^sub>p b \<or> b \<sqsubseteq>\<^sub>p Some a" by (unfold is_chain_def) blast
+  hence "\<And>b. b \<in> as \<Longrightarrow> b \<sqsubseteq>\<^sub>p Some a" by fastforce
+  with True A show ?thesis by (simp add: is_upper_bound_def join_partial_def)
+next
+  case False
+  moreover hence "\<And>b. b \<in> as \<Longrightarrow> b = None" by (metis image_iff notin_range_Some)
+  ultimately show ?thesis by (simp add: is_upper_bound_def join_partial_def)
+qed
+
+lemma join_partial_is_least_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>p) as \<Longrightarrow> 
+  is_least_upper_bound (\<sqsubseteq>\<^sub>p) as (\<Squnion>\<^sub>p as)"
+proof (cases "\<exists>a. Some a \<in> as")
+  case True
+  let ?j = "SOME a. a \<in> as \<and> a \<noteq> None"
+  from True have "?j \<in> as \<and> ?j \<noteq> None" 
+    by (metis (mono_tags, lifting) option.distinct(1) some_eq_ex)
+  then obtain a where "Some a \<in> as \<and> ?j = Some a" by auto 
+  moreover hence "\<And>b. (\<And>c. c \<in> as \<Longrightarrow> c \<sqsubseteq>\<^sub>p b) \<Longrightarrow> b = Some a" by fastforce
+  ultimately have "\<And>b. is_upper_bound (\<sqsubseteq>\<^sub>p) as b \<Longrightarrow> (\<sqsubseteq>\<^sub>p) (\<Squnion>\<^sub>p as) b" 
+    by (simp add: join_partial_def is_upper_bound_def)
+  moreover assume "is_chain (\<sqsubseteq>\<^sub>p) as" 
+  ultimately show ?thesis by (simp add: is_least_upper_bound_def)
+next
+  case False
+  moreover hence "is_upper_bound (\<sqsubseteq>\<^sub>p) as None" using is_upper_bound_def not_None_eq by fastforce
+  ultimately show ?thesis by (simp add: is_least_upper_bound_def join_partial_def)
+qed
+
+lemma chain_complete_partial [simp]: "is_ccpo (\<sqsubseteq>\<^sub>p)"
+  by (metis is_ccpo_def join_partial_is_least_upper_bound lte_partial_is_partial_order)
 
 text \<open>We then extend the definedness ordering to partial functions. A function g is at least as 
 defined as a function f in exactly the case that for each possible input, g's output is at least as 
-defined as f's. We define the ordering generically over any 'a and 'b because we will make use of it 
-both on \<open>state\<^sub>E\<close>s and \<open>state\<^sub>E \<Rightarrow> state\<^sub>E partial\<close> denotations.\<close>
+defined as f's.\<close>
 
-definition lte_func :: "('a \<hookrightarrow> 'b) \<Rightarrow> ('a \<hookrightarrow> 'b) \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>f" 50) where
+definition lte_func :: "('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b) \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>f" 50) where
   "f \<sqsubseteq>\<^sub>f g \<equiv> (\<forall>a. f a \<sqsubseteq>\<^sub>p g a)"
 
 text \<open>This ordering is also a partial order: the properties carry over nicely from the underlying 
@@ -250,12 +347,76 @@ lemma lte_func_antisymmetric [dest, consumes 2]: "f \<sqsubseteq>\<^sub>f g \<Lo
 lemma lte_func_transitive [elim]: "f \<sqsubseteq>\<^sub>f g \<Longrightarrow> g \<sqsubseteq>\<^sub>f h \<Longrightarrow> f \<sqsubseteq>\<^sub>f h"
   by (simp add: lte_func_def) fastforce
 
-text \<open>Our ordering has a unique least element, \<open>\<bottom>\<^sub>f\<close>, which is simply the function undefined 
-everywhere. (Any partial order that has _a_ least element has a _unique_ least element, in fact; we
-shall not prove that in its full generality here.)\<close>
+lemma lte_func_is_partial_order [simp]: "is_partial_order (\<sqsubseteq>\<^sub>f)"
+  by (auto simp add: is_partial_order_def)
 
-definition bottom_fun :: "'a \<hookrightarrow> 'b" ("\<bottom>\<^sub>f") where
-  "\<bottom>\<^sub>f \<equiv> (\<lambda>a. \<bottom>)"
+text \<open>We also want to prove that it's a ccpo. This is a little trickier than the last time, because 
+the structure of the domain is more complex. Consider the set 
+\<open>FS \<equiv> { \<lambda>x. if x < n then Some x else None | n. True }\<close>, for instance; that is, the set of functions 
+that behave as the identity function below some n and are undefined above it. This is a chain, 
+because for any two members \<open>f\<^sub>n\<close> and \<open>f\<^sub>m\<close> of FS, the one is less defined than the other in exactly 
+the case that n \<le> m; and since \<le> is a total ordering, so is \<open>\<sqsubseteq>\<^sub>f\<close> restricted to FS. But the least 
+upper bound is not within FS: it should be easy to satisfy yourself that \<open>\<lambda>x. x\<close> is the least upper 
+bound, but each member is defined only on a finite number of inputs, so it cannot be a member of 
+FS. But for any _given_ input n, there is a member \<open>f\<^sub>n\<^sub>+\<^sub>1\<close> of FS for which that input is defined. 
+(Actually, many such members, but one is enough, since they all must agree on the output.)\<close>
+
+text \<open>Generalizing, the way we produce a join on function sets, then, is to map over all the 
+possible inputs and, in each case, take the join of all the functions applied to that input. This is 
+always more defined than any given set member; but it invents no values for inputs that have _no_ 
+definition in the set, so it is minimal.\<close>
+
+definition join_func :: "('a \<rightharpoonup> 'b) set \<Rightarrow> ('a \<rightharpoonup> 'b)" ("\<Squnion>\<^sub>f") where
+  "\<Squnion>\<^sub>f fs \<equiv> (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` fs))"
+
+lemma join_func_is_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>f) fs \<Longrightarrow> is_upper_bound (\<sqsubseteq>\<^sub>f) fs (\<Squnion>\<^sub>f fs)"
+proof (unfold is_chain_def is_upper_bound_def join_func_def lte_func_def)
+  assume "\<forall>f \<in> fs. \<forall>g \<in> fs. (\<forall>a. f a \<sqsubseteq>\<^sub>p g a) \<or> (\<forall>a. g a \<sqsubseteq>\<^sub>p f a)"
+  hence "\<And>a b c. b \<in> ((\<lambda>f. f a) ` fs) \<Longrightarrow> c \<in> ((\<lambda>f. f a) ` fs) \<Longrightarrow> b \<sqsubseteq>\<^sub>p c \<or> c \<sqsubseteq>\<^sub>p b" 
+    by (auto simp add: image_iff)
+  hence "\<And>a. is_upper_bound (\<sqsubseteq>\<^sub>p) ((\<lambda>f. f a) ` fs) (\<Squnion>\<^sub>p ((\<lambda>f. f a) ` fs))" 
+    by (simp add: is_chain_def)
+  thus "\<forall>f \<in> fs. \<forall>a. f a \<sqsubseteq>\<^sub>p \<Squnion>\<^sub>p ((\<lambda>f. f a) ` fs)" by (simp add: is_upper_bound_def)
+qed
+
+lemma join_func_is_least_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>f) fs \<Longrightarrow> 
+  is_least_upper_bound (\<sqsubseteq>\<^sub>f) fs (\<Squnion>\<^sub>f fs)"
+proof -
+  assume C: "is_chain (\<sqsubseteq>\<^sub>f) fs"
+  hence "\<And>a. is_chain (\<sqsubseteq>\<^sub>p) ((\<lambda>f. f a) ` fs)" by (auto simp add: is_chain_def lte_func_def)
+  hence "\<And>a. is_least_upper_bound (\<sqsubseteq>\<^sub>p) ((\<lambda>f. f a) ` fs) (\<Squnion>\<^sub>p ((\<lambda>f. f a) ` fs))" by simp
+  hence "\<And>f. is_upper_bound (\<sqsubseteq>\<^sub>f) fs f \<Longrightarrow> \<Squnion>\<^sub>f fs \<sqsubseteq>\<^sub>f f" 
+    by (simp add: is_least_upper_bound_def is_upper_bound_def join_func_def lte_func_def)
+  with C show ?thesis by (simp add: is_least_upper_bound_def)
+qed
+
+lemma lte_func_chain_complete\<^sub>F [simp]: "is_ccpo (\<sqsubseteq>\<^sub>f)" 
+  by (metis is_ccpo_def join_func_is_least_upper_bound lte_func_is_partial_order)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+text \<open>Our ordering has a unique least element, \<open>\<bottom>\<^sub>f\<close>, which is simply the function undefined 
+everywhere.\<close>
+
+definition bottom_fun :: "'a \<rightharpoonup> 'b" ("\<bottom>\<^sub>f") where
+  "\<bottom>\<^sub>f \<equiv> (\<lambda>a. None)"
 
 lemma bottom_is_least_element [simp]: "\<bottom>\<^sub>f \<sqsubseteq>\<^sub>f f"
   by (simp add: bottom_fun_def lte_func_def)
@@ -270,97 +431,66 @@ those - we want the one that doesn't return any state at all for any input state
 loop is non-terminating; and that is exactly what we have defined as the _least_ element, under 
 \<open>\<sqsubseteq>\<^sub>f\<close>, of the set of possible \<open>state\<^sub>E \<rightharpoonup> state\<^sub>E\<close> functionals. To take another example, 
 \<open>WHILE x \<noteq> 0 DO x := x - 1\<close> is slightly more defined - any fixed point _must_ set x to 0 if x was 
-initially positive. But if x was negative, any output state works. We again want the least-defined 
-of all these (slightly restricted) functionals; that is, 
-\<open>\<sigma> \<mapsto> if \<sigma> x \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom>\<close>.\<close>
+initially positive, and leave other variable unchanged. But if x was negative, any output state 
+again works. We again want the least-defined of all these (slightly restricted) functionals; that 
+is, \<open>\<sigma> \<mapsto> if \<sigma> x \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom>\<close>.\<close>
 
-text \<open>We now define the join of two partial functions: the least-defined function that is more 
-defined than either of them. This is itself a partial operation, because (for instance) 
-\<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> 3)\<close> and \<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> True)\<close> are incomparable; the two must agree on all 
-mutually-defined inputs to have a join.\<close>
-
-definition join_func :: "('a \<hookrightarrow> 'b) \<Rightarrow> ('a \<hookrightarrow> 'b) \<hookrightarrow> ('a \<hookrightarrow> 'b)" (infix "\<squnion>\<^sub>f" 60) where
-  "f \<squnion>\<^sub>f g \<equiv> (
-    if \<forall>a. f a \<sqsubseteq>\<^sub>p g a \<or> g a \<sqsubseteq>\<^sub>p f a 
-    then \<langle> \<lambda>a. case f a of \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<nu> \<rangle> | \<bottom> \<Rightarrow> g a \<rangle> 
-    else \<bottom>)"
-
-lemma join_is_join [simp]: "f \<squnion>\<^sub>f g = \<langle> h \<rangle> \<Longrightarrow> f \<sqsubseteq>\<^sub>f h \<and> g \<sqsubseteq>\<^sub>f h"
-  by (auto simp add: join_func_def lte_func_def map_add_def split: if_splits partial.splits) 
-     (metis lte_partial.simps(1) lte_partial.simps(3) partial.exhaust)
-
-lemma join_is_least_join [simp]: "f \<squnion>\<^sub>f g = \<langle> h \<rangle> \<Longrightarrow> f \<sqsubseteq>\<^sub>f k \<Longrightarrow> g \<sqsubseteq>\<^sub>f k \<Longrightarrow> h \<sqsubseteq>\<^sub>f k"
-  by (auto simp add: join_func_def lte_func_def split: if_splits partial.splits) metis
-
-text \<open>We can extend this binary join to a join over _sets_ of functions. If, for every possible 
-input a, there is some output b, so that every f in the set either is undefined on a or has output b 
-for a - that is, the fs may have different defined inputs but any two agree on any commonly-defined 
-inputs - then the join exists and is the same as the union of all the function graphs.\<close>
-
-definition join_set_func :: "('a \<hookrightarrow> 'b) set \<hookrightarrow> ('a \<hookrightarrow> 'b)" ("\<Squnion>\<^sub>f") where
-  "\<Squnion>\<^sub>f fs \<equiv> (
-    if \<forall>a. \<exists>b. \<forall>f \<in> fs. f a \<sqsubseteq>\<^sub>p b
-    then \<langle> \<lambda>a. if \<exists>f b. f \<in> fs \<and> f a = \<langle> b \<rangle> then \<langle> SOME b. \<exists>f \<in> fs. f a = \<langle> b \<rangle> \<rangle> else \<bottom> \<rangle>
-    else \<bottom>)"
-
-lemma join_set_is_join [simp]: "\<Squnion>\<^sub>f fs = \<langle> f \<rangle> \<Longrightarrow> \<forall>g \<in> fs. g \<sqsubseteq>\<^sub>f f"
-  by simp
-
-lemma join_set_is_least_join [simp]: "\<Squnion>\<^sub>f fs = \<langle> f \<rangle> \<Longrightarrow> \<forall>g \<in> fs. g \<sqsubseteq>\<^sub>f h \<Longrightarrow> f \<sqsubseteq>\<^sub>f h"
-  by simp
-
-definition join_set_func' :: "('a \<hookrightarrow> 'b) partial set \<hookrightarrow> ('a \<hookrightarrow> 'b)" ("\<Squnion>\<^sub>f\<^sub>p") where
-  "\<Squnion>\<^sub>f\<^sub>p fs \<equiv> \<Squnion>\<^sub>f (extract_val ` (fs - {\<bottom>}))"
-
-text \<open>The n-fold iteration of a partial functional is just the functional applied n times, aborting 
-on \<bottom>.\<close>
-
-primrec iterate :: "('a \<hookrightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a \<hookrightarrow> 'a" where
-  "iterate f 0 a = \<langle> a \<rangle>"
-| "iterate f (Suc n) a = (case f a of
-    \<langle> b \<rangle> \<Rightarrow> iterate f n b
-    | \<bottom> \<Rightarrow> \<bottom>)"
+text \<open>We now define the join of a set of functions: the least-defined function that is more defined 
+than any of them. This is itself a partial operation, because (for instance) \<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> 3)\<close> and 
+\<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> True)\<close> are incomparable; the functions must agree on any defined inputs to have a 
+join. The join itself is the same as the union of all the function graphs; .\<close>
 
 text \<open>We need one more property of functionals: monotonicity. This means that, if one input is more
-defined than another, than the output must also be more defined.\<close>
+defined than another, then the output must also be more defined.\<close>
 
-definition monotone :: "(('a \<hookrightarrow> 'b) \<hookrightarrow> ('a \<hookrightarrow> 'b)) \<Rightarrow> bool" where
-  "monotone f \<equiv> (\<forall>g h. g \<sqsubseteq>\<^sub>f h \<longrightarrow> (case f g of \<bottom> \<Rightarrow> True | \<langle> k \<rangle> \<Rightarrow> \<exists>m. f h = \<langle> m \<rangle> \<and> k \<sqsubseteq>\<^sub>f m))"
+definition monotone :: "(('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b)) \<Rightarrow> bool" where
+  "monotone f \<equiv> (\<forall>g h. g \<sqsubseteq>\<^sub>f h \<longrightarrow> f g \<sqsubseteq>\<^sub>f f h)"
 
 text \<open>The key property about monotonicity is that, if the functional f is monotone, than the set of 
 n-fold iterations of f on \<open>\<bottom>\<^sub>f\<close> has a join. Because f is monotone, if \<open>f\<^sup>n \<bottom>\<^sub>f a = \<langle> b \<rangle>\<close> for any a, 
 n, and b, it will remain b for all m > n too, so the join is well-defined.\<close>
 
 theorem monotone_functional_has_join [simp]: "monotone f \<Longrightarrow> 
-    \<exists>f'. \<Squnion>\<^sub>f\<^sub>p { iterate f n \<bottom>\<^sub>f | n. True } = \<langle> f' \<rangle>"
+    \<exists>f'. \<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True } = \<langle> f' \<rangle>"
   by simp
 
 text \<open>With these utilities we can now define the fixed point we want. The least fixed point of a 
-monotone \<open>state\<^sub>E \<hookrightarrow> state\<^sub>E\<close> functional f is the exactly the join of all possible n-fold iterations 
-of f over \<open>\<bottom>\<^sub>f\<close>.\<close>
+\<open>state\<^sub>E \<hookrightarrow> state\<^sub>E\<close> functional f is the exactly the join of all possible n-fold iterations of f over 
+\<open>\<bottom>\<^sub>f\<close>. It's guaranteed to exist if f is monotone.\<close>
 
-definition lfp\<^sub>S :: "(state\<^sub>E \<hookrightarrow> state\<^sub>E) \<Rightarrow> state\<^sub>E \<hookrightarrow> state\<^sub>E" where
-  "lfp\<^sub>S f \<equiv> extract_val (\<Squnion>\<^sub>f\<^sub>p { iterate f n \<bottom>\<^sub>f | n. True })"
+definition lfp\<^sub>S :: "((state\<^sub>V \<rightharpoonup> state\<^sub>V) \<Rightarrow> (state\<^sub>V \<rightharpoonup> state\<^sub>V)) \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
+  "lfp\<^sub>S f \<equiv> the (\<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True })"
 
-primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>E \<hookrightarrow> state\<^sub>E" where
+text \<open>Our denotiational equations are now fully compositional.\<close>
+
+primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>E \<rightharpoonup> state\<^sub>E" where
   "denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-      Some \<nu> \<Rightarrow> Some (\<sigma>(x \<mapsto> \<nu>))
-    | None \<Rightarrow> None)"
-| "denote\<^sub>S Skip\<^sub>S \<sigma> = Some \<sigma>"
+    \<langle> \<nu> \<rangle> \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>
+    | \<bottom> \<Rightarrow> \<bottom>)"
+| "denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>"
 | "denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
-      Some \<sigma>' \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | None \<Rightarrow> None)"
+    \<langle> \<sigma>' \<rangle> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
+    | \<bottom> \<Rightarrow> \<bottom>)"
 | "denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-      Some (BoolV\<^sub>E b) \<Rightarrow> (if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>)
-    | None \<Rightarrow> None)"
+    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>)
+    | \<bottom> \<Rightarrow> \<bottom>)"
 | "denote\<^sub>S (While\<^sub>S e s) \<sigma> = 
-    lfp\<^sub>S (\<lambda>\<sigma>'. case denote\<^sub>E e \<sigma>' of Some (BoolV\<^sub>E b) \<Rightarrow> denote\<^sub>S s \<sigma>' | _ \<Rightarrow> None) \<sigma>"
+    lfp\<^sub>S (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
+    \<langle> BoolV\<^sub>E b \<rangle> \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
+      \<langle> \<sigma>'' \<rangle> \<Rightarrow> f \<sigma>''
+      | \<bottom> \<Rightarrow> \<bottom>)
+    | _ \<Rightarrow> \<bottom>) \<sigma>"
+
+text \<open>We have a proof obligation now, though: we have to prove that the denotation function really 
+_is_ monotone, so that the least fixed point construction in the while case is valid.\<close>
+
+theorem denote\<^sub>S_monotone [simp]: "monotone (denote\<^sub>S s)"
 
 text \<open>We can now show that our tiny example program from above has the intended semantics.\<close>
 
 lemma while_language_example: 
   "denote\<^sub>S (While\<^sub>S (Eq\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E 0)) (Assign\<^sub>S x (Plus\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E (-1))))) \<sigma> =
-    (case \<sigma> x of NumV\<^sub>E k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom> | _ \<Rightarrow> \<bottom>)"
-  by simp
+    (case \<sigma> x of NumV\<^sub>E k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x := NumV\<^sub>E 0) \<rangle> else \<bottom> | _ \<Rightarrow> \<bottom>)"
+  apply (simp add: lfp\<^sub>S_def split: value\<^sub>E.splits)
 
 end
