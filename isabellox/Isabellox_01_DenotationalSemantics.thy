@@ -305,7 +305,10 @@ relatively simple calculation. The operation to get the least upper bound of a c
 usually called "join" and is written \<squnion>. Fortunately, we can define a join where the join of \<emptyset> or {\<bottom>} 
 is \<bottom>, and for nonempty sets, just takes any defined value. This works since, as mentioned above, a 
 chain in a flat domain can be at most two objects long; so the "least upper bound" is just the 
-most-defined element, and _any_ defined value will work, because there can be at most one of them.\<close>
+most-defined element, and _any_ defined value will work, because there can be at most one of them.
+(The \<open>SOME x. p x\<close> binder is Isabelle's notation for "any item that satisfies p". We are then 
+obliged to replicate our reasoning above to show that there really is such an element, and it 
+doesn't matter which, when we prove facts about the partial join.)\<close>
 
 definition join_partial :: "'a option set \<Rightarrow> 'a option" ("\<Squnion>\<^sub>p") where
   "\<Squnion>\<^sub>p as \<equiv> (if \<exists>a. Some a \<in> as then Some (SOME a. Some a \<in> as) else None)"
@@ -423,11 +426,27 @@ qed
 lemma lte_func_chain_complete\<^sub>F [simp]: "is_ccpo (\<sqsubseteq>\<^sub>f)" 
   by (metis is_ccpo_def join_func_is_least_upper_bound lte_func_is_partial_order)
 
-text \<open>We need one more property of functionals: monotonicity. This means that, if one input is more
-defined than another, then the output must also be more defined.\<close>
+text \<open>We need two more properties of functionals: monotonicity and continuity. Monotonicity means 
+that, if one input is more defined than another, then the output must also be more defined.\<close>
 
-definition monotone :: "(('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b)) \<Rightarrow> bool" where
-  "monotone f \<equiv> (\<forall>g h. g \<sqsubseteq>\<^sub>f h \<longrightarrow> f g \<sqsubseteq>\<^sub>f f h)"
+definition is_monotone :: "(('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b)) \<Rightarrow> bool" where
+  "is_monotone f \<equiv> (\<forall>g h. g \<sqsubseteq>\<^sub>f h \<longrightarrow> f g \<sqsubseteq>\<^sub>f f h)"
+
+lemma iterated_monotone [simp]: "is_monotone f \<Longrightarrow> g \<sqsubseteq>\<^sub>f h \<longrightarrow> (f ^^ n) g \<sqsubseteq>\<^sub>f (f ^^ n) h"
+  by (induction n) (simp_all add: is_monotone_def)
+
+lemma monotone_more_iterations [simp]: "is_monotone f \<Longrightarrow> (f ^^ n) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ (n + m)) \<bottom>\<^sub>f"
+  by (induction m) (auto simp add: funpow_Suc_right simp del: funpow.simps(2))
+
+text \<open>Continuity is not quite the same thing as function continuity in calculus, but there's a 
+definite analogy. In calculus, a function is continuous at a point if performing the function 
+commutes with taking a limit: \<open>lim\<^sub>x\<^sub>\<rightarrow>\<^sub>a f(x) = f (lim\<^sub>x\<^sub>\<rightarrow>\<^sub>a x) = f a\<close>. In domain theory, a function is 
+continuous on a chain if performing the function commutes with taking the least upper bound: 
+\<open>\<Squnion> (f ` as) = f (\<Squnion> as)\<close>. Just as with calculus, we immediately extend this to calling the function 
+"continuous" in general if it is continuous on all chains.\<close>
+
+definition is_continuous :: "(('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b)) \<Rightarrow> bool" where
+  "is_continuous f = (is_monotone f \<and> (\<forall>as. \<Squnion>\<^sub>f (f ` as) = f (\<Squnion>\<^sub>f as)))"
 
 subsubsection \<open>While, continued\<close>
 
@@ -454,15 +473,9 @@ text \<open>Join is only meaningful over chains, so we need to prove that \<open
 chain. Unfortunately, it isn't, at least not generally speaking. But monotonicity turns out to be 
 exactly what we need: as long as f is monotone, then the n-fold iterations form a chain.\<close>
 
-lemma iterated_monotone [simp]: "monotone f \<Longrightarrow> g \<sqsubseteq>\<^sub>f h \<longrightarrow> (f ^^ n) g \<sqsubseteq>\<^sub>f (f ^^ n) h"
-  by (induction n) (simp_all add: monotone_def)
-
-lemma monotone_more_iterations [simp]: "monotone f \<Longrightarrow> (f ^^ n) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ (n + m)) \<bottom>\<^sub>f"
-  by (induction m) (auto simp add: funpow_Suc_right simp del: funpow.simps(2))
-
-lemma iterate_is_chain [simp]: "monotone f \<Longrightarrow> is_chain (\<sqsubseteq>\<^sub>f) { (f ^^ n) \<bottom>\<^sub>f | n. True }"
+lemma iterate_is_chain [simp]: "is_monotone f \<Longrightarrow> is_chain (\<sqsubseteq>\<^sub>f) { (f ^^ n) \<bottom>\<^sub>f | n. True }"
 proof (unfold is_chain_def)
-  assume M: "monotone f"
+  assume M: "is_monotone f"
   have "\<And>n m. (f ^^ n) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ m) \<bottom>\<^sub>f \<or> (f ^^ m) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ n) \<bottom>\<^sub>f" 
   proof -
     fix n m :: nat
@@ -470,6 +483,33 @@ proof (unfold is_chain_def)
     with M show "?thesis n m" by auto
   qed
   thus "\<forall>a \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. \<forall>b \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. a \<sqsubseteq>\<^sub>f b \<or> b \<sqsubseteq>\<^sub>f a" by auto
+qed
+
+text \<open>Continuity makes it possible to prove that the \<open>lfp\<^sub>S\<close> function really defines a fixed point.\<close>
+
+lemma lfp_is_fixed_point [simp]: "is_continuous f \<Longrightarrow> lfp\<^sub>S f = f (lfp\<^sub>S f)"
+  apply (simp add: lfp\<^sub>S_def join_func_def)
+  by simp
+
+text \<open>And this, in turn, lets us define an unfolding of \<open>lfp\<^sub>S\<close> that's more useful for actual 
+calculation.\<close>
+
+lemma least_fixed_point_terminating [elim]: "(f ^^ n) \<bottom>\<^sub>f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S"
+  by simp
+
+lemma least_fixed_point_nonterminating [simp]: "\<forall>n. (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
+  by simp
+
+lemma least_fixed_point_abort [simp]: "f \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
+proof -
+  assume S: "f \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S"
+  have "\<forall>n. (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S" 
+  proof 
+    fix n 
+    from S show "(f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S" 
+      by (induction n) (simp_all add: funpow_Suc_right bottom_fun_def del: funpow.simps(2))
+  qed
+  thus ?thesis by simp
 qed
 
 text \<open>Our denotational equations are now fully compositional.\<close>
@@ -487,26 +527,85 @@ primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpo
     | _ \<Rightarrow> \<bottom>\<^sub>S)"
 | "denote\<^sub>S (While\<^sub>S e s) \<sigma> = 
     lfp\<^sub>S (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
-    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> if b then case denote\<^sub>S s \<sigma>' of
       \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
-      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
+      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S else \<langle> \<sigma>' \<rangle>\<^sub>S
     | _ \<Rightarrow> \<bottom>\<^sub>S) \<sigma>"
 
 text \<open>We have a proof obligation now, though: we have to prove that the while-denotation functional 
-really _is_ monotone, so that the least fixed point construction in the while case is valid.\<close>
+really _is_ monotone and continuous, so that the least fixed point construction in the while case is 
+valid.\<close>
 
-theorem denote\<^sub>S_monotone [simp]: "monotone (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
+theorem denote\<^sub>S_is_monotone [simp]: "is_monotone (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
       \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
       | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
     | _ \<Rightarrow> \<bottom>\<^sub>S)"
-  by (auto simp add: monotone_def lte_func_def split: option.splits value\<^sub>V.splits)
+  by (auto simp add: is_monotone_def lte_func_def split: option.splits value\<^sub>V.splits)
 
-text \<open>We can now show that our tiny example program from above has the intended semantics.\<close>
+theorem denote\<^sub>S_is_continuous [simp]: "is_continuous (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
+      \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
+      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
+    | _ \<Rightarrow> \<bottom>\<^sub>S)"
+  by (auto simp add: is_continuous_def join_func_def join_partial_def image_iff 
+      split: option.splits value\<^sub>V.splits)
+
+text \<open>We can now show that our tiny example program from above has the intended semantics: 
+\<open>"\<lbrakk> WHILE x \<noteq> 0 DO x := x - 1 \<rbrakk>\<^sub>S \<sigma> = \<langle> \<sigma>(x := 0) \<rangle>\<^sub>S, if \<sigma> x = Num\<^sub>V k and k \<ge> 0
+                                    \<bottom>\<^sub>S, otherwise"\<close>.\<close>
+
+abbreviation Neq\<^sub>E :: "expr\<^sub>E \<Rightarrow> expr\<^sub>E \<Rightarrow> expr\<^sub>E" where
+  "Neq\<^sub>E e\<^sub>1 e\<^sub>2 \<equiv> IfThenElse\<^sub>E (Eq\<^sub>E e\<^sub>1 e\<^sub>2) (BoolConst\<^sub>E False) (BoolConst\<^sub>E True)"
+
+lemma example_denotation_simp [simp]: "(\<lambda>f \<sigma>'. case (case (case \<sigma>' x of
+           Num\<^sub>V k\<^sub>1 \<Rightarrow> (case denote\<^sub>E (NumConst\<^sub>E 0) \<sigma>' of
+             \<langle> Num\<^sub>V k\<^sub>2 \<rangle>\<^sub>V \<Rightarrow> \<langle> Bool\<^sub>V (k\<^sub>1 = k\<^sub>2) \<rangle>\<^sub>V 
+             | _ \<Rightarrow> \<bottom>\<^sub>V)
+           | _ \<Rightarrow> \<bottom>\<^sub>V) of
+        \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow>
+            if b then denote\<^sub>E (BoolConst\<^sub>E False) \<sigma>' else denote\<^sub>E (BoolConst\<^sub>E True) \<sigma>'
+        | _ \<Rightarrow> \<bottom>\<^sub>V) of
+      \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow>
+        if b then case denote\<^sub>S (Assign\<^sub>S x (Plus\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E (- 1)))) \<sigma>' of 
+          \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S
+          | \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
+        else \<langle> \<sigma>' \<rangle>\<^sub>S
+      | _ \<Rightarrow> \<bottom>\<^sub>S) = (\<lambda>f \<sigma>'. case \<sigma>' x of 
+    Num\<^sub>V k \<Rightarrow> if k = 0 then \<langle> \<sigma>' \<rangle>\<^sub>S else f (\<sigma>'(x := Num\<^sub>V (k - 1))) 
+    | _ \<Rightarrow> \<bottom>\<^sub>S)"
+  by rule (auto split: value\<^sub>V.splits)
 
 lemma while_language_example: 
-  "denote\<^sub>S (While\<^sub>S (Eq\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E 0)) (Assign\<^sub>S x (Plus\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E (-1))))) \<sigma> =
-    (case \<sigma> x of Num\<^sub>V k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x := NumV\<^sub>E 0) \<rangle>\<^sub>S else \<bottom>\<^sub>S | _ \<Rightarrow> \<bottom>\<^sub>S)"
-  apply (simp add: lfp\<^sub>S_def split: value\<^sub>V.splits)
+  "denote\<^sub>S (While\<^sub>S (Neq\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E 0)) (Assign\<^sub>S x (Plus\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E (-1))))) \<sigma> =
+    (case \<sigma> x of Num\<^sub>V k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x := Num\<^sub>V 0) \<rangle>\<^sub>S else \<bottom>\<^sub>S | _ \<Rightarrow> \<bottom>\<^sub>S)"
+proof -
+  let ?f = "\<lambda>f \<sigma>'. case \<sigma>' x of 
+    Num\<^sub>V k \<Rightarrow> if k = 0 then \<langle> \<sigma>' \<rangle>\<^sub>S else f (\<sigma>'(x := Num\<^sub>V (k - 1))) 
+    | _ \<Rightarrow> \<bottom>\<^sub>S"
+  show ?thesis 
+  proof (cases "\<sigma> x")
+    case (Num\<^sub>V k)
+    thus ?thesis
+    proof (cases "0 \<le> k")
+      case True
+      with Num\<^sub>V have "(?f ^^ Suc (nat k)) \<bottom>\<^sub>f \<sigma> = \<langle> \<sigma>(x := Num\<^sub>V 0) \<rangle>\<^sub>S" 
+      proof (induction "nat k" arbitrary: \<sigma> k)
+        case (Suc m)
+        from True Suc have A: "m = nat (k - 1)" by simp
+        have B: "(\<sigma>(x := Num\<^sub>V (k - 1))) x = Num\<^sub>V (k - 1)" by simp
+        from True Suc have "0 \<le> (k - 1)" by simp
+        with Suc A B have C: "(?f ^^ Suc (nat (k - 1))) \<bottom>\<^sub>f (\<sigma>(x := Num\<^sub>V (k - 1))) = 
+          \<langle> \<sigma>(x := Num\<^sub>V (k - 1), x := Num\<^sub>V 0) \<rangle>\<^sub>S" by blast
+        from True Suc have "Suc (nat (k - 1)) = nat k" by simp
+        with Num\<^sub>V Suc C show ?case by auto
+      qed auto
+      with Num\<^sub>V True show ?thesis using least_fixed_point_terminating by fastforce
+    qed (simp_all add: bottom_fun_def)
+  qed simp_all
+qed
+
+text \<open>The proof isn't so bad: we have to explicitly find the termination variant, of course - in our 
+case, \<open>\<sigma> x + 1\<close> - but the rest is just computation Isabelle can do for us.\<close>
 
 end
