@@ -78,12 +78,12 @@ subexpression. We write values as \<nu> (a Greek "nu", but resembling a v for va
 
 type_synonym state\<^sub>V = "string \<Rightarrow> value\<^sub>V"
 
-abbreviation some_state\<^sub>V :: "state\<^sub>V \<Rightarrow> state\<^sub>V option" ("\<langle> _ \<rangle>\<^sub>\<sigma>") where "\<langle> a \<rangle>\<^sub>\<sigma> \<equiv> Some a"
-abbreviation bottom_state\<^sub>V :: "state\<^sub>V option" ("\<bottom>\<^sub>\<sigma>") where "\<bottom>\<^sub>\<sigma> \<equiv> None"
+abbreviation some_state\<^sub>V :: "state\<^sub>V \<Rightarrow> state\<^sub>V option" ("\<langle> _ \<rangle>\<^sub>S") where "\<langle> a \<rangle>\<^sub>S \<equiv> Some a"
+abbreviation bottom_state\<^sub>V :: "state\<^sub>V option" ("\<bottom>\<^sub>S") where "\<bottom>\<^sub>S \<equiv> None"
 
 text \<open>(If you wonder why we're defining syntax for each type option separately, it's because 
-Isabelle provides no way of _un_doing an abbreviation, so we don't want options after we're done 
-this section to continue to use our domain syntax.\<close>
+Isabelle provides no way of _un_doing an abbreviation, so we don't want other kinds of options after 
+we're done this section to continue to use our domain syntax.)\<close>
 
 text \<open>Now, the domain equations themselves.\<close>
 
@@ -144,7 +144,7 @@ expressions (or non-booleans in statement conditionals) being represented by \<b
 is a function from functions to functions: a _higher-order_ function or sometimes (for brevity) a 
 "functional". Higher-order functions will be used throughout our denotational semantics and, indeed, 
 the Lox source language: we will mostly reserve the word "functional" for describing higher-order 
-function _domains_ specifically.\<close>
+denotation functions specifically.\<close>
 
 text \<open>We push ahead with our "interpreter-style" denotation for statements. (\<open>f(x := y)\<close> is 
 Isabelle's syntax for function update: updating the state function, of course, being exactly what we
@@ -152,20 +152,20 @@ need to do for assignments.)\<close>
 
 text \<open>\<open>primrec denote\<^sub>S :: stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V where
   denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>\<sigma>
-    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>\<sigma>)
-| denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>\<sigma>
+    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>S
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>S)
+| denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>S
 | denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
-    \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
+    \<langle> \<sigma>' \<rangle>\<^sub>S \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
+    | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
 | denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>
-    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)
+    | _ \<Rightarrow> \<bottom>\<^sub>S)
 | denote\<^sub>S (While\<^sub>S e s) \<sigma> = (case denote\<^sub>E e \<sigma> of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma> of
-      \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S (While\<^sub>S e s) \<sigma>
-      | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
-    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>\<close>
+      \<langle> \<sigma>' \<rangle>\<^sub>S \<Rightarrow> denote\<^sub>S (While\<^sub>S e s) \<sigma>
+      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
+    | _ \<Rightarrow> \<bottom>\<^sub>S)\<close>\<close>
 
 text \<open>This "definition" works just fine for four out of the five cases. Unfortunately, the final 
 equation, for \<open>While\<^sub>S\<close>, isn't compositional: \<open>denote\<^sub>S (While\<^sub>S e s)\<close> isn't defined purely in terms of 
@@ -196,16 +196,17 @@ text \<open>\<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma> \<equiv>
   \<lbrakk> IF e THEN s ; WHILE e DO s ELSE SKIP \<rbrakk>\<^sub>S \<sigma> \<equiv> 
   (case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then (case \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> of 
-      \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> \<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma>'
-    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>) else \<langle> \<sigma> \<rangle>\<^sub>\<sigma>)
-  | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>\<close>
-text \<open>If we can somehow "solve for \<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S\<close>" in terms of the single-step unfolding, 
-\<open>(case \<lbrakk> e \<rbrakk>\<^sub>E \<sigma> of \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then \<lbrakk> s \<rbrakk>\<^sub>S \<sigma> else \<langle> \<sigma> \<rangle>\<^sub>\<sigma>) | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)\<close>, we can 
-compositionally denote while statements. The trick is recognizing that any given terminating run of 
-the loop will only go through it a finite number of times before making \<open>\<lbrakk> e \<rbrakk>\<^sub>E \<sigma>\<close> false, after which 
-the single-step unfolding can't change the state anymore, even if we apply it more times. So the 
-loop is a fixed point of the single-step unfolding. But defining precisely what we mean by "fixed 
-point" will take a bit more work.\<close>
+      \<langle> \<sigma>' \<rangle>\<^sub>S \<Rightarrow> \<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S \<sigma>'
+    | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S) else \<langle> \<sigma> \<rangle>\<^sub>S)
+  | _ \<Rightarrow> \<bottom>\<^sub>S)\<close>\<close>
+text \<open>If we can somehow "solve for \<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S\<close>" in terms of the single-step unfolding we can 
+compositionally denote while statements. We can't simply, eg, subtract from both sides like we might
+in real-number algebra; but there is still a way of creating a denotation value from this. The key 
+insight is that, looking at the equation as \<open>\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S = F (\<lbrakk> WHILE e DO s \<rbrakk>\<^sub>S)\<close>, we see that 
+any solution must be a fixed point of F. (It's worth keeping in mind, incidentally, that F isn't a 
+denotation, a \<open>state\<^sub>V \<rightharpoonup> state\<^sub>V\<close>; rather, it is a \<open>(state\<^sub>V \<rightharpoonup> state\<^sub>V) \<Rightarrow> (state\<^sub>V \<rightharpoonup> state\<^sub>V)\<close> 
+functional. This is a bit abstract, and hopefully will become clearer as we go.) So we have a goal, 
+now; but defining precisely what we mean by "fixed point" will take a bit more work.\<close>
 
 subsubsection \<open>Domain Theory\<close>
 
@@ -218,6 +219,22 @@ text \<open>*One of Isabelle's marquee uses being programming language semantics
 book], everything we will do in this section is already formalized in the standard library. We do it 
 ourselves anyways for tutorial purposes.\<close>
 
+text \<open>We don't just want any sort of half-baked ordering on the domain, though. We want to be sure
+that it is at least a  _partial order_: that is, the relation is reflexive, transitive, and 
+antisymmetric, as defined below. Most regular orderings you may have encountered (\<le> on real numbers, 
+for instance) have these properties and so are also partial orders. \<le> is also a _total_ ordering, 
+where any two members are either equal, or one is greater than the other. Our ordering will not be: 
+for instance, we treat the values \<open>\<langle> 3 \<rangle>\<close> and \<open>\<langle> 5 \<rangle>\<close> as simply incomparable, because their defined 
+values are different.\<close>
+
+definition is_partial_order :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> bool" where 
+  "is_partial_order ord \<equiv> 
+    (\<forall>a. ord a a \<and> (\<forall>b. ord a b \<longrightarrow> ord b a \<longrightarrow> a = b) \<and> (\<forall>b c. ord a b \<longrightarrow> ord b c \<longrightarrow> ord a c))"
+
+text \<open>Next, we define a partial order over flat domains, like values or memory states. Rather than 
+specifically choosing our partial order on values here, we leave it generic so it can be reused much 
+later.\<close>
+
 fun lte_partial :: "'a option \<Rightarrow> 'a option \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>p" 50) where
   "None \<sqsubseteq>\<^sub>p a\<^sub>2 = True"
 | "Some a\<^sub>1 \<sqsubseteq>\<^sub>p None = False"
@@ -229,16 +246,10 @@ lemma value_below_bottom [simp]: "a \<sqsubseteq>\<^sub>p None = (a = None)"
 lemma defined_below_value [simp]: "Some a \<sqsubseteq>\<^sub>p b = (b = Some a)"
   by (induction b) auto
 
-text \<open>We now need to bring in some definitions from order theory. This ordering is a _partial_ 
-order: that is, the relation is reflexive, transitive, and antisymmetric, as proven below. Most 
-regular orderings you may have encountered (\<le> on numbers, for instance) have these properties and 
-so are also partial orders. \<le> is also a _total_ ordering, where any two members are either equal, 
-or one is greater than the other. Our ordering is not: for instance, we treat the values \<open>\<langle> 3 \<rangle>\<close> and 
-\<open>\<langle> 5 \<rangle>\<close> as simply incomparable, because their defined values are different.\<close>
+lemma value_below_defined [simp]: "a \<sqsubseteq>\<^sub>p Some b = (a = None \<or> a = Some b)"
+  by (induction a) auto
 
-definition is_partial_order :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> bool" where 
-  "is_partial_order ord \<equiv> 
-    (\<forall>a. ord a a \<and> (\<forall>b. ord a b \<longrightarrow> ord b a \<longrightarrow> a = b) \<and> (\<forall>b c. ord a b \<longrightarrow> ord b c \<longrightarrow> ord a c))"
+text \<open>We can straightforwardly prove this is a partial order.\<close>
 
 lemma lte_partial_reflexive [simp]: "a \<sqsubseteq>\<^sub>p a"
   by (induction a) simp_all
@@ -247,7 +258,7 @@ lemma lte_partial_antisymmetric [dest, consumes 2]: "a\<^sub>1 \<sqsubseteq>\<^s
   by (induction a\<^sub>1 a\<^sub>2 rule: lte_partial.induct) simp_all
 
 lemma lte_partial_transitive [elim]: "a\<^sub>1 \<sqsubseteq>\<^sub>p a\<^sub>2 \<Longrightarrow> a\<^sub>2 \<sqsubseteq>\<^sub>p a\<^sub>3 \<Longrightarrow> a\<^sub>1 \<sqsubseteq>\<^sub>p a\<^sub>3"
-  by (induction a\<^sub>1 a\<^sub>2 rule: lte_partial.induct) simp_all
+  by (induction a\<^sub>1 a\<^sub>2 rule: lte_partial.induct) (simp_all add: is_partial_order_def)
 
 lemma lte_partial_is_partial_order [simp]: "is_partial_order (\<sqsubseteq>\<^sub>p)"
   by (auto simp add: is_partial_order_def)
@@ -275,41 +286,43 @@ definition is_least_upper_bound :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<R
   "is_least_upper_bound ord as a \<equiv> 
     (is_upper_bound ord as a \<and> (\<forall>b. is_upper_bound ord as b \<longrightarrow> ord a b))"
 
+lemma is_least_upper_bound_unique [simp]: "is_partial_order ord \<Longrightarrow> 
+    \<exists>a. is_least_upper_bound ord as a \<Longrightarrow> \<exists>!a. is_least_upper_bound ord as a"
+  by (auto simp add: is_least_upper_bound_def is_partial_order_def)
+
 text \<open>If every chain has a least upper bound, then an ordering has a stronger property than merely 
-being a partial order: it is a _chain-complete_ partial order ("ccpo"). Our definedness ordering is 
-chain-complete.\<close>
+being a partial order: it is a _chain-complete_ partial order ("ccpo"). The discrete ordering is not
+chain-complete (what would the least upper bound of \<emptyset> be?) but our definedness ordering is.\<close>
 
 definition is_ccpo :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> bool" where
   "is_ccpo ord \<equiv> 
     (is_partial_order ord \<and> (\<forall>as. is_chain ord as \<longrightarrow> (\<exists>a. is_least_upper_bound ord as a)))"
 
-text \<open>Proving that our ordering is chain-complete is the first theorem we've had that doesn't follow 
-more or less immediately from the definitions. We have to actually find the least upper bound: once 
-we've done that, proving it has the required properties is simple calculation. Fortunately, for this
-ordering finding the least upper bound is also straightforward, since as mentioned above, the chain 
-can be at most two objects long; so the "least upper bound" is just the most-defined element, and 
-_any_ defined value will work, because there can be at most one of them. The operation to get the 
-least upper bound of a chain in a ccpo is usually called "join" and is written \<squnion>. The join of the
-empty set - trivially a chain - is just \<bottom>: we can see that any ccpo must have a least value because
-of exactly this case.\<close>
+text \<open>Proving that our ordering on partially-defined objects is chain-complete is the first theorem 
+we've had that doesn't follow more or less immediately from the definitions. We have to actually 
+find the least upper bound: once we've done that, proving it has the required properties is a
+relatively simple calculation. The operation to get the least upper bound of a chain in a ccpo is 
+usually called "join" and is written \<squnion>. Fortunately, we can define a join where the join of \<emptyset> or {\<bottom>} 
+is \<bottom>, and for nonempty sets, just takes any defined value. This works since, as mentioned above, a 
+chain in a flat domain can be at most two objects long; so the "least upper bound" is just the 
+most-defined element, and _any_ defined value will work, because there can be at most one of them.\<close>
 
 definition join_partial :: "'a option set \<Rightarrow> 'a option" ("\<Squnion>\<^sub>p") where
-  "\<Squnion>\<^sub>p as \<equiv> (if \<exists>a. Some a \<in> as then SOME a. a \<in> as \<and> a \<noteq> None else None)"
+  "\<Squnion>\<^sub>p as \<equiv> (if \<exists>a. Some a \<in> as then Some (SOME a. Some a \<in> as) else None)"
 
-lemma join_partial_is_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>p) as \<Longrightarrow> is_upper_bound (\<sqsubseteq>\<^sub>p) as (\<Squnion>\<^sub>p as)"
+lemma join_partial_is_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>p) as \<Longrightarrow> 
+  is_upper_bound (\<sqsubseteq>\<^sub>p) as (\<Squnion>\<^sub>p as)"
 proof (cases "\<exists>a. Some a \<in> as")
   case True
-  let ?j = "SOME a. a \<in> as \<and> a \<noteq> None"
-  from True have "?j \<in> as \<and> ?j \<noteq> None" 
-    by (metis (mono_tags, lifting) option.distinct(1) some_eq_ex)
-  then obtain a where A: "Some a \<in> as \<and> ?j = Some a" by auto 
+  let ?a = "SOME a. Some a \<in> as"
+  from True have V: "Some ?a \<in> as" by (metis some_eq_ex)
   assume "is_chain (\<sqsubseteq>\<^sub>p) as" 
-  with A have "\<And>b. b \<in> as \<Longrightarrow> Some a \<sqsubseteq>\<^sub>p b \<or> b \<sqsubseteq>\<^sub>p Some a" by (unfold is_chain_def) blast
-  hence "\<And>b. b \<in> as \<Longrightarrow> b \<sqsubseteq>\<^sub>p Some a" by fastforce
-  with True A show ?thesis by (simp add: is_upper_bound_def join_partial_def)
+  with V have "\<And>a'. a' \<in> as \<Longrightarrow> Some ?a \<sqsubseteq>\<^sub>p a' \<or> a' \<sqsubseteq>\<^sub>p Some ?a" by (unfold is_chain_def) fastforce
+  hence "\<And>a'. a' \<in> as \<Longrightarrow> a' \<sqsubseteq>\<^sub>p Some ?a" by fastforce
+  with True V show ?thesis by (simp add: is_upper_bound_def join_partial_def)
 next
   case False
-  moreover hence "\<And>b. b \<in> as \<Longrightarrow> b = None" by (metis image_iff notin_range_Some)
+  moreover hence "\<And>a. a \<in> as \<Longrightarrow> a = None" by (metis image_iff notin_range_Some)
   ultimately show ?thesis by (simp add: is_upper_bound_def join_partial_def)
 qed
 
@@ -317,11 +330,9 @@ lemma join_partial_is_least_upper_bound [simp]: "is_chain (\<sqsubseteq>\<^sub>p
   is_least_upper_bound (\<sqsubseteq>\<^sub>p) as (\<Squnion>\<^sub>p as)"
 proof (cases "\<exists>a. Some a \<in> as")
   case True
-  let ?j = "SOME a. a \<in> as \<and> a \<noteq> None"
-  from True have "?j \<in> as \<and> ?j \<noteq> None" 
-    by (metis (mono_tags, lifting) option.distinct(1) some_eq_ex)
-  then obtain a where "Some a \<in> as \<and> ?j = Some a" by auto 
-  moreover hence "\<And>b. (\<And>c. c \<in> as \<Longrightarrow> c \<sqsubseteq>\<^sub>p b) \<Longrightarrow> b = Some a" by fastforce
+  let ?a = "SOME a. Some a \<in> as"
+  from True have V: "Some ?a \<in> as" by (metis some_eq_ex)
+  moreover hence "\<And>b. (\<And>c. c \<in> as \<Longrightarrow> c \<sqsubseteq>\<^sub>p b) \<Longrightarrow> b = Some ?a" by fastforce
   ultimately have "\<And>b. is_upper_bound (\<sqsubseteq>\<^sub>p) as b \<Longrightarrow> (\<sqsubseteq>\<^sub>p) (\<Squnion>\<^sub>p as) b" 
     by (simp add: join_partial_def is_upper_bound_def)
   moreover assume "is_chain (\<sqsubseteq>\<^sub>p) as" 
@@ -332,7 +343,7 @@ next
   ultimately show ?thesis by (simp add: is_least_upper_bound_def join_partial_def)
 qed
 
-lemma chain_complete_partial [simp]: "is_ccpo (\<sqsubseteq>\<^sub>p)"
+lemma chain_complete_partial_value [simp]: "is_ccpo (\<sqsubseteq>\<^sub>p)"
   by (metis is_ccpo_def join_partial_is_least_upper_bound lte_partial_is_partial_order)
 
 text \<open>We then extend the definedness ordering to partial functions. A function g is at least as 
@@ -340,7 +351,19 @@ defined as a function f in exactly the case that for each possible input, g's ou
 defined as f's.\<close>
 
 definition lte_func :: "('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b) \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>f" 50) where
-  "f \<sqsubseteq>\<^sub>f g \<equiv> (\<forall>a. f a \<sqsubseteq>\<^sub>p g a)"
+  "lte_func f g \<equiv> (\<forall>a. f a \<sqsubseteq>\<^sub>p g a)"
+
+text \<open>Similar to the ordering on values, our ordering on functions has a unique least element, \<open>\<bottom>\<^sub>f\<close>, 
+which is simply the function undefined everywhere.\<close>
+
+definition bottom_fun :: "'a \<rightharpoonup> 'b" ("\<bottom>\<^sub>f") where
+  "\<bottom>\<^sub>f \<equiv> (\<lambda>a. None)"
+
+lemma bottom_is_least_element [simp]: "\<bottom>\<^sub>f \<sqsubseteq>\<^sub>f f"
+  by (simp add: bottom_fun_def lte_func_def)
+
+lemma bottom_is_unique [simp]: "(\<forall>g. f \<sqsubseteq>\<^sub>f g) \<Longrightarrow> f = \<bottom>\<^sub>f"
+  by (simp add: bottom_fun_def lte_func_def) force
 
 text \<open>This ordering is also a partial order: the properties carry over nicely from the underlying 
 values.\<close>
@@ -368,10 +391,10 @@ bound, but each member is defined only on a finite number of inputs, so it canno
 FS. But for any _given_ input n, there is a member \<open>f\<^sub>n\<^sub>+\<^sub>1\<close> of FS for which that input is defined. 
 (Actually, many such members, but one is enough, since they all must agree on the output.)\<close>
 
-text \<open>Generalizing, the way we produce a join on function sets, then, is to map over all the 
-possible inputs and, in each case, take the join of all the functions applied to that input. This is 
-always more defined than any given set member; but it invents no values for inputs that have _no_ 
-definition in the set, so it is minimal.\<close>
+text \<open>Generalizing, the way we produce a join on function sets, then, is to work pointwise over all 
+the possible inputs and, in each case, map all the functions over it and then take the join of the 
+results. This is always more defined than any given set member; but it invents no values for inputs 
+that have _no_ definition in the set, so it is minimal.\<close>
 
 definition join_func :: "('a \<rightharpoonup> 'b) set \<Rightarrow> ('a \<rightharpoonup> 'b)" ("\<Squnion>\<^sub>f") where
   "\<Squnion>\<^sub>f fs \<equiv> (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` fs))"
@@ -400,114 +423,90 @@ qed
 lemma lte_func_chain_complete\<^sub>F [simp]: "is_ccpo (\<sqsubseteq>\<^sub>f)" 
   by (metis is_ccpo_def join_func_is_least_upper_bound lte_func_is_partial_order)
 
-text \<open>Similar to the ordering on values, our ordering on functions has a unique least element, \<open>\<bottom>\<^sub>f\<close>, 
-which is simply the function undefined everywhere.\<close>
-
-definition bottom_fun :: "'a \<rightharpoonup> 'b" ("\<bottom>\<^sub>f") where
-  "\<bottom>\<^sub>f \<equiv> (\<lambda>a. None)"
-
-lemma bottom_is_least_element [simp]: "\<bottom>\<^sub>f \<sqsubseteq>\<^sub>f f"
-  by (simp add: bottom_fun_def lte_func_def)
-
-lemma bottom_is_unique [simp]: "(\<forall>g. f \<sqsubseteq>\<^sub>f g) \<Longrightarrow> f = \<bottom>\<^sub>f"
-  by (simp add: bottom_fun_def lte_func_def) force
-
-subsubsection \<open>While, continued\<close>
-
-text \<open>We can now be a little more precise about our fixed point - we want the _least_ fixed point of 
-the loop. To see why, consider \<open>WHILE TRUE DO SKIP\<close>. Any functional at all works - \<open>\<sigma> \<mapsto> \<sigma>\<close>, 
-\<open>\<sigma> \<mapsto> (\<lambda>x. None)\<close>, \<open>\<sigma> \<mapsto> [x \<mapsto> 3, y \<mapsto> 17, z \<mapsto> (True, 5)]\<close>, whatever. But we don't want _any_ of 
-those - we want the one that doesn't return any state at all for any input state, \<open>\<bottom>\<^sub>f\<close>, because the 
-loop is non-terminating; and that is exactly what we have defined as the _least_ element, under 
-\<open>\<sqsubseteq>\<^sub>f\<close>, of the set of possible \<open>state\<^sub>E \<rightharpoonup> state\<^sub>E\<close> functionals. To take another example, 
-\<open>WHILE x \<noteq> 0 DO x := x - 1\<close> is slightly more defined - any fixed point _must_ set x to 0 if x was 
-initially positive, and leave other variable unchanged. But if x was negative, any output state 
-again works. We again want the least-defined of all these (slightly restricted) functionals; that 
-is, \<open>\<sigma> \<mapsto> if \<sigma> x \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom>\<close>.\<close>
-
-text \<open>We define the n-fold iteration of a partial function. We can't just use the standard library's
-function iteration operator \<open>^^\<close> because the partiality gets in the way; but it's simple to abort on 
-\<bottom>.\<close>
-
-primrec iterate_partial :: "nat \<Rightarrow> ('a \<rightharpoonup> 'a) \<Rightarrow> 'a \<rightharpoonup> 'a" where
-  "iterate_partial 0 f a = Some a"
-| "iterate_partial (Suc n) f a = (case f a of 
-    Some b \<Rightarrow> iterate_partial n f b
-    | None \<Rightarrow> None)"
-
-text \<open>With these utilities we can now define exactly the fixed point we want. The least fixed point 
-of a \<open>(state\<^sub>V \<rightharpoonup> state\<^sub>V) \<rightharpoonup> (state\<^sub>V \<rightharpoonup> state\<^sub>V)\<close> functional f is the exactly the join of all possible 
-n-fold iterations of f over \<open>\<bottom>\<^sub>f\<close>. TODO iteration is chain\<close>
-
-definition lfp\<^sub>S :: "((state\<^sub>V \<rightharpoonup> state\<^sub>V) \<rightharpoonup> (state\<^sub>V \<rightharpoonup> state\<^sub>V)) \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
-  "lfp\<^sub>S f \<equiv> \<Squnion>\<^sub>f (error ` { iterate_partial n f \<bottom>\<^sub>f | n. True })"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-text \<open>We now define the join of a set of functions: the least-defined function that is more defined 
-than any of them. This is itself a partial operation, because (for instance) \<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> 3)\<close> and 
-\<open>\<sigma> \<mapsto> \<sigma>(x \<mapsto> True)\<close> are incomparable; the functions must agree on any defined inputs to have a 
-join. The join itself is the same as the union of all the function graphs; .\<close>
-
 text \<open>We need one more property of functionals: monotonicity. This means that, if one input is more
 defined than another, then the output must also be more defined.\<close>
 
 definition monotone :: "(('a \<rightharpoonup> 'b) \<Rightarrow> ('a \<rightharpoonup> 'b)) \<Rightarrow> bool" where
   "monotone f \<equiv> (\<forall>g h. g \<sqsubseteq>\<^sub>f h \<longrightarrow> f g \<sqsubseteq>\<^sub>f f h)"
 
-text \<open>The key property about monotonicity is that, if the functional f is monotone, than the set of 
-n-fold iterations of f on \<open>\<bottom>\<^sub>f\<close> has a join. Because f is monotone, if \<open>f\<^sup>n \<bottom>\<^sub>f a = \<langle> b \<rangle>\<close> for any a, 
-n, and b, it will remain b for all m > n too, so the join is well-defined.\<close>
+subsubsection \<open>While, continued\<close>
 
-theorem monotone_functional_has_join [simp]: "monotone f \<Longrightarrow> 
-    \<exists>f'. \<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True } = \<langle> f' \<rangle>"
-  by simp
+text \<open>We can now be a more precise about our fixed point - we want the _least_ fixed point of the 
+loop. To see why, consider \<open>WHILE TRUE DO SKIP\<close>. Any denotation at all works - \<open>\<sigma> \<mapsto> \<sigma>\<close>, 
+\<open>\<sigma> \<mapsto> (\<lambda>x. None)\<close>, \<open>\<sigma> \<mapsto> [x \<mapsto> 3, y \<mapsto> 17, z \<mapsto> (True, 5)]\<close>, whatever. But we don't want _any_ of 
+those - we want the one that doesn't return any state at all for any input state, \<open>\<bottom>\<^sub>f\<close>, because the 
+loop is non-terminating; and that is exactly what we have defined as the _least_ element, under 
+\<open>\<sqsubseteq>\<^sub>f\<close>, of the set of possible \<open>state\<^sub>E \<rightharpoonup> state\<^sub>E\<close> denotations. To take another example, 
+\<open>WHILE x \<noteq> 0 DO x := x - 1\<close> is slightly more defined - any fixed point _must_ set x to 0 if x was 
+initially positive, and leave other variable unchanged. But if x was negative, any output state 
+again works. We again want the least-defined of all these (slightly restricted) denotations; that 
+is, \<open>\<sigma> \<mapsto> if \<sigma> x \<ge> 0 then \<langle> \<sigma>(x \<mapsto> 0) \<rangle> else \<bottom>\<close>. So we want the functional that produces the least
+possible fixed point for any input.\<close>
 
+text \<open>The domain theory work we've done means we can now define exactly the fixed point we want. The 
+least fixed point of a \<open>(state\<^sub>V \<rightharpoonup> state\<^sub>V) \<Rightarrow> (state\<^sub>V \<rightharpoonup> state\<^sub>V)\<close> functional F is the exactly the 
+join of all possible n-fold iterations of F over \<open>\<bottom>\<^sub>f\<close>.\<close>
 
-text \<open>Our denotiational equations are now fully compositional.\<close>
+definition lfp\<^sub>S :: "((state\<^sub>V \<rightharpoonup> state\<^sub>V) \<Rightarrow> (state\<^sub>V \<rightharpoonup> state\<^sub>V)) \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
+  "lfp\<^sub>S f \<equiv> \<Squnion>\<^sub>f { (f ^^ n) \<bottom>\<^sub>f | n. True }"
+
+text \<open>Join is only meaningful over chains, so we need to prove that \<open>{ (f ^^ n) \<bottom>\<^sub>f | n. True }\<close> is a 
+chain. Unfortunately, it isn't, at least not generally speaking. But monotonicity turns out to be 
+exactly what we need: as long as f is monotone, then the n-fold iterations form a chain.\<close>
+
+lemma iterated_monotone [simp]: "monotone f \<Longrightarrow> g \<sqsubseteq>\<^sub>f h \<longrightarrow> (f ^^ n) g \<sqsubseteq>\<^sub>f (f ^^ n) h"
+  by (induction n) (simp_all add: monotone_def)
+
+lemma monotone_more_iterations [simp]: "monotone f \<Longrightarrow> (f ^^ n) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ (n + m)) \<bottom>\<^sub>f"
+  by (induction m) (auto simp add: funpow_Suc_right simp del: funpow.simps(2))
+
+lemma iterate_is_chain [simp]: "monotone f \<Longrightarrow> is_chain (\<sqsubseteq>\<^sub>f) { (f ^^ n) \<bottom>\<^sub>f | n. True }"
+proof (unfold is_chain_def)
+  assume M: "monotone f"
+  have "\<And>n m. (f ^^ n) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ m) \<bottom>\<^sub>f \<or> (f ^^ m) \<bottom>\<^sub>f \<sqsubseteq>\<^sub>f (f ^^ n) \<bottom>\<^sub>f" 
+  proof -
+    fix n m :: nat
+    have "\<exists>k. n = m + k \<or> m = n + k" by presburger
+    with M show "?thesis n m" by auto
+  qed
+  thus "\<forall>a \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. \<forall>b \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. a \<sqsubseteq>\<^sub>f b \<or> b \<sqsubseteq>\<^sub>f a" by auto
+qed
+
+text \<open>Our denotational equations are now fully compositional.\<close>
 
 primrec denote\<^sub>S :: "stmt\<^sub>S \<Rightarrow> state\<^sub>V \<rightharpoonup> state\<^sub>V" where
   "denote\<^sub>S (Assign\<^sub>S x e) \<sigma> = (case denote\<^sub>E e \<sigma> of 
-    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>\<sigma>
-    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
-| "denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>\<sigma>"
+    \<langle> \<nu> \<rangle>\<^sub>V \<Rightarrow> \<langle> \<sigma>(x := \<nu>) \<rangle>\<^sub>S
+    | \<bottom>\<^sub>V \<Rightarrow> \<bottom>\<^sub>S)"
+| "denote\<^sub>S Skip\<^sub>S \<sigma> = \<langle> \<sigma> \<rangle>\<^sub>S"
 | "denote\<^sub>S (Seq\<^sub>S s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>S s\<^sub>1 \<sigma> of 
-    \<langle> \<sigma>' \<rangle>\<^sub>\<sigma> \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
-    | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
+    \<langle> \<sigma>' \<rangle>\<^sub>S \<Rightarrow> denote\<^sub>S s\<^sub>2 \<sigma>'
+    | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)"
 | "denote\<^sub>S (IfThenElse\<^sub>S e s\<^sub>1 s\<^sub>2) \<sigma> = (case denote\<^sub>E e \<sigma> of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (if b then denote\<^sub>S s\<^sub>1 \<sigma> else denote\<^sub>S s\<^sub>2 \<sigma>)
-    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>)"
+    | _ \<Rightarrow> \<bottom>\<^sub>S)"
 | "denote\<^sub>S (While\<^sub>S e s) \<sigma> = 
     lfp\<^sub>S (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
     \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
-      \<langle> \<sigma>'' \<rangle>\<^sub>\<sigma> \<Rightarrow> f \<sigma>''
-      | \<bottom>\<^sub>\<sigma> \<Rightarrow> \<bottom>\<^sub>\<sigma>)
-    | _ \<Rightarrow> \<bottom>\<^sub>\<sigma>) \<sigma>"
+      \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
+      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
+    | _ \<Rightarrow> \<bottom>\<^sub>S) \<sigma>"
 
-text \<open>We have a proof obligation now, though: we have to prove that the denotation function really 
-_is_ monotone, so that the least fixed point construction in the while case is valid.\<close>
+text \<open>We have a proof obligation now, though: we have to prove that the while-denotation functional 
+really _is_ monotone, so that the least fixed point construction in the while case is valid.\<close>
 
-theorem denote\<^sub>S_monotone [simp]: "monotone (denote\<^sub>S s)"
+theorem denote\<^sub>S_monotone [simp]: "monotone (\<lambda>f \<sigma>'. case denote\<^sub>E e \<sigma>' of 
+    \<langle> Bool\<^sub>V b \<rangle>\<^sub>V \<Rightarrow> (case denote\<^sub>S s \<sigma>' of
+      \<langle> \<sigma>'' \<rangle>\<^sub>S \<Rightarrow> f \<sigma>''
+      | \<bottom>\<^sub>S \<Rightarrow> \<bottom>\<^sub>S)
+    | _ \<Rightarrow> \<bottom>\<^sub>S)"
+  by (auto simp add: monotone_def lte_func_def split: option.splits value\<^sub>V.splits)
 
 text \<open>We can now show that our tiny example program from above has the intended semantics.\<close>
 
 lemma while_language_example: 
   "denote\<^sub>S (While\<^sub>S (Eq\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E 0)) (Assign\<^sub>S x (Plus\<^sub>E (Var\<^sub>E x) (NumConst\<^sub>E (-1))))) \<sigma> =
-    (case \<sigma> x of NumV\<^sub>E k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x := NumV\<^sub>E 0) \<rangle> else \<bottom> | _ \<Rightarrow> \<bottom>)"
-  apply (simp add: lfp\<^sub>S_def split: value\<^sub>E.splits)
+    (case \<sigma> x of Num\<^sub>V k \<Rightarrow> if k \<ge> 0 then \<langle> \<sigma>(x := NumV\<^sub>E 0) \<rangle>\<^sub>S else \<bottom>\<^sub>S | _ \<Rightarrow> \<bottom>\<^sub>S)"
+  apply (simp add: lfp\<^sub>S_def split: value\<^sub>V.splits)
 
 end
