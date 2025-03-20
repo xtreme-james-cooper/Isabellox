@@ -482,25 +482,44 @@ proof (unfold is_chain_def)
     have "\<exists>k. n = m + k \<or> m = n + k" by presburger
     with M show "?thesis n m" by auto
   qed
-  thus "\<forall>a \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. \<forall>b \<in> {(f ^^ n) \<bottom>\<^sub>f |n. True}. a \<sqsubseteq>\<^sub>f b \<or> b \<sqsubseteq>\<^sub>f a" by auto
+  thus "\<forall>a \<in> {(f ^^ n) \<bottom>\<^sub>f | n. True}. \<forall>b \<in> {(f ^^ n) \<bottom>\<^sub>f | n. True}. a \<sqsubseteq>\<^sub>f b \<or> b \<sqsubseteq>\<^sub>f a" by auto
 qed
 
-text \<open>Continuity makes it possible to prove that the \<open>lfp\<^sub>S\<close> function really defines a fixed point.\<close>
+text \<open>Continuity makes it possible to prove that the \<open>lfp\<^sub>S\<close> function really defines the least fixed 
+point.\<close>
 
-lemma lfp_is_fixed_point [simp]: "is_continuous f \<Longrightarrow> lfp\<^sub>S f = f (lfp\<^sub>S f)"
-  apply (simp add: lfp\<^sub>S_def join_func_def)
+lemma lfp_is_fixed_point: "is_continuous f \<Longrightarrow> lfp\<^sub>S f = f (lfp\<^sub>S f)"
+proof (unfold lfp\<^sub>S_def join_func_def is_continuous_def, rule)
+  fix \<sigma>
+  assume "is_monotone f \<and> (\<forall>as. (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` f ` as)) = f (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` as)))"
+  hence F: "f (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f))) = 
+    (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` f ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f)))" by simp
+
+
+
+  have "\<Squnion>\<^sub>p ((\<lambda>f. f \<sigma>) ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f)) = 
+    \<Squnion>\<^sub>p ((\<lambda>f. f \<sigma>) ` f ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f))" by simp
+  with F have "\<Squnion>\<^sub>p ((\<lambda>f. f \<sigma>) ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f)) = 
+    f (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` range (\<lambda>n. (f ^^ n) \<bottom>\<^sub>f))) \<sigma>" by simp
+  thus "\<Squnion>\<^sub>p ((\<lambda>f. f \<sigma>) ` {(f ^^ n) \<bottom>\<^sub>f |n. True}) = 
+    f (\<lambda>a. \<Squnion>\<^sub>p ((\<lambda>f. f a) ` {(f ^^ n) \<bottom>\<^sub>f |n. True})) \<sigma>" by (metis full_SetCompr_eq)
+qed
+
+lemma lfp_is_least_fixed_point: "is_continuous f \<Longrightarrow> g f = f (g f) \<Longrightarrow> lfp\<^sub>S f \<sqsubseteq>\<^sub>f g f"
   by simp
 
 text \<open>And this, in turn, lets us define an unfolding of \<open>lfp\<^sub>S\<close> that's more useful for actual 
 calculation.\<close>
 
-lemma least_fixed_point_terminating [elim]: "(f ^^ n) \<bottom>\<^sub>f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S"
+lemma least_fixed_point_terminating [elim]: "is_monotone f \<Longrightarrow> (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S \<Longrightarrow> 
+    lfp\<^sub>S f \<sigma> = \<langle> \<sigma>' \<rangle>\<^sub>S"
   by simp
 
-lemma least_fixed_point_nonterminating [simp]: "\<forall>n. (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
+lemma least_fixed_point_nonterminating [simp]: "is_monotone f \<Longrightarrow> \<forall>n. (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> 
+    lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
   by simp
 
-lemma least_fixed_point_abort [simp]: "f \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
+lemma least_fixed_point_abort [simp]: "is_monotone f \<Longrightarrow> f \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S \<Longrightarrow> lfp\<^sub>S f \<sigma> = \<bottom>\<^sub>S"
 proof -
   assume S: "f \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S"
   have "\<forall>n. (f ^^ n) \<bottom>\<^sub>f \<sigma> = \<bottom>\<^sub>S" 
@@ -583,10 +602,11 @@ proof -
   let ?f = "\<lambda>f \<sigma>'. case \<sigma>' x of 
     Num\<^sub>V k \<Rightarrow> if k = 0 then \<langle> \<sigma>' \<rangle>\<^sub>S else f (\<sigma>'(x := Num\<^sub>V (k - 1))) 
     | _ \<Rightarrow> \<bottom>\<^sub>S"
-  show ?thesis 
+  have M: "is_monotone ?f" by (auto simp add: is_monotone_def lte_func_def split: value\<^sub>V.splits)
+  thus ?thesis 
   proof (cases "\<sigma> x")
     case (Num\<^sub>V k)
-    thus ?thesis
+    with M show ?thesis
     proof (cases "0 \<le> k")
       case True
       with Num\<^sub>V have "(?f ^^ Suc (nat k)) \<bottom>\<^sub>f \<sigma> = \<langle> \<sigma>(x := Num\<^sub>V 0) \<rangle>\<^sub>S" 
@@ -600,12 +620,13 @@ proof -
         from True Suc have "Suc (nat (k - 1)) = nat k" by simp
         with Num\<^sub>V Suc C show ?case by auto
       qed auto
-      with Num\<^sub>V True show ?thesis using least_fixed_point_terminating by fastforce
+      with M Num\<^sub>V True show ?thesis using least_fixed_point_terminating by fastforce
     qed (simp_all add: bottom_fun_def)
   qed simp_all
 qed
 
 text \<open>The proof isn't so bad: we have to explicitly find the termination variant, of course - in our 
-case, \<open>\<sigma> x + 1\<close> - but the rest is just computation Isabelle can do for us.\<close>
+case, \<open>\<sigma> x + 1\<close> - and we have to re-prove monotonicity for our specific functional, but the rest is 
+just computation Isabelle can do for us.\<close>
 
 end
