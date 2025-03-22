@@ -4,6 +4,10 @@ begin
 
 section \<open>Values\<close>
 
+text \<open>The sorts of values we can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, 
+doubles, strings, functions, classes, and object instances. This makes sense, since the sorts of 
+values _are_ user-visible and so should be reflected in any implementation.\<close> 
+
 text \<open>Expository detour complete, we can return to the value domain of Lox. As mentioned before, Lox
 values can be nil, booleans, doubles, strings, functions, classes, or object instances. The 
 functions take a little care: lambda calculus functions were simply \<open>val\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda>\<close>s, but the 

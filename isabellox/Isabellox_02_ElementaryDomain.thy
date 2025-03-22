@@ -1,12 +1,94 @@
-theory Isabellox_09_ElementaryDomain
-  imports "HOL-Library.FSet"
+theory Isabellox_02_ElementaryDomain
+  imports "HOL-Library.FSet" Isabellox_01_DenotationalSemantics
 begin
 
-section \<open>Elementary Domains\<close>
+subsection \<open>Lambda Calculus\<close>
 
-text \<open>The sorts of values we can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, 
-doubles, strings, functions, classes, and object instances. This makes sense, since the sorts of 
-values _are_ user-visible and so should be reflected in any implementation.\<close> 
+text \<open>That was a lot of theoretical scaffolding to write a while loop, but at least we only have to
+do it once, right? Well, unfortunately not. To see why, let's look at another simple Turing-complete
+language: the untyped lambda calculus.\<close>
+
+text \<open>The lambda calculus is basically an _extremely_ cut-down functional programming language, with
+only three kinds of expression: variables (\<open>x\<close>), function application \<open>(e\<^sub>1 e\<^sub>2)\<close>, and function 
+abstraction (\<open>\<lambda>x. e\<close>, hence the name lambda calculus). The only operation is _beta reduction_, that 
+is, substituting an argument into the body of an applied lambda-abstraction: 
+\<open>((\<lambda>x. e\<^sub>1) e\<^sub>2) \<rightarrow>\<^sub>\<beta> e\<^sub>1[x:=e\<^sub>2]\<close>. There's a subtlety with this: in the application \<open>((\<lambda>y. (\<lambda>x. x y)) x)\<close>, 
+we _don't_ want to do a simple textual substitution, because we would then get \<open>\<lambda>x. x x\<close>, and the 
+outside x has been "captured" by the inner lambda. Instead, we first rename the inner lambda to a 
+fresh variable, z say, and _then_ substitute, producing \<open>\<lambda>z. z x\<close>. With this operation (
+"capture-avoiding" substitution) we have a small but Turing-complete language.\<close>
+
+text \<open>In the actual implementation, we also add an uninterpreted base type, just to make our domain 
+a little less degenerate. (To avoid contaminating our namespace, we subscript everything in this 
+example theory with \<Lambda>.)\<close>
+
+datatype expr\<^sub>\<Lambda> = 
+  Var\<^sub>\<Lambda> string
+  | Con\<^sub>\<Lambda> int
+  | Lam\<^sub>\<Lambda> string expr\<^sub>\<Lambda>
+  | App\<^sub>\<Lambda> expr\<^sub>\<Lambda> expr\<^sub>\<Lambda>
+
+text \<open>A lambda expression has a set of free variables, and all expressions except applications are
+already in normal form.\<close>
+
+primrec free_vars\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string fset" where
+  "free_vars\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = {||}"
+| "free_vars\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = finsert x {||}"
+| "free_vars\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = free_vars\<^sub>\<Lambda> e |-| finsert x {||}"
+| "free_vars\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = free_vars\<^sub>\<Lambda> e\<^sub>1 |\<union>| free_vars\<^sub>\<Lambda> e\<^sub>2"
+
+primrec normal_form\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> bool" where
+  "normal_form\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = True"
+| "normal_form\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = True"
+| "normal_form\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = True"
+| "normal_form\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = False"
+
+text \<open>We now define capture-avoiding substitution. This doesn't use a simple recursion pattern - 
+renaming every binder means we stack up a lot of nested recursive substitutions - so we have to 
+manually prove termination.\<close>
+
+definition fresh_var :: "string fset \<Rightarrow> string" where
+  "fresh_var xs \<equiv> replicate (Suc (fMax (length |`| xs))) (CHR ''x'')"
+
+lemma fresh_is_fresh [simp]: "fresh_var xs |\<notin>| xs" 
+proof (unfold fresh_var_def, rule)
+  assume "replicate (Suc (fMax (length |`| xs))) (CHR ''x'') |\<in>| xs" 
+  hence "length (replicate (Suc (fMax (length |`| xs))) (CHR ''x'')) |\<in>| length |`| xs" by blast
+  hence "Suc (fMax (length |`| xs)) |\<in>| length |`| xs" by simp
+  thus False using Suc_n_not_le_n fMax_ge by blast
+qed
+
+function subst\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
+  "subst\<^sub>\<Lambda> e' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
+| "subst\<^sub>\<Lambda> e' x (Var\<^sub>\<Lambda> y) = (if x = y then e' else Var\<^sub>\<Lambda> y)"
+| "subst\<^sub>\<Lambda> e' x (Lam\<^sub>\<Lambda> y e) = (
+    let z = fresh_var (finsert x (free_vars\<^sub>\<Lambda> e' |\<union>| free_vars\<^sub>\<Lambda> e))
+    in Lam\<^sub>\<Lambda> z (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> z) y e)))"
+| "subst\<^sub>\<Lambda> e' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) (subst\<^sub>\<Lambda> e' x e\<^sub>2)"
+  by pat_completeness auto
+
+lemma size_subst\<^sub>\<Lambda>_var [simp]: "subst\<^sub>\<Lambda>_dom ((Var\<^sub>\<Lambda> x), y, e) \<Longrightarrow> size (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) y e) = size e"
+  by (induction "Var\<^sub>\<Lambda> x" y e arbitrary: x rule: subst\<^sub>\<Lambda>.pinduct) 
+     (simp_all add: subst\<^sub>\<Lambda>.psimps Let_def)
+
+termination subst\<^sub>\<Lambda>
+  by (relation "measure (size \<circ> snd \<circ> snd)") simp_all
+
+text \<open>With our capture-avoiding \<open>subst\<^sub>\<Lambda>\<close> in hand, the evaluation relation is simple.\<close>
+
+inductive evaluate\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> bool" (infix "\<Down>\<^sub>\<Lambda>" 50) where
+  ev_con\<^sub>\<Lambda>: "Con\<^sub>\<Lambda> k \<Down>\<^sub>\<Lambda> Con\<^sub>\<Lambda> k"
+| ev_app\<^sub>\<Lambda>: "e\<^sub>1 \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e\<^sub>1' \<Longrightarrow> e\<^sub>2 \<Down>\<^sub>\<Lambda> e\<^sub>2' \<Longrightarrow> subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1' \<Down>\<^sub>\<Lambda> e \<Longrightarrow> App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2 \<Down>\<^sub>\<Lambda> e"
+| ev_lam\<^sub>\<Lambda>: "Lam\<^sub>\<Lambda> x e \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e"
+
+theorem evaluate\<^sub>\<Lambda>_to_normal_form [elim]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> normal_form\<^sub>\<Lambda> e'" 
+  by (induction e e' rule: evaluate\<^sub>\<Lambda>.induct) simp_all
+
+
+
+
+
+
 
 text \<open>We would, of course, like to have the function value constructor take a \<open>value list \<Rightarrow> value\<close> 
 argument to represent the meaning of the function, but Isabelle - correctly - doesn't allow such 
@@ -22,31 +104,6 @@ function "more defined" if we need to. This preserves many of the nice features 
 semantics - in particular, compositionality - while still being acceptable to Isabelle's termination 
 checker _and_ being relatively simple to work with.\<close>
 
-text \<open>This is nevertheless a somewhat technical construction, so we start with a simple (not to say 
-well-trodden) example: the untyped lambda calculus. We will define its denotation using this method, 
-explaining as we go, and then proceed on to the real Lox value domain.\<close>
-
-text \<open>We define the lambda calculus in the usual way: variables, applications, abstractions, and an 
-uninterpreted base type of constants. (To avoid contaminating our namespace, we subscript everything 
-in this example theory with \<Lambda>.)\<close>
-
-datatype expr\<^sub>\<Lambda> = 
-  Var\<^sub>\<Lambda> string
-  | Con\<^sub>\<Lambda> int
-  | Lam\<^sub>\<Lambda> string expr\<^sub>\<Lambda>
-  | App\<^sub>\<Lambda> expr\<^sub>\<Lambda> expr\<^sub>\<Lambda>
-
-primrec free_vars\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string fset" where
-  "free_vars\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = {||}"
-| "free_vars\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = finsert x {||}"
-| "free_vars\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = free_vars\<^sub>\<Lambda> e |-| finsert x {||}"
-| "free_vars\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = free_vars\<^sub>\<Lambda> e\<^sub>1 |\<union>| free_vars\<^sub>\<Lambda> e\<^sub>2"
-
-primrec normal_form\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> bool" where
-  "normal_form\<^sub>\<Lambda> (Con\<^sub>\<Lambda> k) = True"
-| "normal_form\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) = True"
-| "normal_form\<^sub>\<Lambda> (Lam\<^sub>\<Lambda> x e) = True"
-| "normal_form\<^sub>\<Lambda> (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = False"
 
 text \<open>Our values, therefore, are either the base type or a function: and the functions are 
 represented, as noted above, by a finite set of value-value pairs, representing a finite section of 
@@ -219,47 +276,6 @@ qed (auto split: if_splits)
 lemma denote\<^sub>\<Lambda>_env_monotonic2 [elim]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>\<Lambda> \<nu>\<^sub>2 \<Longrightarrow> \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>1, y \<mapsto> \<nu>')) \<Longrightarrow> 
     \<nu> \<in> denote\<^sub>\<Lambda> e (\<rho>(x \<mapsto> \<nu>\<^sub>2, y \<mapsto> \<nu>'))"
   by (cases "x = y") (simp, smt denote\<^sub>\<Lambda>_env_monotonic fun_upd_twist)
-
-text \<open>To try out the semantics a bit, we now define a big-step operational semantics for the lambda 
-calculus and prove the equivalence of the two semantics. The operational semantics will use 
-capture-avoiding substitution, so we have to define that first.\<close>
-
-definition fresh_var :: "string fset \<Rightarrow> string" where
-  "fresh_var xs \<equiv> replicate (Suc (fMax (length |`| xs))) (CHR ''x'')"
-
-lemma fresh_is_fresh [simp]: "fresh_var xs |\<notin>| xs" 
-proof (unfold fresh_var_def, rule)
-  assume "replicate (Suc (fMax (length |`| xs))) (CHR ''x'') |\<in>| xs" 
-  hence "length (replicate (Suc (fMax (length |`| xs))) (CHR ''x'')) |\<in>| length |`| xs" by blast
-  hence "Suc (fMax (length |`| xs)) |\<in>| length |`| xs" by simp
-  thus False using Suc_n_not_le_n fMax_ge by blast
-qed
-
-function subst\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> string \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda>" where
-  "subst\<^sub>\<Lambda> e' x (Con\<^sub>\<Lambda> k) = Con\<^sub>\<Lambda> k"
-| "subst\<^sub>\<Lambda> e' x (Var\<^sub>\<Lambda> y) = (if x = y then e' else Var\<^sub>\<Lambda> y)"
-| "subst\<^sub>\<Lambda> e' x (Lam\<^sub>\<Lambda> y e) = (
-    let z = fresh_var (finsert x (free_vars\<^sub>\<Lambda> e' |\<union>| free_vars\<^sub>\<Lambda> e))
-    in Lam\<^sub>\<Lambda> z (subst\<^sub>\<Lambda> e' x (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> z) y e)))"
-| "subst\<^sub>\<Lambda> e' x (App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2) = App\<^sub>\<Lambda> (subst\<^sub>\<Lambda> e' x e\<^sub>1) (subst\<^sub>\<Lambda> e' x e\<^sub>2)"
-  by pat_completeness auto
-
-lemma size_subst\<^sub>\<Lambda>_var [simp]: "subst\<^sub>\<Lambda>_dom ((Var\<^sub>\<Lambda> x), y, e) \<Longrightarrow> size (subst\<^sub>\<Lambda> (Var\<^sub>\<Lambda> x) y e) = size e"
-  by (induction "Var\<^sub>\<Lambda> x" y e arbitrary: x rule: subst\<^sub>\<Lambda>.pinduct) 
-     (simp_all add: subst\<^sub>\<Lambda>.psimps Let_def)
-
-termination subst\<^sub>\<Lambda>
-  by (relation "measure (size \<circ> snd \<circ> snd)") simp_all
-
-text \<open>With our capture-avoiding \<open>subst\<^sub>\<Lambda>\<close> in hand, the evaluation relation is simple.\<close>
-
-inductive evaluate\<^sub>\<Lambda> :: "expr\<^sub>\<Lambda> \<Rightarrow> expr\<^sub>\<Lambda> \<Rightarrow> bool" (infix "\<Down>\<^sub>\<Lambda>" 50) where
-  ev_con\<^sub>\<Lambda>: "Con\<^sub>\<Lambda> k \<Down>\<^sub>\<Lambda> Con\<^sub>\<Lambda> k"
-| ev_app\<^sub>\<Lambda>: "e\<^sub>1 \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e\<^sub>1' \<Longrightarrow> e\<^sub>2 \<Down>\<^sub>\<Lambda> e\<^sub>2' \<Longrightarrow> subst\<^sub>\<Lambda> e\<^sub>2' x e\<^sub>1' \<Down>\<^sub>\<Lambda> e \<Longrightarrow> App\<^sub>\<Lambda> e\<^sub>1 e\<^sub>2 \<Down>\<^sub>\<Lambda> e"
-| ev_lam\<^sub>\<Lambda>: "Lam\<^sub>\<Lambda> x e \<Down>\<^sub>\<Lambda> Lam\<^sub>\<Lambda> x e"
-
-theorem evaluate\<^sub>\<Lambda>_to_normal_form [elim]: "e \<Down>\<^sub>\<Lambda> e' \<Longrightarrow> normal_form\<^sub>\<Lambda> e'" 
-  by (induction e e' rule: evaluate\<^sub>\<Lambda>.induct) simp_all
 
 text \<open>Before we can show its equivalence to the denotational semantics, we need to prove a lemma
 about the denotation of the substitution operation first: it is the same as substituting into the 
