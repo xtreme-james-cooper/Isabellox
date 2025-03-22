@@ -1,17 +1,17 @@
-theory Isabellox_08_Memory
-  imports Main
+theory Isabellox_04_Memory
+  imports Isabellox_03_Errors
 begin
 
 section \<open>Memory\<close>
 
-text \<open>We can now move into the actual semantics, but we need one significant abstraction before we 
-can define the actual language. Lox is an imperative language, with variables that can change their 
-value over the course of execution, and objects passed and assigned with by-reference semantics. 
-Thus, when we finally build our semantics for Lox, we will need not just an environment mapping 
-names to values, like a purely-functional language might have, but two separate parts: an 
-environment mapping names to addresses, and a memory, a map from addresses to values with some 
-fairly sophisticated behaviours attached. The environment can (and will) be represented just by a 
-simple function; the memory needs a proper definition, which we now provide.\<close>
+text \<open>We need one significant abstraction before we can define the semantics for the language. Lox 
+is an imperative language, with variables that can change their value over the course of execution, 
+and objects assigned and passed as arguments with by-reference semantics. Thus, when we build our 
+semantics for Lox, we will need not just an environment mapping names to values, like a 
+purely-functional language might have, but two separate parts: an environment mapping names to 
+addresses, and a memory, a map from addresses to values with some fairly sophisticated behaviours 
+attached. The environment can (and will) be represented just by a simple function; the memory needs 
+a proper definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 
@@ -68,6 +68,9 @@ primrec valid_pointer' :: "nat \<Rightarrow> addr \<Rightarrow> bool" where
 primrec valid_pointer :: "'v memory \<Rightarrow> addr \<Rightarrow> bool" where
   "valid_pointer (Mem hm mem) \<alpha> = valid_pointer' hm \<alpha>"
 
+primrec points_to_value :: "'v memory \<Rightarrow> addr \<Rightarrow> bool" where
+  "points_to_value (Mem hm mem) \<alpha> = (valid_pointer' hm \<alpha> \<and> isl (mem \<alpha>))"
+
 primrec valid_memory :: "'v memory \<Rightarrow> bool" where
   "valid_memory (Mem hm mem) = (\<forall>\<alpha>. valid_pointer' hm \<alpha> \<longrightarrow> (case mem \<alpha> of
       Inl \<nu> \<Rightarrow> True
@@ -95,7 +98,8 @@ lemma update_valid [simp]: "valid_memory \<sigma> \<Longrightarrow> valid_pointe
   by (induction \<sigma>) (simp_all split: sum.splits addr.splits)
 
 text \<open>We're not quite done: we need a function that tells us what the next address allocated will 
-be, for use in allocating reference types that know their own location.\<close>
+be, for use in allocating reference types that know their own location, and a way of allocating a 
+pointer, for passing by-reference types.\<close>
 
 primrec next_addr :: "'v memory \<Rightarrow> addr" where
   "next_addr (Mem hm mem) = Addr hm"
@@ -103,14 +107,15 @@ primrec next_addr :: "'v memory \<Rightarrow> addr" where
 lemma next_addr_valid_pointer [elim]: "alloc \<sigma> f = (\<alpha>, \<sigma>') \<Longrightarrow> next_addr \<sigma> = \<alpha>"
   by (induction \<sigma>) (auto split: sum.splits)
 
-text \<open>And a way of allocating a pointer, for by-reference types. We cannot yet prove validity 
-preservation, since it involve a property of the address (that it points directly to a value) that 
-we cannot yet express.\<close>
-
 primrec alloc_ptr :: "'v memory \<Rightarrow> addr \<Rightarrow> addr \<times> 'v memory" where
   "alloc_ptr (Mem hm mem) \<alpha> = (Addr hm, Mem (Suc hm) (mem(Addr hm := Inr \<alpha>)))"
 
-(* TODO *)
+lemma alloc_ptr_valid [elim]: "alloc_ptr \<sigma> \<alpha> = (\<alpha>', \<sigma>') \<Longrightarrow> valid_memory \<sigma> \<Longrightarrow> 
+    points_to_value \<sigma> \<alpha> \<Longrightarrow> valid_memory \<sigma>'"
+  by (induction \<sigma>) (auto split: sum.splits, auto)
+
+lemma alloc_ptr_valid_ptr [elim]: "alloc_ptr \<sigma> \<alpha> = (\<alpha>', \<sigma>') \<Longrightarrow> valid_pointer \<sigma>' \<alpha>'"
+  by (induction \<sigma>) auto
 
 text \<open>We also define a way of extending relations on values to relations on memories, and and show 
 that some basic ordering properties - reflexivity, antisymmetry, and transivity - carry over from 

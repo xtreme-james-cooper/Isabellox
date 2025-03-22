@@ -1,5 +1,5 @@
 theory Isabellox_01_FloatingPoint
-  imports Main
+  imports Isabellox_00_Introduction
 begin
 
 section \<open>Floating Point Numbers\<close>

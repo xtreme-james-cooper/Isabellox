@@ -1,5 +1,5 @@
-theory Isabellox_10_Values
-  imports "HOL-Library.FSet" Isabellox_02_Errors Isabellox_08_Memory
+theory Isabellox_05_Values
+  imports "HOL-Library.FSet" Isabellox_04_Memory
 begin
 
 section \<open>Values\<close>
@@ -8,10 +8,8 @@ text \<open>The sorts of values we can have are the same as the \<open>Value\<cl
 doubles, strings, functions, classes, and object instances. This makes sense, since the sorts of 
 values _are_ user-visible and so should be reflected in any implementation.\<close> 
 
-text \<open>Expository detour complete, we can return to the value domain of Lox. As mentioned before, Lox
-values can be nil, booleans, doubles, strings, functions, classes, or object instances. The 
-functions take a little care: lambda calculus functions were simply \<open>val\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda>\<close>s, but the 
-behaviour of a Lox function could never be summed up in a mere \<open>value list \<Rightarrow> value\<close>. We need to 
+text \<open>The functions take a little care: lambda calculus functions were simply \<open>val\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda>\<close>s, but 
+the behaviour of a Lox function could never be summed up in a mere \<open>value list \<Rightarrow> value\<close>. We need to 
 take in and pass out a memory to indicate state modifications, we need to log any prints or error 
 messages coming out of the body, and it will turn out that there's even a special dynamic 
 environment we need to pass in. So the actual behavior will be much messier, as indicated by the 

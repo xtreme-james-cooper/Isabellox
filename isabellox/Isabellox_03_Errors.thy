@@ -1,16 +1,14 @@
-theory Isabellox_02_Errors
-  imports Isabellox_01_FloatingPoint
+theory Isabellox_03_Errors
+  imports Isabellox_02_AbstractSyntax
 begin      
 
 section \<open>Error Reporting\<close>
 
-text \<open>We begin the development proper, as is often the case, with something isolated but required 
-all over: in our case, error reporting. Lox has three different sources of errors: parsing errors, 
+text \<open>We also need error reporting. Lox has three different sources of errors: parsing errors, 
 compile-time errors, and runtime errors (although, for reasons explained later, we call the second 
 "resolver errors"). We define a datatype for each of these, and functions to turn them into the
-appropriate strings.\<close>
-
-datatype identifier = Name (id_name: string) (id_line: nat)
+appropriate strings. The denotational semantics proper will require only the runtime errors, but we
+define three sorts ahead of time for simplicity.\<close>
 
 datatype parse_error = 
   UnterminatedString | UnexpectedCharacter | InvalidAssignment | ExpectParenAfterArgs 
@@ -103,6 +101,8 @@ primrec runtime_error_message :: "runtime_error \<Rightarrow> string" where
 definition runtime_error :: "runtime_error \<Rightarrow> nat \<Rightarrow> string" where
   "runtime_error err line \<equiv> 
     runtime_error_message err @ ''\<newline>[line '' @ nat_to_string line @ '']''"
+
+subsection \<open>Output\<close>
 
 text \<open>While we're talking about I/O, we will introduce the more generalized program output type. 
 Since a program can print regular output before it errors, we choose our output to be either a 

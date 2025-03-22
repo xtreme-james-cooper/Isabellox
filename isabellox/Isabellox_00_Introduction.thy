@@ -49,8 +49,8 @@ interest, and wanted to try his hand at it. And Lox doesn't have concurrency, so
 roadblock.\<close>
 
 text \<open>Then, there's simply happenstance: at a critical moment in writing this paper, when the author 
-was about to bite the bullet and commit to defining an operational semantics for Lox, he came across 
-a paper by Jeremy G. Siek ("Revisiting Elementary Denotational Semantics", 
+was about to bite the bullet and commit to defining an _operational_ semantics for Lox, he came 
+across a paper by Jeremy G. Siek ("Revisiting Elementary Denotational Semantics", 
 https://arxiv.org/pdf/1707.03762) which showed how to use denotational semantics in Isabelle 
 specifically in a quite simple way. It was too interesting an idea to pass up trying out, and it 
 worked well; so denotational semantics it is.\<close>
