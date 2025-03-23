@@ -4,32 +4,6 @@ begin
 
 section \<open>Denotational Semantics\<close>
 
-text \<open>What, then, is denotational semantics? The basic principle is straightforward and attractive: 
-rather than defining the meaning of a program indirectly via a set of transition rules (as in 
-operational semantics), or skipping meaning entirely by defining directly what properties can be 
-proven about various language constructs (as in axiomatic semantics), denotational semantics assigns 
-to each program a mathematical object _as_ its meaning. This permits proofs about programs to be
-performed directly "in mathematics", where there is already a centuries-deep body of understanding 
-and technique. Optimizing \<open>x := y + 5 + y + 4;\<close> to \<open>x := 2 * y + 9;\<close>, for instance, in operational 
-semantics requires a proof about machine transitions or rewrite sequences; in axiomatic semantics it 
-requires showing that every fact provable about the one is provable about the other. In denotational 
-semantics there is almost nothing to be proved: the denotation of each term is simply identical. 
-This ease of use is enhanced by a principle called "compositionality": that the meaning of a 
-program be expressible _purely_ in terms of the meanings of its parts*. This principle may seem 
-clearly desirable or even necessary; but it imposes some significant theoretical challenges in defining 
-a denotation, which will become clear as we go along.\<close> 
-
-text \<open>*Axiomatic semantics usually are also compositional; operational semantics rarely are. It's 
-possible that not needing to conform to this restriction is part of the reason operational semantics 
-are more popular nowadays - at the very least, it definitely does lower the bar to entry, as we 
-shall see.\<close>
-
-text \<open>We will introduce denotational semantics with three small case studies: a simple expression 
-language, a simple statement language, and the untyped lambda-calculus. Lox has expressions, 
-statements, and first-class functions, so much of the effort will able to be reused in the full 
-language semantics. We will, however, subscript all the definitions specific to these languages to 
-avoid polluting the theory namespace.\<close>
-
 subsection \<open>Expressions\<close>
 
 text \<open>We define an abstract syntax for a small expression language, over integers, booleans, and 
@@ -48,11 +22,7 @@ datatype expr\<^sub>E =
   | Snd\<^sub>E expr\<^sub>E
   | Var\<^sub>E string
 
-text \<open>The next step is defining a mathematical _domain_ which our expressions represent. (The word 
-domain here is standard, but a little awkward, since the denotation function takes _expressions_ as 
-its domain (in the function sense) and domains (in the semantics sense) as its range. We will avoid 
-the function terminology as much as possible to reduce confusion, instead preferring the more 
-computational "input" and "output".) For our language, the domain is small and simple: just exactly 
+text \<open>The next step is defining a mathematical _domain_ which our expressions represent. ( For our language, the domain is small and simple: just exactly 
 the possible values of an expression.\<close>
 
 datatype value\<^sub>V = Num\<^sub>V int | Bool\<^sub>V bool | Pair\<^sub>V value\<^sub>V value\<^sub>V

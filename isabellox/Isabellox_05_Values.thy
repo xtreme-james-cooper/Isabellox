@@ -6,15 +6,19 @@ section \<open>Values\<close>
 
 text \<open>The sorts of values we can have are the same as the \<open>Value\<close> subclasses in jlox: nil, booleans, 
 doubles, strings, functions, classes, and object instances. This makes sense, since the sorts of 
-values _are_ user-visible and so should be reflected in any implementation.\<close> 
+values _are_ user-visible and so should be reflected in any implementation. Primitive types are 
+simple; classes have names, methods, and an optional superclass; instances have a class and fields. 
+All of our reference types know their own address, so we can implement pointer equality and 
+by-reference argument passing.\<close> 
 
-text \<open>The functions take a little care: lambda calculus functions were simply \<open>val\<^sub>\<Lambda> \<Rightarrow> val\<^sub>\<Lambda>\<close>s, but 
-the behaviour of a Lox function could never be summed up in a mere \<open>value list \<Rightarrow> value\<close>. We need to 
-take in and pass out a memory to indicate state modifications, we need to log any prints or error 
-messages coming out of the body, and it will turn out that there's even a special dynamic 
-environment we need to pass in. So the actual behavior will be much messier, as indicated by the 
-actual argument type below. We will explain it in full when we reach the main semantics in the next 
-section.\<close>
+text \<open>We discussed earlier how the value domain would represent functions; but in fact we need a 
+little more work to fully represent them. Scott and Stratchey's lambda calculus functions were 
+simply \<open>value \<Rightarrow> value\<close>s, but the behaviour of a Lox function could never be summed up in a mere 
+\<open>(value \<times> value) fset\<close> or even a \<open>(value list \<times> value) fset\<close>. We need to take in and pass out a 
+memory to indicate state modifications, we need to log any prints or error messages coming out of 
+the body, and it will turn out that there's even a special dynamic environment we need to pass in. 
+So the actual behavior will be much messier, as indicated by the actual argument type below. We will 
+explain it in full when we reach the main semantics in the next section.\<close>
 
 datatype "class" = 
   VCClass (class_name: string) (class_line: nat) (superclass: "class option") 
@@ -33,9 +37,9 @@ and "function" =
     (behaviour: "((env \<times> value memory \<times> value list) \<times> (value \<times> value memory \<times> output)) fset")
 
 text \<open>We need an equality on values. This is mostly simple, although Lox allows us to check the 
-equality of functions, classes, and instances. We keep an address in these sorts of values so we can 
-use pointer-equality, taking advantage of the fact that once a reference value is in our memory it 
-may be updated but is is ever moved or copied.\<close>
+equality of functions, classes, and instances. We use the address in these sorts of values for 
+pointer-equality, taking advantage of the fact that once a reference value is in our memory it may 
+be updated but is is never moved or copied.\<close>
 
 primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=\<^sub>v" 50) where
   "VNil =\<^sub>v v\<^sub>2 = (v\<^sub>2 = VNil)"
@@ -93,43 +97,44 @@ primrec value_cc :: "value \<Rightarrow> calling_convention" where
 | "value_cc (VInstance _ _ \<alpha>) = ByReference \<alpha>"
 
 text \<open>Siek's Elementary Denotational Semantics approach is simpler than the alternatives, but 
-"simpler" of course does not mean "free". We still need to define our definedness partial order on 
+"simpler" of course does not mean "free". We still need to create a definedness partial order on 
 values.\<close>
 
-fun lte_value :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>v" 50) 
+fun lte_value :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<nu>" 50) 
 and lte_function :: "function \<Rightarrow> function \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>f" 50) where
-  "v \<sqsubseteq>\<^sub>v VNil = (v = VNil)"
-| "v \<sqsubseteq>\<^sub>v VBool b = (v = VBool b)"
-| "v \<sqsubseteq>\<^sub>v VNum d = (v = VNum d)"
-| "v \<sqsubseteq>\<^sub>v VStr s = (v = VStr s)"
-| "v \<sqsubseteq>\<^sub>v VFunc f \<alpha> = (case v of VFunc f' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> f' \<sqsubseteq>\<^sub>f f | _ \<Rightarrow> False)"
-| "v \<sqsubseteq>\<^sub>v VClass c \<alpha> = (case v of VClass c' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> c' = c | _ \<Rightarrow> False)"
-| "v \<sqsubseteq>\<^sub>v VInstance c f \<alpha> = (v = VInstance c f \<alpha>)"
+  "v \<sqsubseteq>\<^sub>\<nu> VNil = (v = VNil)"
+| "v \<sqsubseteq>\<^sub>\<nu> VBool b = (v = VBool b)"
+| "v \<sqsubseteq>\<^sub>\<nu> VNum d = (v = VNum d)"
+| "v \<sqsubseteq>\<^sub>\<nu> VStr s = (v = VStr s)"
+| "v \<sqsubseteq>\<^sub>\<nu> VFunc f \<alpha> = (case v of VFunc f' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> f' \<sqsubseteq>\<^sub>f f | _ \<Rightarrow> False)"
+| "v \<sqsubseteq>\<^sub>\<nu> VClass c \<alpha> = (case v of VClass c' \<alpha>' \<Rightarrow> \<alpha>' = \<alpha> \<and> c' = c | _ \<Rightarrow> False)"
+| "v \<sqsubseteq>\<^sub>\<nu> VInstance c f \<alpha> = (v = VInstance c f \<alpha>)"
 
 | "f \<sqsubseteq>\<^sub>f VFFunc n a b = (case f of VFFunc n' a' b' \<Rightarrow> n' = n \<and> a' = a \<and> fset b' \<subseteq> fset b)"
 
-text \<open>And having defined it, we must prove it really is a partial order. Fortunately, this proof is 
-easy.\<close>
+text \<open>And having defined it, we must prove it really is a partial order; that is, that it is 
+reflexive, transitive, and antisymmetric. Fortunately, this proof is easy.\<close>
 
-lemma lte_value_refl [simp]: "v \<sqsubseteq>\<^sub>v v"
+lemma lte_value_refl [simp]: "v \<sqsubseteq>\<^sub>\<nu> v"
 and lte_function_refl [simp]: "f \<sqsubseteq>\<^sub>f f"
   by (induction v and f) (simp_all add: option.rel_sel domIff)
 
-lemma lte_value_antisym [dest, consumes 2]: "v\<^sub>1 \<sqsubseteq>\<^sub>v v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>v v\<^sub>1 \<Longrightarrow> v\<^sub>1 = v\<^sub>2"
+lemma lte_value_antisym [dest, consumes 2]: "v\<^sub>1 \<sqsubseteq>\<^sub>\<nu> v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>\<nu> v\<^sub>1 \<Longrightarrow> v\<^sub>1 = v\<^sub>2"
 and lte_function_antisym [dest, consumes 2]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Longrightarrow> f\<^sub>2 \<sqsubseteq>\<^sub>f f\<^sub>1 \<Longrightarrow> f\<^sub>1 = f\<^sub>2"
   by (induction v\<^sub>1 v\<^sub>2 and f\<^sub>1 f\<^sub>2 rule: lte_value_lte_function.induct)
      (simp_all add: fset_inject split: value.splits function.splits)
 
-lemma lte_value_trans [elim]: "v\<^sub>1 \<sqsubseteq>\<^sub>v v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>v v\<^sub>3 \<Longrightarrow> v\<^sub>1 \<sqsubseteq>\<^sub>v v\<^sub>3"
+lemma lte_value_trans [elim]: "v\<^sub>1 \<sqsubseteq>\<^sub>\<nu> v\<^sub>2 \<Longrightarrow> v\<^sub>2 \<sqsubseteq>\<^sub>\<nu> v\<^sub>3 \<Longrightarrow> v\<^sub>1 \<sqsubseteq>\<^sub>\<nu> v\<^sub>3"
 and lte_function_trans [elim]: "f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>2 \<Longrightarrow> f\<^sub>2 \<sqsubseteq>\<^sub>f f\<^sub>3 \<Longrightarrow> f\<^sub>1 \<sqsubseteq>\<^sub>f f\<^sub>3"
   by (induction v\<^sub>2 v\<^sub>3 and f\<^sub>2 f\<^sub>3 arbitrary: v\<^sub>1 and f\<^sub>1 rule: lte_value_lte_function.induct)
      (auto split: value.splits function.splits)
 
-text \<open>We also extend it over memories. Proving it is a partial order then follows immediately, since
-we already proved the properties over generically lifted memory relations.\<close>
+text \<open>We also extend the relation over memories. Proving it is a partial order then follows 
+immediately, since we already proved the properties over generically lifted memory relations last 
+section.\<close>
 
 abbreviation lte_memory :: "value memory \<Rightarrow> value memory \<Rightarrow> bool" (infix "\<sqsubseteq>\<^sub>\<sigma>" 50) where
-  "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> lift_rel_memory (\<sqsubseteq>\<^sub>v) \<sigma> \<sigma>'"
+  "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<equiv> lift_rel_memory (\<sqsubseteq>\<^sub>\<nu>) \<sigma> \<sigma>'"
 
 lemma lte_memory_refl [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>"
   by simp
@@ -152,9 +157,9 @@ fun "apply" :: "function \<Rightarrow> (env \<times> value memory \<times> value
   "apply (VFFunc x a f) (\<gamma>, \<sigma>, \<nu>s) = 
     { (\<nu>', \<sigma>', \<omega>) | \<nu>' \<sigma>' \<omega> \<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
       \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> 
-      list_all2 (\<sqsubseteq>\<^sub>v) \<nu>s' \<nu>s \<and> 
+      list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s' \<nu>s \<and> 
       ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), (\<nu>, \<sigma>\<^sub>2, \<omega>)) \<in> fset f \<and> 
-      \<nu>' \<sqsubseteq>\<^sub>v \<nu> \<and> 
+      \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> 
       \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 }"
 
 end

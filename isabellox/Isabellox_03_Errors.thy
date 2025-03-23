@@ -8,7 +8,7 @@ text \<open>We also need error reporting. Lox has three different sources of err
 compile-time errors, and runtime errors (although, for reasons explained later, we call the second 
 "resolver errors"). We define a datatype for each of these, and functions to turn them into the
 appropriate strings. The denotational semantics proper will require only the runtime errors, but we
-define three sorts ahead of time for simplicity.\<close>
+define all three sorts ahead of time for simplicity.\<close>
 
 datatype parse_error = 
   UnterminatedString | UnexpectedCharacter | InvalidAssignment | ExpectParenAfterArgs 
@@ -120,6 +120,6 @@ text \<open>We also have a function to combine outputs, aborting on the leftmost
 fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr "\<oplus>" 65) where 
   "SuccessOut s \<oplus> SuccessOut s' = SuccessOut (s @ s')"
 | "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
-| "FailureOut s err \<oplus> \<omega> = FailureOut s err"
+| "FailureOut s err \<oplus> out = FailureOut s err"
 
 end
