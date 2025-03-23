@@ -1,25 +1,8 @@
-theory Isabellox_13_Interpreter
-  imports Isabellox_11_Semantics
+theory Isabellox_09_Interpreter
+  imports Isabellox_08_Resolver
 begin
 
-text \<open>At this point we have fully-defined the semantics of Lox. And if we had just invented Lox, 
-that would be well and good; but of course, Lox already exists, with an informal specification and 
-reference implementation available online for anyone to peruse. It might be well here to recall 
-Knuth's wise words: "Beware of bugs in the above code; I have only proved it correct, not tried it." 
-(Knuth 1977, https://staff.fnwi.uva.nl/p.vanemdeboas/knuthnote.pdf) So how _can_ we match our 
-semantics to reality? Formalizing the jlox interpreter (let alone the clox compiler) would be a 
-heavy task; but formalizing _an_ interpreter is well within reach. Once we have an interpreter 
-correct with respect to the semantics, we can extract the code and run it against the test suites 
-provided with the Crafting Interpreters source. If that passes, then we have a proof that our 
-semantics is, if not provably a perfect match against the jlox/clox behavioural spec*, at least 
-close enough to count by the standards of the implementation list on github. So we will proceed this 
-way.\<close>
-
-text \<open>*The test suite does not nail down, for instance, whether \<open>nil(nil.x);\<close> should error on the 
-inappropriate callee or the inappropriate field access in the arguments. In fact both our semantics 
-and jlox evaluate the callee, then the arguments, and only then check that the callee is a function; 
-but in principle our semantics could swapped the last two and the test-suite-based approach would 
-have left us none the wiser.\<close>
+section \<open>Interpreter\<close>
 
 text \<open>Our interpeter needs its own form of value, since we cannot manipulate infinite sets directly 
 in OCaml. But aside from having our functions carry around their code bodies instead of an abstract 
@@ -64,10 +47,10 @@ abstracted over the stored value type, so we can proceed immediately to the inte
 except for the different type of values, are identical.\<close>
 
 primrec interpret\<^sub>l :: "literal \<Rightarrow> value\<^sub>I" where
-  "interpret\<^sub>l NIL = INil"
-| "interpret\<^sub>l (BOOLEAN b) = IBool b"
-| "interpret\<^sub>l (NUMBER d) = INum d"
-| "interpret\<^sub>l (STRING d) = IStr d"
+  "interpret\<^sub>l literal.NIL = INil"
+| "interpret\<^sub>l (literal.BOOLEAN b) = IBool b"
+| "interpret\<^sub>l (literal.NUMBER d) = INum d"
+| "interpret\<^sub>l (literal.STRING d) = IStr d"
 
 primrec interpret\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value\<^sub>I \<Rightarrow> value\<^sub>I + runtime_error \<times> nat" where
   "interpret\<^sub>u NEG line v = (case v of

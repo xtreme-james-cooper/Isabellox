@@ -1,7 +1,0 @@
-theory Isabellox_99_CompileAll
-  imports Isabellox_09_ElementaryDomain Isabellox_12_FullSemantics Isabellox_13_Interpreter
-begin
-
-
-
-end

@@ -1,14 +1,31 @@
-theory Isabellox_04_Parser
-  imports "HOL-Library.Monad_Syntax" Isabellox_03_Syntax
+theory Isabellox_07_Parser
+  imports "HOL-Library.Monad_Syntax" Isabellox_06_Semantics
 begin
 
 section \<open>Parsing\<close>
 
-text \<open>A parser is not strictly necessary for our semantics, which operates at the level of programs
-rather than textual representations of programs, but it will be useful for testing later and, 
-besides, allows us to validate the claim in the last section about the accuracy of the syntax. 
-Still, the parser isn't the main point of interest of this paper, so we move through it quickly and 
-without much commentary, based on the scanner and parser from the jlox interpreter in the book.\<close>
+text \<open>At this point we have fully-defined the semantics of Lox. And if we had just invented Lox, 
+that would be well and good; but of course, Lox already exists, with an informal specification and 
+reference implementation available online for anyone to peruse. It might be well here to recall 
+Knuth's wise words: "Beware of bugs in the above code; I have only proved it correct, not tried it." 
+(Knuth 1977, https://staff.fnwi.uva.nl/p.vanemdeboas/knuthnote.pdf) So how _can_ we match our 
+semantics to reality? Formalizing the jlox interpreter (let alone the clox compiler) would be a 
+heavy task; but formalizing _an_ interpreter is well within reach. Once we have an interpreter 
+correct with respect to the semantics, we can extract the code and run it against the test suites 
+provided with the Crafting Interpreters source. If that passes, then we have a proof that our 
+semantics is, if not provably a perfect match against the jlox/clox behavioural spec*, at least 
+close enough to count by the standards of the implementation list on github. So we will proceed this 
+way.\<close>
+
+text \<open>*The test suite does not nail down, for instance, whether \<open>nil(nil.x);\<close> should error on the 
+inappropriate callee or the inappropriate field access in the arguments. In fact both our semantics 
+and jlox/clox evaluate the callee, then the arguments, and only then check that the callee is a 
+function; but in principle our semantics could swapped the last two and the test-suite-based 
+approach would have left us none the wiser.\<close>
+
+text \<open>We start our interpreter back at the beginning, with the parser. It isn't the main point of 
+interest of this paper, so we move through it quickly and without much commentary, based on the 
+scanner and parser from the jlox interpreter in the book.\<close>
 
 text \<open>First, the tokenizer.\<close>
 
@@ -272,29 +289,29 @@ take a simpler - not to say cruder - approach: we give our parser a gas counter 
 every recursive call. Since the length of the token list bounds the depth of the parser, we can be 
 sure this approach works.\<close>
 
-definition parse_eq_op :: "(nat \<times> equality_op) parser" where
+definition parse_eq_op :: "(nat \<times> binop) parser" where
   "parse_eq_op \<equiv> 
     do { tok \<leftarrow> check\<^sub>p BANG_EQUAL ; pure\<^sub>p (tok, NEQ) } \<bbar> 
     do { tok \<leftarrow> check\<^sub>p EQUAL_EQUAL ; pure\<^sub>p (tok, EQ) }"
 
-definition parse_cmp_op :: "(nat \<times> comparison_op) parser" where 
+definition parse_cmp_op :: "(nat \<times> binop) parser" where 
   "parse_cmp_op \<equiv> 
     do { tok \<leftarrow> check\<^sub>p GREATER ; pure\<^sub>p (tok, GT) } \<bbar>
     do { tok \<leftarrow> check\<^sub>p GREATER_EQUAL ; pure\<^sub>p (tok, GTE) } \<bbar>
     do { tok \<leftarrow> check\<^sub>p LESS ; pure\<^sub>p (tok, LT) } \<bbar>
     do { tok \<leftarrow> check\<^sub>p LESS_EQUAL ; pure\<^sub>p (tok, LTE) }"
 
-definition parse_term_op :: "(nat \<times> term_op) parser" where 
+definition parse_term_op :: "(nat \<times> binop) parser" where 
   "parse_term_op \<equiv> 
-    do { tok \<leftarrow> check\<^sub>p PLUS ; pure\<^sub>p (tok, term_op.PLUS) } \<bbar> 
-    do { tok \<leftarrow> check\<^sub>p MINUS ; pure\<^sub>p (tok, term_op.MINUS) }"
+    do { tok \<leftarrow> check\<^sub>p PLUS ; pure\<^sub>p (tok, Plus) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p MINUS ; pure\<^sub>p (tok, Minus) }"
 
-definition parse_factor_op :: "(nat \<times> factor_op) parser" where 
+definition parse_factor_op :: "(nat \<times> binop) parser" where 
   "parse_factor_op \<equiv> 
-    do { tok \<leftarrow> check\<^sub>p SLASH ; pure\<^sub>p (tok, DIV) } \<bbar> 
-    do { tok \<leftarrow> check\<^sub>p STAR ; pure\<^sub>p (tok, TIMES) }"
+    do { tok \<leftarrow> check\<^sub>p SLASH ; pure\<^sub>p (tok, Div) } \<bbar> 
+    do { tok \<leftarrow> check\<^sub>p STAR ; pure\<^sub>p (tok, Times) }"
 
-definition parse_unary_op :: "(nat \<times> unary_op) parser" where 
+definition parse_unary_op :: "(nat \<times> unop) parser" where 
   "parse_unary_op \<equiv> 
     do { tok \<leftarrow> check\<^sub>p MINUS ; pure\<^sub>p (tok, NEG) } \<bbar> 
     do { tok \<leftarrow> check\<^sub>p BANG ; pure\<^sub>p (tok, NOT) }"
@@ -647,21 +664,5 @@ definition parse :: "string \<Rightarrow> program + string" where
       | ParseError l e \<Rightarrow> Inr (parse_error l e)
       | ParseFail \<Rightarrow> Inr (parse_error 0 ParserUncaughtFail))
     | Inr (e, l) \<Rightarrow> Inr (parse_error l e))"
-
-text \<open>Now, our parser complete, we can prove that the printed version of a parsed program is, modulo
-whitespace, the same as the original string.\<close>
-
-lemma parse_program_preserves [simp]: "scan_for_errors s 0 = [] \<Longrightarrow> tokenize' s 0 = ts \<Longrightarrow>
-  parse_program (length ts) ts = Parsed p ts' \<Longrightarrow>
-    filter (Not \<circ> char_is_whitespace) (concat (map (print\<^sub>d 0) p)) = 
-      filter (Not \<circ> char_is_whitespace) s"
-  apply (induction p)
-   apply simp_all
-  by simp
-
-theorem parsing_preserves_information [simp]: "parse s = Inl p \<Longrightarrow> 
-    filter (Not \<circ> char_is_whitespace) (print\<^sub>p p) = filter (Not \<circ> char_is_whitespace) s"
-  by (induction p) 
-     (simp_all add: parse_def tokenize_def split: sum.splits list.splits parse.splits prod.splits)
 
 end

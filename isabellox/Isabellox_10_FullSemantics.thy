@@ -1,6 +1,5 @@
-theory Isabellox_12_FullSemantics
-  imports Isabellox_04_Parser Isabellox_06_SyntaxConversion Isabellox_07_Resolver 
-    Isabellox_11_Semantics
+theory Isabellox_10_FullSemantics
+  imports Isabellox_09_Interpreter
 begin
 
 subsection \<open>Full Semantics\<close>
@@ -11,9 +10,20 @@ returns precisely the outputs to stdout and stderr that Lox would.\<close>
 definition lox_denotation :: "string \<Rightarrow> string \<times> string" where
   "lox_denotation s \<equiv> (case parse s of
     Inl p \<Rightarrow> 
-      let p' = abstract\<^sub>p p
-      in let res_err = resolve\<^sub>p p'
+      let res_err = resolve\<^sub>p p'
       in let \<omega>s = denote\<^sub>p p'
+      in if res_err \<noteq> '''' then ('''', res_err) 
+         else if \<omega>s = {} then ('''', ''Failure: nontermination'')
+         else (case the_elem \<omega>s of
+            SuccessOut s \<Rightarrow> (s, '''')
+          | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))
+  | Inr s \<Rightarrow> ('''', s))"
+
+definition lox_interpreter :: "string \<Rightarrow> string \<times> string" where
+  "lox_denotation s \<equiv> (case parse s of
+    Inl p \<Rightarrow> 
+      let res_err = resolve\<^sub>p p'
+      in let \<omega> = interpret\<^sub>p p'
       in if res_err \<noteq> '''' then ('''', res_err) 
          else if \<omega>s = {} then ('''', ''Failure: nontermination'')
          else (case the_elem \<omega>s of

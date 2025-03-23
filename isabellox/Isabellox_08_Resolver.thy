@@ -1,29 +1,30 @@
-theory Isabellox_107_Resolver
-  imports Isabellox_03_Errors
+theory Isabellox_08_Resolver
+  imports Isabellox_07_Parser
 begin
 
 section \<open>Resolver\<close>
 
-text \<open>At this point, it seems like we could simply begin defining the meaning of program execution. 
-However, Lox has a variable-resolution step (its own phase in jlox; part of the compilation process 
-in clox) that statically eliminates certain programs _before_ interpretation begins: 
-\<open>print 3; fun foo() { var x = x; }\<close>, for example, immediately prints 
-\<open>[line 3] Error at 'x': Can't read local variable in its own initializer.\<close> to stderr without 
-printing anything to stdout. (Indeed, if run, the dynamic flow of the program would never even enter 
-the body of the function \<open>foo\<close>; the resolver flags \<open>x\<close>'s initialization as invalid anyways.) 
-Likewise, the program \<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even though 
-dynamic execution would have aborted before the function definition was reached. So we need* one 
-initial pass to gather up these errors.\<close>
+text \<open>Next up, the compilation step. Lox is a dynamically-typed language, and we're going to 
+interpret it, so it might seem like this is unnecessary. However, Lox has a variable-resolution step 
+(its own phase in jlox; part of the bytecode compilation process in clox) that statically eliminates 
+certain programs _before_ interpretation begins: \<open>print 3; fun foo() { var x = x; }\<close>, for example, 
+immediately prints \<open>[line 3] Error at 'x': Can't read local variable in its own initializer.\<close> to 
+stderr without printing anything to stdout. (Indeed, if run, the dynamic flow of the program would 
+never even enter the body of the function \<open>foo\<close>; the resolver flags \<open>x\<close>'s initialization as invalid 
+anyways.) Likewise, the program \<open>print nil.y; fun foo() { var x = x; }\<close> prints the same error even 
+though dynamic execution would have aborted before the function definition was reached. So we need* 
+one initial pass to gather up these errors.\<close>
 
-text \<open>*Well, strictly speaking we _could_ stick it into the denotation, which as we will see 
-evaluates every part of the program, even the dynamically unnecessary ones. But the semantics are 
-complicated enough already - and the resolver is decently complex on its own - and putting them 
-together would be a huge mess. Better to separate our concerns.\<close>
+text \<open>*Well, strictly speaking we _could_ stick it into the interpreter, relying on the same sort of
+speculative-execution-and-abort behavior as our semantics. (Indeed, if we really wanted, we could 
+have merged it into the semantics themselves.) But the interpreter is complicated enough already - 
+and the resolver is decently complex on its own - and putting them together would be a huge mess. 
+Better to separate our concerns.\<close>
 
 text \<open>As its name suggests, in the book the resolver also gives every (lexically-bound) variable an 
 index into the runtime environment stack, speeding variable lookup. This is purely an optimization, 
-though, and does not observably affect the semantics. Our semantic definition will use keep 
-\<open>identifier\<close>s as its names all the way through.\<close>
+though, and does not observably affect the semantics. Our interpreter will keep \<open>identifier\<close>s as its 
+names all the way through. We're building it for verifiability, not efficiency.\<close>
 
 text \<open>We define a function context for the resolver to work with: at top-level, in a block but not 
 in a function or class, in a function, in a class constructor, or in a method; and for the last two,
