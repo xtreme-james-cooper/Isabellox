@@ -17,7 +17,7 @@ definition lox_denotation :: "string \<Rightarrow> string \<times> string" where
          else (case the_elem \<omega>s of
             SuccessOut s \<Rightarrow> (s, '''')
           | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))
-  | Inr s \<Rightarrow> ('''', s))"
+  | Inr err \<Rightarrow> ('''', err))"
 
 definition lox_interpreter :: "string \<Rightarrow> string \<times> string" where
   "lox_denotation s \<equiv> (case parse s of
@@ -29,6 +29,6 @@ definition lox_interpreter :: "string \<Rightarrow> string \<times> string" wher
          else (case the_elem \<omega>s of
             SuccessOut s \<Rightarrow> (s, '''')
           | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))
-  | Inr s \<Rightarrow> ('''', s))"
+  | Inr err \<Rightarrow> ('''', err))"
 
 end

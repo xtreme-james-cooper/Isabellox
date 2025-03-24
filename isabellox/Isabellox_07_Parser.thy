@@ -337,17 +337,17 @@ fun assignment_lvalue :: "nat \<Rightarrow> logic_or \<Rightarrow> (call option 
       assignment_lvalue' t c"
 | "assignment_lvalue t _ = err\<^sub>p t InvalidAssignment"
 
-fun parse_expression :: "nat \<Rightarrow> expression parser" 
-and parse_or :: "nat => logic_or parser"
-and parse_and :: "nat => logic_and parser" 
-and parse_equality :: "nat \<Rightarrow> equality parser" 
-and parse_comparison :: "nat => comparison parser"
-and parse_term :: "nat \<Rightarrow> term parser" 
-and parse_factor :: "nat => factor parser" 
-and parse_unary :: "nat \<Rightarrow> unary parser"
-and parse_call :: "nat \<Rightarrow> call parser" 
-and parse_call_args :: "nat \<Rightarrow> call_arg parser"
-and parse_primary :: "nat \<Rightarrow> primary parser" where
+fun parse_expression :: "nat \<Rightarrow> expr parser" 
+and parse_or :: "nat => expr parser"
+and parse_and :: "nat => expr parser" 
+and parse_equality :: "nat \<Rightarrow> expr parser" 
+and parse_comparison :: "nat => expr parser"
+and parse_term :: "nat \<Rightarrow> expr parser" 
+and parse_factor :: "nat => expr parser" 
+and parse_unary :: "nat \<Rightarrow> expr parser"
+and parse_call :: "nat \<Rightarrow> expr parser" 
+and parse_call_args :: "nat \<Rightarrow> expr list parser"
+and parse_primary :: "nat \<Rightarrow> expr parser" where
   "parse_expression (Suc k) = do { 
     expr \<leftarrow> parse_or k ;
     do {
@@ -355,7 +355,7 @@ and parse_primary :: "nat \<Rightarrow> primary parser" where
       value \<leftarrow> parse_expression k ;
       (c, x) \<leftarrow> assignment_lvalue equals expr ;
       pure\<^sub>p (EAssign c x value)
-    } \<bbar> pure\<^sub>p (EOr expr)
+    } \<bbar> pure\<^sub>p expr
   }"
 
 | "parse_or k = do {

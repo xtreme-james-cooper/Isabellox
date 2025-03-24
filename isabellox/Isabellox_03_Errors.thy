@@ -122,4 +122,10 @@ fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr
 | "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
 | "FailureOut s err \<oplus> out = FailureOut s err"
 
+lemma empty_id_left [simp]: "empty_output \<oplus> out = out"
+  by (induction out) (simp_all add: empty_output_def)
+
+lemma empty_id_right [simp]: "out \<oplus> empty_output = out"
+  by (induction out) (simp_all add: empty_output_def)
+
 end
