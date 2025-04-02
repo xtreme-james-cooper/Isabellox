@@ -1,5 +1,5 @@
-theory Isabellox_07_Parser
-  imports "HOL-Library.Monad_Syntax" Isabellox_06_Semantics
+theory Isabellox_08_Parser
+  imports Isabellox_07_Semantics
 begin
 
 section \<open>Parsing\<close>

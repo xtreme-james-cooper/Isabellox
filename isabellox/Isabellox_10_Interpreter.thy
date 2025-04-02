@@ -1,5 +1,5 @@
-theory Isabellox_09_Interpreter
-  imports Isabellox_08_Resolver
+theory Isabellox_10_Interpreter
+  imports Isabellox_09_Resolver
 begin
 
 section \<open>Interpreter\<close>

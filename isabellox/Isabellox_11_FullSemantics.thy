@@ -1,5 +1,5 @@
-theory Isabellox_10_FullSemantics
-  imports Isabellox_09_Interpreter
+theory Isabellox_11_FullSemantics
+  imports Isabellox_10_Interpreter
 begin
 
 subsection \<open>Full Semantics\<close>

@@ -1,5 +1,5 @@
-theory Isabellox_08_Resolver
-  imports Isabellox_07_Parser
+theory Isabellox_09_Resolver
+  imports Isabellox_08_Parser
 begin
 
 section \<open>Resolver\<close>

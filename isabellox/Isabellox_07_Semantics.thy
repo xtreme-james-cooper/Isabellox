@@ -1,5 +1,5 @@
-theory Isabellox_06_Semantics
-  imports "HOL-Library.Monad_Syntax" Isabellox_05_Values
+theory Isabellox_07_Semantics
+  imports Isabellox_06_Denotations
 begin
 
 section \<open>Semantics\<close>
@@ -100,26 +100,6 @@ flat domains, though, so eventually the program will have a denotation that is e
 (nonterminating) or a singleton (_the_ single possible result). (We will prove this result below.) 
 So it's not a worry in practice.\<close>
 
-text \<open>We also define an argument-binding utility. It of course respects our calling conventions, but
-it doesn't check that the arities match - we save that for the main semantic definitions.\<close>
-
-primrec bind_args :: "identifier list \<Rightarrow> value list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> env \<times> value memory"
-    where
-  "bind_args [] \<nu>s \<rho> \<sigma> = (\<rho>, \<sigma>)"
-| "bind_args (x # xs) \<nu>s \<rho> \<sigma> = (
-      let (\<alpha>, \<sigma>') = case value_cc (hd \<nu>s) of
-          ByValue \<Rightarrow> alloc \<sigma> (hd \<nu>s)
-        | ByReference \<alpha>' \<Rightarrow> (\<alpha>', \<sigma>)
-      in bind_args xs (tl \<nu>s) (\<rho>(id_name x \<mapsto> \<alpha>)) \<sigma>')"
-
-text \<open>One last utilities, for looking up variables - we always want the downward closure of whatever 
-value we get back.\<close>
-
-primrec lookup_var :: "identifier \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value state set" where
-  "lookup_var (Name x line) \<rho> \<sigma> = (case \<rho> x of
-      Some \<alpha> \<Rightarrow> downward_closure (lookup \<sigma> \<alpha>) \<sigma>
-    | None \<Rightarrow> fail (UndefinedVariable x, line))"
-
 text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
 expect it to. The fact that we're drawing members from a set rather than simply using a 
 subexpression is a bit notationally awkward, but not unmanageably so. We make use of Isabelle's 
@@ -141,96 +121,102 @@ function calls along with the other dynamic state (the argument values and the m
 it to late-bind \<open>this\<close> in method calls. \<open>super\<close> still requires a special lookup.\<close>
 
 primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value state set" ("\<lbrakk> _ \<rbrakk>\<^sub>e")
-and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
-    (value list \<times> value memory \<times> output) set" ("\<lbrakk> _ \<rbrakk>\<^sub>e\<^sub>s") where
-  "\<lbrakk> Literal l \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
-    { (\<lbrakk> l \<rbrakk>\<^sub>l, \<sigma>, empty_output) }"
-| "\<lbrakk> Variable x \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
-    lookup_var x (\<gamma> ++ \<rho>) \<sigma>"
-| "\<lbrakk> Unop line op e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value list state set" ("\<lbrakk> _ \<rbrakk>\<^sub>e\<^sub>s") where
+  "\<lbrakk> Literal l \<rbrakk>\<^sub>e \<rho> = pure\<^sub>d \<lbrakk> l \<rbrakk>\<^sub>l"
+| "\<lbrakk> Variable x \<rbrakk>\<^sub>e \<rho> = lookup_var x \<rho>"
+| "\<lbrakk> Unop line op e \<rbrakk>\<^sub>e \<rho> =
     do {
-      (\<nu>, \<sigma>', \<omega>) \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
       case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu> of
-        Inl \<nu>' \<Rightarrow> { (\<nu>', \<sigma>', \<omega>) }
-      | Inr \<epsilon> \<Rightarrow> \<omega> \<Oplus> fail \<epsilon>
+        Inl \<nu>' \<Rightarrow> pure\<^sub>d \<nu>'
+      | Inr \<epsilon> \<Rightarrow> fail \<epsilon>
     }"
-| "\<lbrakk> Binop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> Binop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> = 
     do {
-      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-      (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>\<^sub>1 ; 
+      \<nu>\<^sub>1 \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> ;
+      \<nu>\<^sub>2 \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> ; 
       case \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2 of
-        Inl \<nu> \<Rightarrow> { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
-      | Inr \<epsilon> \<Rightarrow> \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon>
+        Inl \<nu> \<Rightarrow> pure\<^sub>d \<nu>
+      | Inr \<epsilon> \<Rightarrow> fail \<epsilon>
     }"
-| "\<lbrakk> FlowBinop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> FlowBinop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> = 
     do {
-      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-      (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>\<^sub>1 ;
+      \<nu>\<^sub>1 \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> ;
       case \<lbrakk> op \<rbrakk>\<^sub>c \<nu>\<^sub>1 of
-        Left \<Rightarrow> { (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
-      | Right \<Rightarrow> { (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) }
-    }"
-| "\<lbrakk> Assign x e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
-    (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> 
-        do { 
-          (\<nu>, \<sigma>', \<omega>) \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-          { (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>) }
+        Left \<Rightarrow> pure\<^sub>d \<nu>\<^sub>1
+      | Right \<Rightarrow> do { 
+          \<nu>\<^sub>2 \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> ; 
+          pure\<^sub>d \<nu>\<^sub>2
         }
-    | None \<Rightarrow> fail (UndefinedVariable (id_name x), id_line x))"
-| "\<lbrakk> Call line e es \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
-    do {
-      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-      (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<leftarrow> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma>\<^sub>1 ;
-      case \<nu> of
-        VFunc f \<alpha> \<Rightarrow> 
-          if arity f = length \<nu>s 
-          then \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> apply f (\<gamma>, \<sigma>\<^sub>2, \<nu>s)
-          else fail (ArityMismatch (arity f) (length \<nu>s), line)
-      | VClass c \<alpha> \<Rightarrow> 
-          let f = as_function (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
-          in let (\<alpha>', \<sigma>\<^sub>3) = alloc \<sigma>\<^sub>2 (VInstance c Map.empty (next_addr \<sigma>\<^sub>2))
-          in if arity f = length \<nu>s 
-             then \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> apply f (\<gamma>(''this'' \<mapsto> \<alpha>'), \<sigma>\<^sub>3, \<nu>s)
-             else fail (ArityMismatch (arity f) (length \<nu>s), line)
-      | _ \<Rightarrow> fail (CallNotFun, line)
     }"
-| "\<lbrakk> Get e x \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> Assign x e \<rbrakk>\<^sub>e \<rho> = 
     do {
-      (\<nu>, \<sigma>\<^sub>1, \<omega>) \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
+      \<alpha> \<leftarrow> lookup_var_addr x \<rho> ;
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      update_mem\<^sub>\<Sigma> \<alpha> \<nu> ;
+      pure\<^sub>d \<nu>
+    }"
+| "\<lbrakk> Call line e es \<rbrakk>\<^sub>e \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      \<nu>s \<leftarrow> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> ;
+      f \<leftarrow> case \<nu> of
+              VFunc f \<alpha> \<Rightarrow> pure\<^sub>d f
+            | VClass c \<alpha> \<Rightarrow> 
+                do {
+                  \<nu>' \<leftarrow> lookup_mem\<^sub>\<Sigma> (the (methods c ''init'')) ;
+                  \<alpha>' \<leftarrow> allocate_mem\<^sub>\<Sigma> (VInstance c Map.empty) ;
+                  update_env\<^sub>\<Sigma> ''this'' \<alpha>' ;
+                  pure\<^sub>d (as_function \<nu>')
+                }
+            | _ \<Rightarrow> fail (CallNotFun, line) ;
+      if arity f = length \<nu>s 
+      then apply f \<nu>s
+      else fail (ArityMismatch (arity f) (length \<nu>s), line)
+    }"
+| "\<lbrakk> Get e x \<rbrakk>\<^sub>e \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
       case \<nu> of
-      VInstance c f \<alpha> \<Rightarrow> (case f (id_name x) of
-          Some \<alpha>' \<Rightarrow> \<omega> \<Oplus> downward_closure (lookup \<sigma>\<^sub>1 \<alpha>') \<sigma>\<^sub>1 
-        | None \<Rightarrow> (case find_method (id_name x) c of 
-            Some \<alpha>' \<Rightarrow> \<omega> \<Oplus> downward_closure (lookup \<sigma>\<^sub>1 \<alpha>') \<sigma>\<^sub>1 
-          | None \<Rightarrow> fail (UndefinedProp (id_name x), id_line x)))
+      VInstance c f \<alpha> \<Rightarrow> (case (f ++ find_method c) (id_name x) of
+          Some \<alpha>' \<Rightarrow> 
+            do {
+              \<nu>' \<leftarrow> lookup_mem\<^sub>\<Sigma> \<alpha>' ;
+              downward_closure \<nu>'
+            }
+        | None \<Rightarrow> fail (UndefinedProp (id_name x), id_line x))
       | _ \<Rightarrow> fail (PropNotInstance, id_line x)
     }"
-| "\<lbrakk> Set e\<^sub>1 x e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> Set e\<^sub>1 x e\<^sub>2 \<rbrakk>\<^sub>e \<rho> = 
     do {
-      (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-      (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>\<^sub>1 ;
+      \<nu>\<^sub>1 \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> ;
+      \<nu>\<^sub>2 \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> ;
       case \<nu>\<^sub>1 of
         VInstance c f \<alpha> \<Rightarrow> 
-          let (f', \<sigma>\<^sub>3) = bind_args [x] [\<nu>\<^sub>2] f \<sigma>\<^sub>2
-          in { (\<nu>\<^sub>2, update \<sigma>\<^sub>2 \<alpha> (VInstance c (f') \<alpha>), \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
+          do {
+            \<alpha> \<leftarrow> case value_cc \<nu>\<^sub>2 of
+                ByValue \<Rightarrow> allocate_mem\<^sub>\<Sigma> (\<lambda>_. \<nu>\<^sub>2)
+              | ByReference \<alpha>' \<Rightarrow> pure\<^sub>d \<alpha>' ;
+            update_mem\<^sub>\<Sigma> \<alpha> (VInstance c (f(id_name x \<mapsto> \<alpha>)) \<alpha>) ;
+            pure\<^sub>d \<nu>\<^sub>2
+          }
       | _ \<Rightarrow> fail (FieldNotInstance, id_line x)
     }"
-| "\<lbrakk> This line \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
-    lookup_var (Name ''this'' line) (\<gamma> ++ \<rho>) \<sigma>"
-| "\<lbrakk> Super x \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> This line \<rbrakk>\<^sub>e \<rho> = lookup_var (Name ''this'' line) \<rho>"
+| "\<lbrakk> Super x \<rbrakk>\<^sub>e \<rho> = 
     do {
-      (c, \<sigma>', \<omega>) \<leftarrow> lookup_var (Name ''super'' (id_line x)) (\<gamma> ++ \<rho>) \<sigma> ;
-      \<omega> \<Oplus> downward_closure (lookup \<sigma>' (the (methods (as_class c) (id_name x)))) \<sigma>'
+      c \<leftarrow> lookup_var (Name ''super'' (id_line x)) \<rho> ;
+      \<nu> \<leftarrow> lookup_mem\<^sub>\<Sigma> (the (methods (as_class c) (id_name x))) ;
+      downward_closure \<nu>
     }"
 
-| "\<lbrakk> [] \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> = 
-    { ([], \<sigma>, empty_output) }"
-| "\<lbrakk> e # es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> [] \<rbrakk>\<^sub>e\<^sub>s \<rho> = 
+    pure\<^sub>d []"
+| "\<lbrakk> e # es \<rbrakk>\<^sub>e\<^sub>s \<rho> = 
     do {
-      (\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1) \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> ;
-      (\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2) \<leftarrow> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma>\<^sub>1 ;
-      { (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      \<nu>s \<leftarrow> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> ;
+      pure\<^sub>d (\<nu> # \<nu>s)
     }"
 
 text \<open>The denotation of statements is also fairly simple, with the notable exception of \<open>while\<close>.
@@ -247,13 +233,15 @@ Instead, we have an \<open>env \<Rightarrow> env \<Rightarrow> value memory \<Ri
 can early \<open>return\<close> one). Making a fixpoint out of this isn't impossible, but does require a helper 
 method, \<open>iterate_statement\<close>, to handle shuffling the components of the state around.\<close>
 
-primrec iterate_statement :: "(value memory \<Rightarrow> value option state set) \<Rightarrow> value memory \<Rightarrow> nat \<Rightarrow> 
-    value option state set" where
-  "iterate_statement f \<sigma> 0 = { (None, \<sigma>, empty_output) }"
-| "iterate_statement f \<sigma> (Suc n) = 
-    Set.bind (iterate_statement f \<sigma> n) (\<lambda>(\<nu>, \<sigma>', \<omega>). case \<nu> of
-      Some \<nu> \<Rightarrow> { (Some \<nu>, \<sigma>', \<omega>) }
-    | None \<Rightarrow> f \<sigma>')"
+primrec iterate_statement :: "value option denotation \<Rightarrow> nat \<Rightarrow> value option denotation" where
+  "iterate_statement f 0 = pure\<^sub>d None"
+| "iterate_statement f (Suc n) = 
+    do {
+      \<nu> \<leftarrow> iterate_statement f n ;
+      case \<nu> of
+        Some \<nu> \<Rightarrow> pure\<^sub>d (Some \<nu>)
+      | None \<Rightarrow> f
+    }"
 
 text \<open>This approach to denoting \<open>while\<close>s does have its disadvantages, however. In particular, 
 \<open>while (true) {}\<close> and \<open>while (true) { print 1; }\<close> both receive the same denotation, \<open>\<emptyset>\<close>, even though 
@@ -281,53 +269,65 @@ defined later than the currently-executing function, and pass it around dynamica
 we need a flag on \<open>denote\<^sub>d\<close> and \<open>denote\<^sub>d\<^sub>s\<close> telling us what environment to place the new definition 
 in.\<close>
 
-primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value option state set" ("\<lbrakk> _ \<rbrakk>\<^sub>s")
-and denote\<^sub>d :: "decl \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (value option \<times> env) state set" 
-  ("\<lbrakk> _ \<rbrakk>\<^sub>d")
-and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value option state set"  
-  ("\<lbrakk> _ \<rbrakk>\<^sub>d\<^sub>s")
+primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> value option denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>s")
+and denote\<^sub>d :: "decl \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> (value option \<times> env) denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>d")
+and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> value option denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>d\<^sub>s")
 and denote\<^sub>m :: "identifier \<times> func \<Rightarrow> env \<Rightarrow> identifier \<times> (addr \<Rightarrow> value set)" ("\<lbrakk> _ \<rbrakk>\<^sub>m")
 and denote\<^sub>m\<^sub>s :: "(identifier \<times> func) list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (env \<times> value memory) set" 
   ("\<lbrakk> _ \<rbrakk>\<^sub>m\<^sub>s")
 and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow> addr \<Rightarrow> value set" ("\<lbrakk> _ \<rbrakk>\<^sub>f") where
-  "\<lbrakk> Expression e \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-      { (None, \<sigma>', \<omega>) })"
-| "\<lbrakk> Print e \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-      { (None, \<sigma>', SuccessOut (value_to_string \<nu> @ ''\<newline>'') \<oplus> \<omega>) })"
-| "\<lbrakk> Return line b e \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-      { (Some \<nu>, \<sigma>', \<omega>) })"
-| "\<lbrakk> If e s\<^sub>1 s\<^sub>2 \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
+  "\<lbrakk> Expression e \<rbrakk>\<^sub>s \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      pure\<^sub>d None
+    }"
+| "\<lbrakk> Print e \<rbrakk>\<^sub>s \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      output\<^sub>\<Sigma> (value_to_string \<nu> @ ''\<newline>'') ;
+      pure\<^sub>d None
+    }"
+| "\<lbrakk> Return line b e \<rbrakk>\<^sub>s \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      pure\<^sub>d (Some \<nu>)
+    }"
+| "\<lbrakk> If e s\<^sub>1 s\<^sub>2 \<rbrakk>\<^sub>s \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
       if value_to_bool \<nu>
-      then Set.bind (\<lbrakk> s\<^sub>1 \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). 
-        { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
-      else Set.bind (\<lbrakk> s\<^sub>2 \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). 
-        { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>') }))"
-| "\<lbrakk> While e s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = (
-    let f = \<lambda>\<gamma> \<rho> \<sigma>.
-      Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
+      then \<lbrakk> s\<^sub>1 \<rbrakk>\<^sub>s \<rho>
+      else \<lbrakk> s\<^sub>2 \<rbrakk>\<^sub>s \<rho>
+    }"
+| "\<lbrakk> While e s \<rbrakk>\<^sub>s \<rho> \<gamma> \<sigma> =
+    \<Union> (range (\<lambda>n. iterate_statement (do {
+        \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
         if value_to_bool \<nu>
-        then Set.bind (\<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>\<^sub>2) (\<lambda>(\<nu>', \<sigma>\<^sub>3, \<omega>'). { (\<nu>', \<sigma>\<^sub>3, \<omega> \<oplus> \<omega>) })
-        else { (None, \<sigma>\<^sub>2, \<omega>) })
-    in \<Union> (range (iterate_statement (f \<gamma> \<rho>) \<sigma>)))"
-| "\<lbrakk> Block ds \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> = \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<gamma> \<rho> \<sigma>"
+        then \<lbrakk> s \<rbrakk>\<^sub>s \<rho>
+        else pure\<^sub>d None
+      }) n \<gamma> \<sigma>))"
+| "\<lbrakk> Block ds \<rbrakk>\<^sub>s \<rho> = \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>"
 
-| "\<lbrakk> Statement s \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-      { ((\<nu>, \<rho>), \<sigma>', \<omega>) })"
-| "\<lbrakk> VarDecl x e \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>). 
-      let (\<alpha>, \<sigma>\<^sub>3) = case value_cc \<nu> of
-          ByValue \<Rightarrow> alloc \<sigma>\<^sub>2 \<nu>
-        | ByReference \<alpha>' \<Rightarrow> alloc_ptr \<sigma>\<^sub>2 \<alpha>'
-      in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<sigma>\<^sub>3, \<omega>) })"
-| "\<lbrakk> FunDecl x f \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> f \<rbrakk>\<^sub>f (id_name x) \<rho> (next_addr \<sigma>)) (\<lambda>f. 
-      let (\<alpha>, \<sigma>') = alloc \<sigma> f
-      in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<sigma>', empty_output ) })"
+| "\<lbrakk> Statement s \<rbrakk>\<^sub>d isG \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> s \<rbrakk>\<^sub>s \<rho> ;
+      pure\<^sub>d (\<nu>, \<rho>)
+    }"
+| "\<lbrakk> VarDecl x e \<rbrakk>\<^sub>d isG \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      \<alpha> \<leftarrow> case value_cc \<nu> of
+          ByValue \<Rightarrow> allocate_mem\<^sub>\<Sigma> (\<lambda>_. \<nu>)
+        | ByReference \<alpha>' \<Rightarrow> allocate_ptr_mem\<^sub>\<Sigma> \<alpha>' ;
+      \<gamma> \<leftarrow> if isG then global_env\<^sub>\<Sigma> else pure\<^sub>d \<rho> ;
+      pure\<^sub>d (None, \<gamma>(id_name x \<mapsto> \<alpha>))
+    }"
+| "\<lbrakk> FunDecl x f \<rbrakk>\<^sub>d isG \<rho> \<gamma> \<sigma> = 
+    do {
+      f \<leftarrow> \<lbrakk> f \<rbrakk>\<^sub>f (id_name x) \<rho> (next_addr \<sigma>) ;
+      let (\<alpha>, \<sigma>') = alloc \<sigma> f ;
+      pure\<^sub>d (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)) \<gamma> \<sigma>'
+    }"
 | "\<lbrakk> ClassDecl x sc ms \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma> = (case sc of
     Some sc \<Rightarrow> (case (\<rho> ++ \<gamma>) (id_name sc) of
       Some \<alpha>\<^sub>s \<Rightarrow> (case lookup \<sigma> \<alpha>\<^sub>s of
@@ -335,22 +335,21 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
           Set.bind (\<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s (\<rho>(''super'' \<mapsto> \<alpha>\<^sub>s)) \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
             let k = VClass (VCClass (id_name x) (id_line x) (Some sk) \<rho>\<^sub>m) (next_addr \<sigma>1)
             in let (\<alpha>, \<sigma>2) = alloc \<sigma>1 k
-            in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<sigma>2, empty_output) })
-      | _ \<Rightarrow> fail (SuperclassNotClass, id_line sc))
-    | None \<Rightarrow> fail (UndefinedVariable (id_name sc), id_line sc))
+            in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<gamma>, \<sigma>2, empty_output) })
+      | _ \<Rightarrow> fail2 (SuperclassNotClass, id_line sc))
+    | None \<Rightarrow> fail2 (UndefinedVariable (id_name sc), id_line sc))
   | None \<Rightarrow> 
       Set.bind (\<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
         let (\<alpha>, \<sigma>2) = alloc \<sigma>1 (VClass (VCClass (id_name x) (id_line x) None \<rho>\<^sub>m) (next_addr \<sigma>1))
-        in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<sigma>2, empty_output) }))"
+        in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<gamma>, \<sigma>2, empty_output) }))"
 
-| "\<lbrakk> [] \<rbrakk>\<^sub>d\<^sub>s isG \<gamma> \<rho> \<sigma> = 
-    { (None, \<sigma>, empty_output) }"
+| "\<lbrakk> [] \<rbrakk>\<^sub>d\<^sub>s isG \<rho> = pure\<^sub>d None"
 | "\<lbrakk> d # ds \<rbrakk>\<^sub>d\<^sub>s isG \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> d \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma>) (\<lambda>((\<nu>, \<rho>'), \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
-        Some \<nu>' \<Rightarrow> { (Some \<nu>', \<sigma>\<^sub>1, \<omega>\<^sub>1) }
+    Set.bind (\<lbrakk> d \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma>) (\<lambda>((\<nu>, \<rho>'), \<gamma>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
+        Some \<nu>' \<Rightarrow> { (Some \<nu>', \<gamma>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
       | None \<Rightarrow> Set.bind (\<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s isG (if isG then \<rho>' else \<gamma>) (if isG then \<rho> else \<rho>') \<sigma>\<^sub>1) 
-          (\<lambda>(\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-            { (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
+          (\<lambda>(\<nu>, \<gamma>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
+            { (\<nu>, \<gamma>2, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
 
 | "\<lbrakk> (x, f) \<rbrakk>\<^sub>m \<rho> = (x, \<lbrakk> f \<rbrakk>\<^sub>f (id_name x) \<rho>)"
 
@@ -363,10 +362,10 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
         { (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>), \<sigma>'') })))"
 
 | "\<lbrakk> Function args ds \<rbrakk>\<^sub>f x \<rho> \<alpha> = 
-    { VFunc (VFFunc x (length args) f) \<alpha> | f. 
+    { VFunc (VFFunc x (length args) f) \<alpha> | f \<gamma>'''. 
       \<forall>((\<gamma>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset f. 
         let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
-        in (Some \<nu>, \<sigma>', \<omega>) \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<gamma> \<rho>' \<sigma>\<^sub>1 }"
+        in (Some \<nu>, \<gamma>''', \<sigma>', \<omega>) \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>' \<gamma> \<sigma>\<^sub>1 }"
 
 text \<open>Now, we can define the denotation of an entire program. We can't quite just extract the 
 definition list from a \<open>Program\<close> constructor and call \<open>denote\<^sub>d\<^sub>s\<close> in an empty initial state, though:
@@ -388,7 +387,7 @@ primrec denote\<^sub>p :: "prog \<Rightarrow> output set" ("\<lbrakk> _ \<rbrakk
       \<nu>\<^sub>c \<leftarrow> clock_fun ;
       let \<sigma>\<^sub>0 = empty_mem ;
       let (\<alpha>, \<sigma>) = alloc \<sigma>\<^sub>0 (VFunc (VFFunc ''<native fn>'' 0 \<nu>\<^sub>c) (next_addr \<sigma>\<^sub>0)) ;
-      (\<sigma>, \<nu>, \<omega>) \<leftarrow> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s True [''clock'' \<mapsto> \<alpha>] Map.empty \<sigma> ;
+      (\<sigma>, \<gamma>, \<nu>, \<omega>) \<leftarrow> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s True [''clock'' \<mapsto> \<alpha>] Map.empty \<sigma> ;
       { \<omega> }
     }"
 
