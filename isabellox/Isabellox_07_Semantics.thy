@@ -270,15 +270,14 @@ we need a flag on \<open>denote\<^sub>d\<close> and \<open>denote\<^sub>d\<^sub>
 in.\<close>
 
 primrec denote\<^sub>s :: "stmt \<Rightarrow> env \<Rightarrow> value option denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>s")
-and denote\<^sub>d :: "decl \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> (value option \<times> env) denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>d")
+and denote\<^sub>d :: "decl \<Rightarrow> env \<Rightarrow> (value option \<times> env) denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>d")
 and denote\<^sub>d\<^sub>s :: "decl list \<Rightarrow> bool \<Rightarrow> env \<Rightarrow> value option denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>d\<^sub>s")
-and denote\<^sub>m :: "identifier \<times> func \<Rightarrow> env \<Rightarrow> identifier \<times> (addr \<Rightarrow> value set)" ("\<lbrakk> _ \<rbrakk>\<^sub>m")
-and denote\<^sub>m\<^sub>s :: "(identifier \<times> func) list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> (env \<times> value memory) set" 
-  ("\<lbrakk> _ \<rbrakk>\<^sub>m\<^sub>s")
-and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow> addr \<Rightarrow> value set" ("\<lbrakk> _ \<rbrakk>\<^sub>f") where
+and denote\<^sub>m :: "identifier \<times> func \<Rightarrow> env \<Rightarrow> (identifier \<times> (addr \<Rightarrow> value)) denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>m")
+and denote\<^sub>m\<^sub>s :: "(identifier \<times> func) list \<Rightarrow> env \<Rightarrow> env denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>m\<^sub>s")
+and denote\<^sub>f :: "func \<Rightarrow> identifier \<Rightarrow> env \<Rightarrow> (addr \<Rightarrow> value) denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>f") where
   "\<lbrakk> Expression e \<rbrakk>\<^sub>s \<rho> = 
     do {
-      \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
+      \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
       pure\<^sub>d None
     }"
 | "\<lbrakk> Print e \<rbrakk>\<^sub>s \<rho> = 
@@ -308,61 +307,73 @@ and denote\<^sub>f :: "func \<Rightarrow> string \<Rightarrow> env \<Rightarrow>
       }) n \<gamma> \<sigma>))"
 | "\<lbrakk> Block ds \<rbrakk>\<^sub>s \<rho> = \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>"
 
-| "\<lbrakk> Statement s \<rbrakk>\<^sub>d isG \<rho> = 
+| "\<lbrakk> Statement s \<rbrakk>\<^sub>d \<rho> = 
     do {
       \<nu> \<leftarrow> \<lbrakk> s \<rbrakk>\<^sub>s \<rho> ;
-      pure\<^sub>d (\<nu>, \<rho>)
+      pure\<^sub>d (\<nu>, Map.empty)
     }"
-| "\<lbrakk> VarDecl x e \<rbrakk>\<^sub>d isG \<rho> = 
+| "\<lbrakk> VarDecl x e \<rbrakk>\<^sub>d \<rho> = 
     do {
       \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
       \<alpha> \<leftarrow> case value_cc \<nu> of
           ByValue \<Rightarrow> allocate_mem\<^sub>\<Sigma> (\<lambda>_. \<nu>)
         | ByReference \<alpha>' \<Rightarrow> allocate_ptr_mem\<^sub>\<Sigma> \<alpha>' ;
-      \<gamma> \<leftarrow> if isG then global_env\<^sub>\<Sigma> else pure\<^sub>d \<rho> ;
-      pure\<^sub>d (None, \<gamma>(id_name x \<mapsto> \<alpha>))
+      pure\<^sub>d (None, [id_name x \<mapsto> \<alpha>])
     }"
-| "\<lbrakk> FunDecl x f \<rbrakk>\<^sub>d isG \<rho> \<gamma> \<sigma> = 
+| "\<lbrakk> FunDecl x f \<rbrakk>\<^sub>d \<rho> = 
     do {
-      f \<leftarrow> \<lbrakk> f \<rbrakk>\<^sub>f (id_name x) \<rho> (next_addr \<sigma>) ;
-      let (\<alpha>, \<sigma>') = alloc \<sigma> f ;
-      pure\<^sub>d (None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)) \<gamma> \<sigma>'
+      \<nu> \<leftarrow> \<lbrakk> f \<rbrakk>\<^sub>f x \<rho> ;
+      \<alpha> \<leftarrow> allocate_mem\<^sub>\<Sigma> \<nu> ;
+      pure\<^sub>d (None, [id_name x \<mapsto> \<alpha>])
     }"
-| "\<lbrakk> ClassDecl x sc ms \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma> = (case sc of
-    Some sc \<Rightarrow> (case (\<rho> ++ \<gamma>) (id_name sc) of
-      Some \<alpha>\<^sub>s \<Rightarrow> (case lookup \<sigma> \<alpha>\<^sub>s of
+| "\<lbrakk> ClassDecl x sc ms \<rbrakk>\<^sub>d \<rho> = (case sc of
+    Some sc \<Rightarrow> 
+      do {
+        \<alpha>\<^sub>s \<leftarrow> lookup_var_addr sc \<rho> ;
+        \<nu> \<leftarrow> lookup_var sc \<rho> ;
+        case \<nu> of
         VClass sk _ \<Rightarrow> 
-          Set.bind (\<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s (\<rho>(''super'' \<mapsto> \<alpha>\<^sub>s)) \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
-            let k = VClass (VCClass (id_name x) (id_line x) (Some sk) \<rho>\<^sub>m) (next_addr \<sigma>1)
-            in let (\<alpha>, \<sigma>2) = alloc \<sigma>1 k
-            in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<gamma>, \<sigma>2, empty_output) })
-      | _ \<Rightarrow> fail2 (SuperclassNotClass, id_line sc))
-    | None \<Rightarrow> fail2 (UndefinedVariable (id_name sc), id_line sc))
+          do {
+            update_env\<^sub>\<Sigma> ''super'' \<alpha>\<^sub>s ;
+            \<rho>\<^sub>m \<leftarrow> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> ;
+            \<alpha> \<leftarrow> allocate_mem\<^sub>\<Sigma> (VClass (VCClass (id_name x) (id_line x) (Some sk) \<rho>\<^sub>m)) ;
+            pure\<^sub>d (None, [id_name x \<mapsto> \<alpha>])
+          }
+        | _ \<Rightarrow> fail (SuperclassNotClass, id_line sc)
+      }
   | None \<Rightarrow> 
-      Set.bind (\<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> \<sigma>) (\<lambda>(\<rho>\<^sub>m, \<sigma>1).
-        let (\<alpha>, \<sigma>2) = alloc \<sigma>1 (VClass (VCClass (id_name x) (id_line x) None \<rho>\<^sub>m) (next_addr \<sigma>1))
-        in { ((None, (if isG then \<gamma> else \<rho>)(id_name x \<mapsto> \<alpha>)), \<gamma>, \<sigma>2, empty_output) }))"
+    do {
+      \<rho>\<^sub>m \<leftarrow> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> ;
+      \<alpha> \<leftarrow> allocate_mem\<^sub>\<Sigma> (VClass (VCClass (id_name x) (id_line x) None \<rho>\<^sub>m)) ;
+      pure\<^sub>d (None, [id_name x \<mapsto> \<alpha>])
+    })"
 
 | "\<lbrakk> [] \<rbrakk>\<^sub>d\<^sub>s isG \<rho> = pure\<^sub>d None"
-| "\<lbrakk> d # ds \<rbrakk>\<^sub>d\<^sub>s isG \<gamma> \<rho> \<sigma> = 
-    Set.bind (\<lbrakk> d \<rbrakk>\<^sub>d isG \<gamma> \<rho> \<sigma>) (\<lambda>((\<nu>, \<rho>'), \<gamma>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). case \<nu> of
-        Some \<nu>' \<Rightarrow> { (Some \<nu>', \<gamma>1, \<sigma>\<^sub>1, \<omega>\<^sub>1) }
-      | None \<Rightarrow> Set.bind (\<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s isG (if isG then \<rho>' else \<gamma>) (if isG then \<rho> else \<rho>') \<sigma>\<^sub>1) 
-          (\<lambda>(\<nu>, \<gamma>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-            { (\<nu>, \<gamma>2, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2) }))"
+| "\<lbrakk> d # ds \<rbrakk>\<^sub>d\<^sub>s isG \<rho> =
+    do {
+      (\<nu>, \<rho>') \<leftarrow> \<lbrakk> d \<rbrakk>\<^sub>d \<rho> ;
+      case \<nu> of
+        Some \<nu>' \<Rightarrow> pure\<^sub>d (Some \<nu>')
+      | None \<Rightarrow> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s isG (if isG then \<rho> else \<rho> ++ \<rho>')
+    }"
 
-| "\<lbrakk> (x, f) \<rbrakk>\<^sub>m \<rho> = (x, \<lbrakk> f \<rbrakk>\<^sub>f (id_name x) \<rho>)"
+| "\<lbrakk> (x, f) \<rbrakk>\<^sub>m \<rho> = 
+    do {
+      \<nu> \<leftarrow> \<lbrakk> f \<rbrakk>\<^sub>f x \<rho> ;
+      pure\<^sub>d (x, \<nu>)
+    }"
 
-| "\<lbrakk> [] \<rbrakk>\<^sub>m\<^sub>s \<rho> \<sigma> = { (Map.empty, \<sigma>) }"
-| "\<lbrakk> m # ms \<rbrakk>\<^sub>m\<^sub>s \<rho> \<sigma> = (
-    let (x, \<nu>s) = \<lbrakk> m \<rbrakk>\<^sub>m \<rho>
-    in Set.bind (\<nu>s (next_addr \<sigma>)) (\<lambda>\<nu>.
-      let (\<alpha>, \<sigma>') = alloc \<sigma> \<nu>
-      in Set.bind (\<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> \<sigma>') (\<lambda>(\<rho>\<^sub>m, \<sigma>'').
-        { (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>), \<sigma>'') })))"
+| "\<lbrakk> [] \<rbrakk>\<^sub>m\<^sub>s \<rho> = pure\<^sub>d Map.empty"
+| "\<lbrakk> m # ms \<rbrakk>\<^sub>m\<^sub>s \<rho> =
+    do {
+      (x, \<nu>) \<leftarrow> \<lbrakk> m \<rbrakk>\<^sub>m \<rho> ;
+      \<alpha> \<leftarrow> allocate_mem\<^sub>\<Sigma> \<nu> ;
+      \<rho>\<^sub>m \<leftarrow> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<rho> ;
+      pure\<^sub>d (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>))
+    }"
 
-| "\<lbrakk> Function args ds \<rbrakk>\<^sub>f x \<rho> \<alpha> = 
-    { VFunc (VFFunc x (length args) f) \<alpha> | f \<gamma>'''. 
+| "\<lbrakk> Function args ds \<rbrakk>\<^sub>f x \<rho> \<gamma>0 \<sigma>0 = 
+    { (VFunc (VFFunc (id_name x) (length args) f), \<gamma>0, \<sigma>0, empty_output) | f \<gamma>'''. 
       \<forall>((\<gamma>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset f. 
         let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
         in (Some \<nu>, \<gamma>''', \<sigma>', \<omega>) \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>' \<gamma> \<sigma>\<^sub>1 }"
@@ -409,8 +420,8 @@ program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<
 lemma denote\<^sub>e_downward_closed [elim]: "\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> \<Sigma>' \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>"
 and denote\<^sub>e\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>s' \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>\<^sub>s \<Longrightarrow> \<Sigma>\<^sub>s' \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma>"
 proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-case (Literal x)
-  then show ?case by simp
+  case (Literal l)
+  thus ?case by (cases \<Sigma>') (simp_all add: pure\<^sub>d_def)
 next
   case (Variable x)
   then show ?case by simp
