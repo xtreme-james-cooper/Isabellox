@@ -34,8 +34,8 @@ pages) but is not entirely straightforward.\<close>
 subsection \<open>Why Denotational Semantics?\<close>
 
 text \<open>Of the three main approaches to programming language semantics, operational, denotational, and 
-axiomatic, the first is far and away the most popular. Its techniques scale well to any number of 
-language features (especially concurrency, which the latter two struggle with) and much modern
+axiomatic, the first is far and away the most popular. Its techniques scale well to quite a number 
+of language features (especially concurrency, which the latter two struggle with) and much modern
 programming language research is done using operational semantics (_Types and Programming 
 Languages_, for instance, or any number of Simon Peyton-Jones' papers on Haskell TODO). But as 
 theoretical construct, an operational semantics looks a lot like an interpreter, which the book 
@@ -45,7 +45,7 @@ the operational semantics in Isabelle would.) Providing an elementary tutorial i
 demantics is not an unserved market (https://archive.org/details/denotationalsema0000schm and 
 https://archive.org/details/Hanne_Riis_Nielson_Flemming_Nielson__Semantics_with_Applications, for 
 instance), but the author thought something shorter than a textbook but larger than a blogpost might 
-be of  interest, and wanted to try his hand at it. And Lox doesn't have concurrency, so that's not a 
+be of interest, and wanted to try his hand at it. And Lox doesn't have concurrency, so that's not a 
 roadblock.\<close>
 
 text \<open>Then, there's simply happenstance: at a critical moment in writing this paper, when the author 
@@ -70,7 +70,7 @@ semantics there is almost nothing to be proved: the denotation of each term is s
 This ease of use is enhanced by a principle called "compositionality": that the meaning of a 
 program be expressible _purely_ in terms of the meanings of its parts*. This principle may seem 
 clearly desirable or even necessary; but it imposes some significant theoretical challenges in 
-defining a denotation, which will become clear as we go along.\<close> 
+defining a denotation, as will become clear as we go along.\<close> 
 
 text \<open>*Axiomatic semantics usually are also compositional; operational semantics rarely are. It's 
 possible that not needing to conform to this restriction is part of the reason operational semantics 
@@ -122,12 +122,12 @@ values: each individual function is only defined on a finite approximation to th
 but since any _particular_ program execution will only exercise a finite portion of the function 
 graph, we can always find an approximation in the set that is "good enough" for its purposes.\<close>
 
-text \<open>A simpler example of the same technique that may be helpful: we want to represent the infinite 
-list  \<open>[0, 1, 2,...]\<close> in Isabelle, which does not permit infinite lists. So instead we take the 
-infinite _set_ \<open>{ [0 ..< n] | n. True }\<close>: each member of the set is a finite list, but it is easy to 
-approximate the n-length prefix of the infinite list to any given n, since you can always find a 
-list in the set that includes n and all numbers below it. Our value domain will have a more complex 
-but essentially similar property.\<close>
+text \<open>A simpler example of the same technique that may be helpful for intuition: we want to 
+represent the infinite list  \<open>[0, 1, 2,...]\<close> in Isabelle, which does not permit infinite lists. So 
+instead we take the infinite _set_ \<open>{ [0 ..< n] | n. True }\<close>: each member of the set is a finite 
+list, but it is easy to approximate the n-length prefix of the infinite list to any given n, since 
+you can always find a list in the set that includes n and all numbers below it. Our value domain 
+will have a more complex but essentially similar property.\<close>
 
 text \<open>Using this technique, we will be able to define a fully-featured and compositional 
 denotational semantics for Lox. Even without ccpos, though, there's a lot of groundwork to cover, so

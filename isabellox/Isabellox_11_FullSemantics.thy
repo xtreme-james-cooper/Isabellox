@@ -31,4 +31,13 @@ definition lox_interpreter :: "string \<Rightarrow> string \<times> string" wher
           | FailureOut s (err, line) \<Rightarrow> (s, runtime_error err line))
   | Inr err \<Rightarrow> ('''', err))"
 
+text \<open>With the interpreter's correctness vis-a-vis the semantics already proven, our final theorem 
+is easy.\<close>
+
+theorem lox_correctness: "lox_interpreter = lox_denotation"
+  by simp
+
+text \<open>The last step is not directly runnable in Isabelle; we need to do program extraction for this 
+to work.\<close>
+
 end

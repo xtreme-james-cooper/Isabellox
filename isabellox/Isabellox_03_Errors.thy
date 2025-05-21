@@ -114,6 +114,9 @@ type_synonym failure = "output \<times> runtime_error \<times> nat"
 definition empty_output :: "output" where 
   "empty_output \<equiv> ''''"
 
+lemma append_empty_output [simp]: "s @ empty_output = s"
+  by (simp add: empty_output_def)
+
 fun combine_output :: "output \<Rightarrow> failure \<Rightarrow> failure" (infixr "\<oplus>" 65) where 
   "s \<oplus> (s', err, line) = (s @ s', err, line)"
 

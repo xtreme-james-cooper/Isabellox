@@ -113,10 +113,10 @@ text \<open>Just as with the semantics, things get rougher immediately upon reac
 things are even worse with the interpreter, because a call to a function in the interpreter must
 interpret the body stored in the value each time; so not only must \<open>interpret\<^sub>e\<close> mutually recurse 
 with \<open>interpret\<^sub>s\<close> and \<open>interpret\<^sub>d\<close>, but none of them can any longer be guaranteed to terminate. We 
-solve this in the simplest possible way: adding a gas counter to the interpreter and decreasing it 
-every evaluation step. When we finally extract this to code we will initialize the counter to 
-\<open>max_int\<close> in the secure knowledge that no test program will ever exhaust that, and storage and 
-operations with 2^64 are as cheap as with 1 on real hardware.\<close>
+solve this in the same way as the parser: adding a gas counter and decreasing it every evaluation 
+step. When we finally extract this to code we will initialize the counter to \<open>max_int\<close> in the secure 
+knowledge that no test program will ever exhaust that, and storage and operations at 2^64 are as 
+cheap as at 1 on real hardware.\<close>
 
 text \<open>All that said, though, the interpreter is close to a one-to-one translation of the 
 denotation. \<open>Set.bind\<close> is replaced with \<open>Option.bind\<close>, and \<open>{ ... }\<close> is replaced with \<open>Some\<close>, and 

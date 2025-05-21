@@ -422,24 +422,30 @@ semantics do actually approximate a single function, rather than spinning off in
 because outputs are flat - they only contain strings, not elements of the full value domain - a 
 program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> for some specific \<omega>.\<close>
 
-lemma denote\<^sub>l_downward_closed [dest]: "\<nu> \<sqsubseteq>\<^sub>\<nu> \<lbrakk> l \<rbrakk>\<^sub>l \<Longrightarrow> \<nu> = \<lbrakk> l \<rbrakk>\<^sub>l"
+lemma denote\<^sub>l_downward_closed [simp]: "(\<nu> \<sqsubseteq>\<^sub>\<nu> \<lbrakk> l \<rbrakk>\<^sub>l) = (\<nu> = \<lbrakk> l \<rbrakk>\<^sub>l)"
   by (induction l) simp_all
+
+lemma denote\<^sub>u_downward_closed [simp]: "\<lbrakk> u \<rbrakk>\<^sub>u line \<nu> = Inl \<nu>' \<Longrightarrow> (\<nu>'' \<sqsubseteq>\<^sub>\<nu> \<nu>') = (\<nu>'' = \<nu>')"
+  by (induction u) (auto split: value.splits)
 
 lemma denote\<^sub>e_downward_closed [elim]: "\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> \<Sigma>' \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>"
 and denote\<^sub>e\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>s' \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>\<^sub>s \<Longrightarrow> \<Sigma>\<^sub>s' \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma>"
-proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-  case (Literal l)
-  thus ?case by (cases \<Sigma>') (auto simp add: pure\<^sub>d_def)
+proof (induction e and es arbitrary: \<Sigma> \<Sigma>' and \<Sigma>\<^sub>s \<Sigma>\<^sub>s' rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
+  case (Unop line op e)
+  thus ?case
+  proof (cases \<Sigma>)
+    case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1)
+    with Unop obtain \<nu>\<^sub>2 \<sigma>\<^sub>2 where S: "\<Sigma>' = SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>1 \<sigma>\<^sub>2 \<omega>\<^sub>1 \<and> \<nu>\<^sub>2 \<sqsubseteq>\<^sub>\<nu> \<nu>\<^sub>1 \<and> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1" by auto
+    from Unop SuccessState obtain \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<and>
+      SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<and>
+        \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by auto
+    with Unop S have "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<and> SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>1 \<sigma>\<^sub>2 empty_output \<in> 
+      (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>1 @ empty_output" 
+        by (auto split: sum.splits)
+    with S show ?thesis by fastforce
+  qed simp_all
 next
-  case (Variable x)
-  thus ?case      
-    by (cases x, cases \<Sigma>') 
-       (auto simp add: fail_def map_add_def downward_closure_def split: option.splits)
-next
-  case (Unop x1 x2 x3)
-  then show ?case by simp
-next
-  case (Binop x1 x2 x3 x4)
+  case (Binop line op e\<^sub>1 e\<^sub>2)
   then show ?case by simp
 next
   case (FlowBinop x1 x2 x3 x4)
@@ -463,25 +469,19 @@ next
   case (Super x)
   then show ?case by simp
 next
-  case Nil_expr
-  then show ?case by simp
-next
   case (Cons_expr x1 x2)
   then show ?case by simp
-qed
+qed (auto split: option.splits, auto)
 
-lemma denote\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>"
-and denote\<^sub>d_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>"
-and denote\<^sub>d\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s \<gamma> \<rho> \<sigma>"
-and denote\<^sub>m_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>"
-and denote\<^sub>m\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>"
+lemma denote\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>"
+and denote\<^sub>d_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> xxxx \<Sigma>\<^sub>2\<^sub>d \<Sigma>\<^sub>1\<^sub>d \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>"
+and denote\<^sub>d\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma>"
+and denote\<^sub>m_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> yyyy \<Sigma>\<^sub>2\<^sub>m \<Sigma>\<^sub>1\<^sub>m \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>"
+and denote\<^sub>m\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> zzzz \<Sigma>\<^sub>2\<^sub>a \<Sigma>\<^sub>1\<^sub>a \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>"
   by simp
 
-lemma denote\<^sub>p_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<gamma> \<rho> \<sigma>"
-  by simp
-
-lemma lookup_var_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<sigma> \<Longrightarrow> 
-    \<exists>\<Sigma> \<in> lookup_var x \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
+lemma lookup_var_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> 
+    \<exists>\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
   by (induction x) (auto split: option.splits)
 
 lemma denote\<^sub>e_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> 
@@ -518,22 +518,22 @@ next
 qed simp_all
 
 lemma denote\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>d_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>d\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>m_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>m\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-
-lemma denote\<^sub>p_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
+  \<exists>\<Sigma> \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>"
+and denote\<^sub>d_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>. xxxx \<Sigma>\<^sub>1\<^sub>d \<Sigma> \<and> xxxx \<Sigma>\<^sub>2\<^sub>d \<Sigma>"
+and denote\<^sub>d\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>"
+and denote\<^sub>m_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>. yyyy \<Sigma>\<^sub>1\<^sub>m \<Sigma> \<and> yyyy \<Sigma>\<^sub>2\<^sub>m \<Sigma>"
+and denote\<^sub>m\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>. zzzz \<Sigma>\<^sub>1\<^sub>a \<Sigma> \<and> zzzz \<Sigma>\<^sub>2\<^sub>a \<Sigma>"
   by simp
 
-theorem denote\<^sub>p_single_value [simp]: "\<lbrakk> Program ds \<rbrakk>\<^sub>p = {} \<or> \<lbrakk> Program ds \<rbrakk>\<^sub>p = {\<omega>}"
+lemma denote\<^sub>p_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>1 = \<Sigma>\<^sub>2"
   by simp
+
+theorem denote\<^sub>p_single_value [simp]: "\<lbrakk> p \<rbrakk>\<^sub>p = {} \<or> (\<exists>\<omega>. \<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>})"
+  by force
 
 text \<open>Finally, we'll run one of the test suites "by hand" to show how the semantics works in 
 practice. We pick \<open>test/class/reference_self.lox\<close>, as a fairly small example.\<close>
@@ -556,10 +556,8 @@ abbreviation reference_self_lox :: prog where
   ]"
 
 theorem inherited_method_lox_meaning: "\<lbrakk> reference_self_lox \<rbrakk>\<^sub>p = {Inl ''Foo\<newline>''}"
-proof -
-
-
-  show ?thesis by (simp add: clock_fun_def Set.bind_def empty_mem_def split: prod.splits)
-qed
+  apply (simp add: clock_fun_def Set.bind_def empty_mem_def 
+         split: prod.splits state.splits option.splits if_splits value.splits)
+  by simp
 
 end

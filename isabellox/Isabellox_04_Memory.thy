@@ -9,9 +9,9 @@ is an imperative language, with variables that can change their value over the c
 and objects assigned and passed as arguments with by-reference semantics. Thus, when we build our 
 semantics for Lox, we will need not just an environment mapping names to values, like a 
 purely-functional language might have, but two separate parts: an environment mapping names to 
-addresses, and a memory, a map from addresses to values with some fairly sophisticated behaviours 
-attached. The environment can (and will) be represented just by a simple function; the memory needs 
-a proper definition, which we now provide.\<close>
+addresses, and a memory, a map from addresses to values. The environment can (and will) be 
+represented just by a simple function; the memory has some fairly sophisticated behaviours attached
+and needs a proper definition, which we now provide.\<close>
 
 text \<open>Addresses are just \<open>nat\<close>s. A memory consists of a heap marker, showing the point above which 
 new addresses can be allocated, and a map from addresses to data values or pointers. Similar to the 

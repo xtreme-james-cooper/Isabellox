@@ -67,13 +67,13 @@ primrec resolve\<^sub>e :: "string option \<Rightarrow> function_context \<Right
 
 text \<open>Statements are similarly simple, although \<open>return\<close> provides one point of interest: the 
 resolver considers \<open>class Foo { init() { return; } }\<close> and \<open>class Foo { init() { return nil; } }\<close> to 
-be distinct, the former fine and the latter illegal, so we must too, hence our flag on the \<open>Return\<close>
-constructor in the previous section.\<close>
+be distinct, the former fine and the latter illegal, so we must too, hence the hitherto-unused flag 
+on the \<open>Return\<close> constructor.\<close>
 
 text \<open>Compared to expressions and statements, resolving a declaration is quite complex. We have to 
 keep track of which names have already been declared in the current scope, and if a variable is 
 redeclared _and_ we are not at the top level, report an error. (This distinct treatment of the 
-topmost scope will be a feature of the main semantics as well.) This also means we can't just gather 
+topmost scope was be a feature of the main semantics as well.) This also means we can't just gather 
 up the errors, but must return a set of most-recent-scope variables as well. Similarly, when passing 
 into a function or class definition, we must determine the correct function context for the body. 
 All this bookkeeping means we have separate resolution functions for parameter lists, declaration 
