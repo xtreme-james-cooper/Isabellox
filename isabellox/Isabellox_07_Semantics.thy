@@ -373,10 +373,16 @@ and denote\<^sub>f :: "func \<Rightarrow> identifier \<Rightarrow> env \<Rightar
     }"
 
 | "\<lbrakk> Function args ds \<rbrakk>\<^sub>f x \<rho> \<gamma>0 \<sigma>0 = 
-    { (VFunc (VFFunc (id_name x) (length args) f), \<gamma>0, \<sigma>0, empty_output) | f \<gamma>'''. 
-      \<forall>((\<gamma>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset f. 
-        let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
-        in (Some \<nu>, \<gamma>''', \<sigma>', \<omega>) \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>' \<gamma> \<sigma>\<^sub>1 }"
+    { SuccessState (VFunc (VFFunc (id_name x) (length args) f)) \<gamma>0 \<sigma>0 empty_output | f. 
+      \<exists>\<gamma> \<gamma>''' \<sigma> \<nu>s \<nu> \<sigma>' \<omega>. 
+        ((\<gamma>, \<sigma>, \<nu>s), Inl (\<nu>, \<sigma>', \<omega>)) \<in> fset f \<and> 
+        (let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
+        in SuccessState (Some \<nu>) \<gamma>''' \<sigma>' \<omega> \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>' \<gamma> \<sigma>\<^sub>1) } \<union>
+    { FailureState (\<omega>' \<oplus> \<omega>) | \<omega>' \<omega>. 
+      \<exists>(f::func_behaviour) \<gamma> \<sigma> \<nu>s \<nu> \<sigma>'. 
+        ((\<gamma>, \<sigma>, \<nu>s), Inl (\<nu>, \<sigma>', \<omega>')) \<in> fset f \<and> 
+        (let (\<rho>', \<sigma>\<^sub>1) = bind_args args \<nu>s \<rho> \<sigma>
+        in FailureState \<omega> \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s False \<rho>' \<gamma> \<sigma>\<^sub>1) }"
 
 text \<open>Now, we can define the denotation of an entire program. We can't quite just extract the 
 definition list from a \<open>Program\<close> constructor and call \<open>denote\<^sub>d\<^sub>s\<close> in an empty initial state, though:
@@ -387,19 +393,18 @@ the denotation sets represent definedness approximations, not nondeterminism.)\<
 
 consts get_time :: "unit \<Rightarrow> double"
 
-definition clock_fun :: 
-    "((env \<times> value memory \<times> value list) \<times> (value \<times> value memory \<times> output)) fset set" where
+definition clock_fun :: "func_behaviour set" where
   "clock_fun \<equiv> 
-    { fs. \<forall>((\<rho>, \<sigma>, \<nu>s), (\<nu>, \<sigma>', \<omega>)) \<in> fset fs. 
+    { fs | fs \<rho> \<sigma> \<nu>s \<nu> \<sigma>' \<omega>. ((\<rho>, \<sigma>, \<nu>s), Inl (\<nu>, \<sigma>', \<omega>)) \<in> fset fs \<and> 
       \<sigma>' = \<sigma> \<and> \<omega> = empty_output \<and> \<nu> = VNum (get_time ()) }"
 
-primrec denote\<^sub>p :: "prog \<Rightarrow> output set" ("\<lbrakk> _ \<rbrakk>\<^sub>p") where
+primrec denote\<^sub>p :: "prog \<Rightarrow> (output + failure) set" ("\<lbrakk> _ \<rbrakk>\<^sub>p") where
   "\<lbrakk> Program ds \<rbrakk>\<^sub>p = do {
       \<nu>\<^sub>c \<leftarrow> clock_fun ;
       let \<sigma>\<^sub>0 = empty_mem ;
       let (\<alpha>, \<sigma>) = alloc \<sigma>\<^sub>0 (VFunc (VFFunc ''<native fn>'' 0 \<nu>\<^sub>c) (next_addr \<sigma>\<^sub>0)) ;
-      (\<sigma>, \<gamma>, \<nu>, \<omega>) \<leftarrow> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s True [''clock'' \<mapsto> \<alpha>] Map.empty \<sigma> ;
-      { \<omega> }
+      \<Sigma> \<leftarrow> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s True [''clock'' \<mapsto> \<alpha>] Map.empty \<sigma> ;
+      { state_output \<Sigma> }
     }"
 
 subsection \<open>Properties\<close>
@@ -417,16 +422,21 @@ semantics do actually approximate a single function, rather than spinning off in
 because outputs are flat - they only contain strings, not elements of the full value domain - a 
 program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> for some specific \<omega>.\<close>
 
+lemma denote\<^sub>l_downward_closed [dest]: "\<nu> \<sqsubseteq>\<^sub>\<nu> \<lbrakk> l \<rbrakk>\<^sub>l \<Longrightarrow> \<nu> = \<lbrakk> l \<rbrakk>\<^sub>l"
+  by (induction l) simp_all
+
 lemma denote\<^sub>e_downward_closed [elim]: "\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> \<Sigma>' \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>"
 and denote\<^sub>e\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>s' \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>\<^sub>s \<Longrightarrow> \<Sigma>\<^sub>s' \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma>"
 proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
   case (Literal l)
-  thus ?case by (cases \<Sigma>') (simp_all add: pure\<^sub>d_def)
+  thus ?case by (cases \<Sigma>') (auto simp add: pure\<^sub>d_def)
 next
   case (Variable x)
-  then show ?case by simp
+  thus ?case      
+    by (cases x, cases \<Sigma>') 
+       (auto simp add: fail_def map_add_def downward_closure_def split: option.splits)
 next
-case (Unop x1 x2 x3)
+  case (Unop x1 x2 x3)
   then show ?case by simp
 next
   case (Binop x1 x2 x3 x4)
@@ -439,7 +449,7 @@ next
   then show ?case by simp
 next
   case (Call x1 x2 x3)
-  then show ?case by simp
+  then show ?case by simpx
 next
   case (Get x1 x2)
   then show ?case by simp
@@ -528,6 +538,14 @@ theorem denote\<^sub>p_single_value [simp]: "\<lbrakk> Program ds \<rbrakk>\<^su
 text \<open>Finally, we'll run one of the test suites "by hand" to show how the semantics works in 
 practice. We pick \<open>test/class/reference_self.lox\<close>, as a fairly small example.\<close>
 
+text \<open>\<open>class Foo { 
+  returnSelf() {
+    return Foo;
+  }
+}
+
+print Foo().returnSelf(); // expect: Foo\<close>\<close>
+
 abbreviation reference_self_lox :: prog where
   "reference_self_lox \<equiv> Program [
     ClassDecl (Name ''Foo'' 1) None
@@ -537,7 +555,7 @@ abbreviation reference_self_lox :: prog where
       (Call 7 (Get (Call 7 (Variable (Name ''Foo'' 22)) []) (Name ''returnSelf'' 7)) []))
   ]"
 
-theorem inherited_method_lox_meaning: "\<lbrakk> reference_self_lox \<rbrakk>\<^sub>p = {SuccessOut ''Foo\<newline>''}"
+theorem inherited_method_lox_meaning: "\<lbrakk> reference_self_lox \<rbrakk>\<^sub>p = {Inl ''Foo\<newline>''}"
 proof -
 
 

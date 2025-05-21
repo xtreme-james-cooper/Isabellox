@@ -34,7 +34,11 @@ datatype "value" =
   | VInstance "class" (fields: "string \<rightharpoonup> addr") addr
 and "function" = 
   VFFunc (func_name: string) (arity: nat) 
-    (behaviour: "((env \<times> value memory \<times> value list) \<times> (value \<times> value memory \<times> output)) fset")
+    (behaviour: "((env \<times> value memory \<times> value list) \<times> 
+      ((value \<times> value memory \<times> output) + failure)) fset")
+
+type_synonym func_behaviour = 
+  "((env \<times> value memory \<times> value list) \<times> ((value \<times> value memory \<times> output) + failure)) fset"
 
 text \<open>We need an equality on values. This is mostly simple, although Lox allows us to check the 
 equality of functions, classes, and instances. We use the address in these sorts of values for 
@@ -144,22 +148,5 @@ lemma lte_memory_antisym [dest, consumes 2]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^s
 
 lemma lte_memory_trans [elim]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3 \<Longrightarrow> \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3"
   by auto
-
-text \<open>And now we can define function application, which will be useful in the full semantics. It's 
-a bit messy, thanks to the complexity of the function domain, but the basic idea is: collect all the 
-states matching the output of the function when applied to all the states matching the input of the 
-function, where "matching" means at least as defined on the input and at _most_ as defined on the 
-output. In this way, we can ensure that we don't "create information", but also aren't unduly 
-restricted by an underdefined value. (This is covered in more detail in Siek's paper.)\<close>
-
-primrec "apply" :: "function \<Rightarrow> value list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> 
-    (value \<times> env \<times> value memory \<times> output) set" where
-  "apply (VFFunc x a f) \<nu>s \<gamma> \<sigma> = 
-    { (\<nu>', \<gamma>, \<sigma>', \<omega>) | \<nu>' \<sigma>' \<omega> \<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
-      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> 
-      list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s' \<nu>s \<and> 
-      ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), (\<nu>, \<sigma>\<^sub>2, \<omega>)) \<in> fset f \<and> 
-      \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> 
-      \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 }"
 
 end

@@ -108,24 +108,13 @@ text \<open>While we're talking about I/O, we will introduce the more generalize
 Since a program can print regular output before it errors, we choose our output to be either a 
 successful output string or a pair of an output string and a runtime error.\<close>
 
-datatype "output" = 
-  SuccessOut (stdout: string) 
-  | FailureOut (stdout: string) (stderr: "runtime_error \<times> nat")
+type_synonym "output" = string
+type_synonym failure = "output \<times> runtime_error \<times> nat"
 
 definition empty_output :: "output" where 
-  "empty_output \<equiv> SuccessOut ''''"
+  "empty_output \<equiv> ''''"
 
-text \<open>We also have a function to combine outputs, aborting on the leftmost failure.\<close>
-
-fun combine_output :: "output \<Rightarrow> output \<Rightarrow> output" (infixr "\<oplus>" 65) where 
-  "SuccessOut s \<oplus> SuccessOut s' = SuccessOut (s @ s')"
-| "SuccessOut s \<oplus> FailureOut s' err = FailureOut (s @ s') err"
-| "FailureOut s err \<oplus> out = FailureOut s err"
-
-lemma empty_id_left [simp]: "empty_output \<oplus> out = out"
-  by (induction out) (simp_all add: empty_output_def)
-
-lemma empty_id_right [simp]: "out \<oplus> empty_output = out"
-  by (induction out) (simp_all add: empty_output_def)
+fun combine_output :: "output \<Rightarrow> failure \<Rightarrow> failure" (infixr "\<oplus>" 65) where 
+  "s \<oplus> (s', err, line) = (s @ s', err, line)"
 
 end
