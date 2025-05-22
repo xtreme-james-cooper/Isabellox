@@ -144,10 +144,7 @@ and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<R
       \<nu>\<^sub>1 \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> ;
       case \<lbrakk> op \<rbrakk>\<^sub>c \<nu>\<^sub>1 of
         Left \<Rightarrow> pure\<^sub>d \<nu>\<^sub>1
-      | Right \<Rightarrow> do { 
-          \<nu>\<^sub>2 \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> ; 
-          pure\<^sub>d \<nu>\<^sub>2
-        }
+      | Right \<Rightarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho>
     }"
 | "\<lbrakk> Assign x e \<rbrakk>\<^sub>e \<rho> = 
     do {
@@ -395,8 +392,7 @@ consts get_time :: "unit \<Rightarrow> double"
 
 definition clock_fun :: "func_behaviour set" where
   "clock_fun \<equiv> 
-    { fs | fs \<rho> \<sigma> \<nu>s \<nu> \<sigma>' \<omega>. ((\<rho>, \<sigma>, \<nu>s), Inl (\<nu>, \<sigma>', \<omega>)) \<in> fset fs \<and> 
-      \<sigma>' = \<sigma> \<and> \<omega> = empty_output \<and> \<nu> = VNum (get_time ()) }"
+    { fs. \<forall>\<rho> \<sigma> \<nu>s \<Sigma>. ((\<rho>, \<sigma>, \<nu>s), \<Sigma>) \<in> fset fs \<longrightarrow> \<Sigma> = Inl (VNum (get_time ()), \<sigma>, empty_output) }"
 
 primrec denote\<^sub>p :: "prog \<Rightarrow> (output + failure) set" ("\<lbrakk> _ \<rbrakk>\<^sub>p") where
   "\<lbrakk> Program ds \<rbrakk>\<^sub>p = do {
@@ -407,7 +403,7 @@ primrec denote\<^sub>p :: "prog \<Rightarrow> (output + failure) set" ("\<lbrakk
       { state_output \<Sigma> }
     }"
 
-subsection \<open>Properties\<close>
+subsection \<open>Semantic Properties\<close>
 
 text \<open>Having built our denotation, we now need to prove that it follows the rules we laid out at the
 beginning. Compositionality is assured by Isabelle, as mentioned above; but we need to prove 
@@ -422,40 +418,73 @@ semantics do actually approximate a single function, rather than spinning off in
 because outputs are flat - they only contain strings, not elements of the full value domain - a 
 program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> for some specific \<omega>.\<close>
 
-lemma denote\<^sub>l_downward_closed [simp]: "(\<nu> \<sqsubseteq>\<^sub>\<nu> \<lbrakk> l \<rbrakk>\<^sub>l) = (\<nu> = \<lbrakk> l \<rbrakk>\<^sub>l)"
+lemma denote\<^sub>l_unique [simp]: "(\<nu> \<sqsubseteq>\<^sub>\<nu> \<lbrakk> l \<rbrakk>\<^sub>l) = (\<nu> = \<lbrakk> l \<rbrakk>\<^sub>l)"
   by (induction l) simp_all
 
-lemma denote\<^sub>u_downward_closed [simp]: "\<lbrakk> u \<rbrakk>\<^sub>u line \<nu> = Inl \<nu>' \<Longrightarrow> (\<nu>'' \<sqsubseteq>\<^sub>\<nu> \<nu>') = (\<nu>'' = \<nu>')"
+lemma denote\<^sub>l_unique2 [simp]: "(\<lbrakk> l \<rbrakk>\<^sub>l \<sqsubseteq>\<^sub>\<nu> \<nu>) = (\<nu> = \<lbrakk> l \<rbrakk>\<^sub>l)"
+  by (induction l) simp_all
+
+lemma denote\<^sub>u_unique [simp]: "\<lbrakk> u \<rbrakk>\<^sub>u line \<nu> = Inl \<nu>' \<Longrightarrow> (\<nu>'' \<sqsubseteq>\<^sub>\<nu> \<nu>') = (\<nu>'' = \<nu>')"
   by (induction u) (auto split: value.splits)
 
-lemma denote\<^sub>e_downward_closed [elim]: "\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> \<Sigma>' \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>"
-and denote\<^sub>e\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>s' \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>\<^sub>s \<Longrightarrow> \<Sigma>\<^sub>s' \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma>"
-proof (induction e and es arbitrary: \<Sigma> \<Sigma>' and \<Sigma>\<^sub>s \<Sigma>\<^sub>s' rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
+lemma denote\<^sub>b_unique [simp]: "\<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2 = Inl \<nu>' \<Longrightarrow> (\<nu>'' \<sqsubseteq>\<^sub>\<nu> \<nu>') = (\<nu>'' = \<nu>')"
+  by (induction b) (auto split: value.splits)
+
+lemma denote\<^sub>e_downward_closed [elim]: "\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> \<Sigma>' \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>"
+and denote\<^sub>e\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>s' \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>\<^sub>s \<Longrightarrow> \<Sigma>\<^sub>s' \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma>"
+proof (induction e and es arbitrary: \<Sigma> \<Sigma>' \<gamma> \<sigma> and \<Sigma>\<^sub>s \<Sigma>\<^sub>s' \<gamma> \<sigma> rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
   case (Unop line op e)
   thus ?case
   proof (cases \<Sigma>)
     case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1)
     with Unop obtain \<nu>\<^sub>2 \<sigma>\<^sub>2 where S: "\<Sigma>' = SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>1 \<sigma>\<^sub>2 \<omega>\<^sub>1 \<and> \<nu>\<^sub>2 \<sqsubseteq>\<^sub>\<nu> \<nu>\<^sub>1 \<and> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1" by auto
-    from Unop SuccessState obtain \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<and>
+    from Unop SuccessState obtain \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
       SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>3 \<and>
         \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by auto
-    with Unop S have "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<and> SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>1 \<sigma>\<^sub>2 empty_output \<in> 
+    with Unop S have "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>1 \<sigma>\<^sub>2 empty_output \<in> 
       (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>1 @ empty_output" 
         by (auto split: sum.splits)
     with S show ?thesis by fastforce
   qed simp_all
 next
-  case (Binop line op e\<^sub>1 e\<^sub>2)
-  then show ?case by simp
+  case (Binop line e\<^sub>1 op e\<^sub>2)
+  thus ?case
+  proof (cases \<Sigma>)
+    case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1)
+    with Binop obtain \<nu>' \<sigma>' where S': "\<Sigma>' = SuccessState \<nu>' \<gamma>\<^sub>1 \<sigma>' \<omega>\<^sub>1 \<and> \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu>\<^sub>1 \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1"
+      by fastforce
+    from Binop SuccessState obtain \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>5 where V2: 
+      "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+        ((\<exists>\<nu>\<^sub>2' \<gamma>\<^sub>2' \<sigma>\<^sub>2' \<omega>\<^sub>2. SuccessState \<nu>\<^sub>2' \<gamma>\<^sub>2' \<sigma>\<^sub>2' \<omega>\<^sub>2 \<in> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> (\<exists>\<omega>\<^sub>3'.
+        SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3' \<in> 
+          (case \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>2 \<nu>\<^sub>2' of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2' \<sigma>\<^sub>2' \<and> \<omega>\<^sub>5 = \<omega>\<^sub>2 @ \<omega>\<^sub>3')) \<and>
+          \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>5)" by fastforce
+    then obtain \<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<omega>\<^sub>3 \<omega>\<^sub>4 where V3: "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<omega>\<^sub>3 \<in> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
+      SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>4 \<in> 
+        (case \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>2 \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3 @ \<omega>\<^sub>4" 
+      by fastforce
+    hence V1: "\<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>2 \<nu>\<^sub>3 = Inl \<nu>\<^sub>1 \<and> \<gamma>\<^sub>1 = \<gamma>\<^sub>3 \<and> \<omega>\<^sub>4 = empty_output \<and> \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3" 
+      by (cases "\<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>2 \<nu>\<^sub>3") simp_all
+    from Binop S' V3 V1 have "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1" by fastforce
+    with Binop V2 have "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and> 
+      SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>1 \<and> \<omega>\<^sub>3 = \<omega>\<^sub>3 @ empty_output" by auto
+    with S' V1 have "\<exists>\<sigma>\<^sub>2 \<nu>\<^sub>3 \<omega>\<^sub>3'. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and> 
+      SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> SuccessState \<nu>' \<gamma>\<^sub>1 \<sigma>' \<omega>\<^sub>3' \<in> 
+        (case \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>2 \<nu>\<^sub>3 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> \<omega>\<^sub>3 = \<omega>\<^sub>3 @ \<omega>\<^sub>3'" 
+      by fastforce
+    with S' V3 V1 show ?thesis by fastforce
+  qed simp_all
 next
-  case (FlowBinop x1 x2 x3 x4)
+  case (FlowBinop line e\<^sub>1 op e\<^sub>2)
+
+  have "\<Sigma>' \<in> \<lbrakk> FlowBinop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>" by simp
   then show ?case by simp
 next
   case (Assign x1 x2)
   then show ?case by simp
 next
   case (Call x1 x2 x3)
-  then show ?case by simpx
+  then show ?case by simp
 next
   case (Get x1 x2)
   then show ?case by simp
@@ -463,34 +492,66 @@ next
   case (Set x1 x2 x3)
   then show ?case by simp
 next
-  case (This x)
-  then show ?case by simp
-next
   case (Super x)
   then show ?case by simp
 next
   case (Cons_expr x1 x2)
   then show ?case by simp
-qed (auto split: option.splits, auto)
+qed (auto simp add: map_add_def split: option.splits, auto)
 
-lemma denote\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>"
-and denote\<^sub>d_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> xxxx \<Sigma>\<^sub>2\<^sub>d \<Sigma>\<^sub>1\<^sub>d \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>"
-and denote\<^sub>d\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma>"
-and denote\<^sub>m_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> yyyy \<Sigma>\<^sub>2\<^sub>m \<Sigma>\<^sub>1\<^sub>m \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>"
-and denote\<^sub>m\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> zzzz \<Sigma>\<^sub>2\<^sub>a \<Sigma>\<^sub>1\<^sub>a \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>"
-  by simp
+lemma denote\<^sub>e_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
+and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma> \<and> \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>"
+proof (induction e and es arbitrary: \<gamma> \<sigma> and \<gamma> \<sigma> rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
+  case (Unop line op e)
+  from Unop have "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<exists>\<Sigma>\<in>\<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>" by simp
+  from Unop have "case \<Sigma>\<^sub>1 of
+    SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
+      \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+         SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+         SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
+         \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+         \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
+    | FailureState \<omega>\<^sub>1 \<Rightarrow>
+        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+            SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+            FailureState \<omega>\<^sub>3
+            \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+            \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
+        FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>" by simp
+  from Unop have "case \<Sigma>\<^sub>2 of
+    SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
+      \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+         SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+         SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
+         \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+         \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
+    | FailureState \<omega>\<^sub>1 \<Rightarrow>
+        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+            SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+            FailureState \<omega>\<^sub>3
+            \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+            \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
+        FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>" by simp
 
-lemma lookup_var_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> 
-    \<exists>\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-  by (induction x) (auto split: option.splits)
 
-lemma denote\<^sub>e_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma> \<and> \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>"
-proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-  case (Unop x1 x2 x3)
-  then show ?case by (auto simp add: member_bind split: prod.splits sum.splits)
+  have "(case \<Sigma> of
+     SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
+       \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+          SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+          SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
+          \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+          \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
+     | FailureState \<omega>\<^sub>1 \<Rightarrow>
+         (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
+             SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
+             FailureState \<omega>\<^sub>3
+             \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
+             \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
+         FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>) \<and>
+    \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>" by simp
+  then show ?case by auto
 next
   case (Binop x1 x2 x3 x4)
   then show ?case by simp
@@ -510,12 +571,22 @@ next
   case (Set x1 x2 x3)
   then show ?case by simp
 next
-case (Super x)
+  case (This x)
+  then show ?case by (simp add: map_add_def split: option.splits)
+next
+  case (Super x)
   then show ?case by simp
 next
   case (Cons_expr x1 x2)
   then show ?case by simp
-qed simp_all
+qed force+
+
+lemma denote\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>"
+and denote\<^sub>d_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> xxxx \<Sigma>\<^sub>2\<^sub>d \<Sigma>\<^sub>1\<^sub>d \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>"
+and denote\<^sub>d\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> ds \<rbrakk>\<^sub>d\<^sub>s b \<gamma> \<rho> \<sigma>"
+and denote\<^sub>m_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma> \<Longrightarrow> yyyy \<Sigma>\<^sub>2\<^sub>m \<Sigma>\<^sub>1\<^sub>m \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>m \<in> \<lbrakk> m \<rbrakk>\<^sub>m \<gamma> \<rho> \<sigma>"
+and denote\<^sub>m\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> zzzz \<Sigma>\<^sub>2\<^sub>a \<Sigma>\<^sub>1\<^sub>a \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>a \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>"
+  by simp
 
 lemma denote\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> 
   \<exists>\<Sigma> \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma> \<and> \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>"
@@ -529,7 +600,7 @@ and denote\<^sub>m\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>a 
   \<exists>\<Sigma> \<in> \<lbrakk> ms \<rbrakk>\<^sub>m\<^sub>s \<gamma> \<rho> \<sigma>. zzzz \<Sigma>\<^sub>1\<^sub>a \<Sigma> \<and> zzzz \<Sigma>\<^sub>2\<^sub>a \<Sigma>"
   by simp
 
-lemma denote\<^sub>p_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>1 = \<Sigma>\<^sub>2"
+lemma denote\<^sub>p_unique [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> p \<rbrakk>\<^sub>p \<Longrightarrow> \<Sigma>\<^sub>1 = \<Sigma>\<^sub>2"
   by simp
 
 theorem denote\<^sub>p_single_value [simp]: "\<lbrakk> p \<rbrakk>\<^sub>p = {} \<or> (\<exists>\<omega>. \<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>})"
@@ -550,14 +621,129 @@ abbreviation reference_self_lox :: prog where
   "reference_self_lox \<equiv> Program [
     ClassDecl (Name ''Foo'' 1) None
       [(Name ''returnSelf'' 2, 
-        Function [] [Statement (Return 3 True (Variable (Name ''foo'' 3)))])], 
+        Function [] [Statement (Return 3 True (Variable (Name ''Foo'' 3)))])], 
     Statement (Print 
-      (Call 7 (Get (Call 7 (Variable (Name ''Foo'' 22)) []) (Name ''returnSelf'' 7)) []))
+      (Call 7 (Get (Call 7 (Variable (Name ''Foo'' 7)) []) (Name ''returnSelf'' 7)) []))
   ]"
 
 theorem inherited_method_lox_meaning: "\<lbrakk> reference_self_lox \<rbrakk>\<^sub>p = {Inl ''Foo\<newline>''}"
-  apply (simp add: clock_fun_def Set.bind_def empty_mem_def 
-         split: prod.splits state.splits option.splits if_splits value.splits)
-  by simp
+proof -
+
+  let ?is_clock = "\<lambda>fs. \<forall>\<rho> \<sigma> \<nu>s \<Sigma>. ((\<rho>, \<sigma>, \<nu>s), \<Sigma>) \<in> fset fs \<longrightarrow> \<Sigma> = Inl (VNum (get_time ()), \<sigma>, empty_output)"
+  let ?\<sigma> = "\<lambda>\<nu>\<^sub>c. Mem (Suc 0) ((\<lambda>x. undefined) (Addr 0 := Inl (VFunc (VFFunc ''<native fn>'' 0 \<nu>\<^sub>c) (Addr 0))))"
+  let ?f = "(\<lbrakk> Function [] [Statement (Return 3 True (Variable (Name ''Foo'' 3)))] \<rbrakk>\<^sub>f
+                     (Name ''returnSelf'' 2) [''clock'' \<mapsto> Addr 0] \<bind>
+                    (\<lambda>\<nu>. pure\<^sub>d (Name ''returnSelf'' 2, \<nu>)) \<bind>
+                    (\<lambda>(x, \<nu>).
+                        allocate_mem\<^sub>\<Sigma> \<nu> \<bind>
+                        (\<lambda>\<alpha>. pure\<^sub>d Map.empty \<bind> (\<lambda>\<rho>\<^sub>m. pure\<^sub>d (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>))))) \<bind>
+                    (\<lambda>\<rho>\<^sub>m. allocate_mem\<^sub>\<Sigma> (VClass (VCClass ''Foo'' (Suc 0) None \<rho>\<^sub>m)) \<bind>
+                           (\<lambda>\<alpha>. pure\<^sub>d (None, [''Foo'' \<mapsto> \<alpha>]))) \<bind>
+                    (\<lambda>(\<nu>, \<rho>').
+                        case \<nu> of
+                        None \<Rightarrow>
+                          \<lbrakk> [Statement
+                              (Print
+                                (Call 7
+                                  (Get (Call 7 (Variable (Name ''Foo'' 7)) [])
+                                    (Name ''returnSelf'' 7))
+                                  []))] \<rbrakk>\<^sub>d\<^sub>s
+                           True (if True then [''clock'' \<mapsto> Addr 0] else [''clock'' \<mapsto> Addr 0] ++ \<rho>')
+                        | Some \<nu>' \<Rightarrow> pure\<^sub>d (Some \<nu>')))"
+
+
+  have "\<And>\<nu>\<^sub>c \<Sigma>. ?is_clock \<nu>\<^sub>c \<Longrightarrow> \<Sigma> \<in> ?f Map.empty (?\<sigma> \<nu>\<^sub>c) \<Longrightarrow> state_output \<Sigma> = Inl ''Foo\<newline>''" 
+  proof -
+    fix \<nu>\<^sub>c \<Sigma>
+    assume X: "\<Sigma> \<in> ?f Map.empty (?\<sigma> \<nu>\<^sub>c)"
+    thus "state_output \<Sigma> = Inl ''Foo\<newline>''" 
+    proof (cases \<Sigma>)
+      case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1)
+      let ?f2 = "\<lbrakk> Function [] [Statement (Return 3 True (Variable (Name ''Foo'' 3)))] \<rbrakk>\<^sub>f
+                       (Name ''returnSelf'' 2) [''clock'' \<mapsto> Addr 0] \<bind>
+                      (\<lambda>\<nu>. pure\<^sub>d (Name ''returnSelf'' 2, \<nu>)) \<bind>
+                      (\<lambda>(x, \<nu>).
+                          allocate_mem\<^sub>\<Sigma> \<nu> \<bind>
+                          (\<lambda>\<alpha>. pure\<^sub>d Map.empty \<bind> (\<lambda>\<rho>\<^sub>m. pure\<^sub>d (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>))))) \<bind>
+                      (\<lambda>\<rho>\<^sub>m. allocate_mem\<^sub>\<Sigma> (VClass (VCClass ''Foo'' (Suc 0) None \<rho>\<^sub>m)) \<bind>
+                             (\<lambda>\<alpha>. pure\<^sub>d (None, [''Foo'' \<mapsto> \<alpha>])))"
+      let ?f1 = "\<lambda>(\<nu>, \<rho>').
+                          case \<nu> of
+                          None \<Rightarrow>
+                            \<lbrakk> [Statement
+                                (Print
+                                  (Call 7
+                                    (Get (Call 7 (Variable (Name ''Foo'' 7)) [])
+                                      (Name ''returnSelf'' 7))
+                                    []))] \<rbrakk>\<^sub>d\<^sub>s
+                             True (if True then [''clock'' \<mapsto> Addr 0] else [''clock'' \<mapsto> Addr 0] ++ \<rho>')
+                          | Some \<nu>' \<Rightarrow> pure\<^sub>d (Some \<nu>')"
+  
+      from X have "\<Sigma> \<in> (?f2 \<bind> ?f1) Map.empty (?\<sigma> \<nu>\<^sub>c)" by simp
+  
+  
+      have "(\<Sigma> \<in> (?f2 \<bind> ?f1) Map.empty (?\<sigma> \<nu>\<^sub>c)) = (case \<Sigma> of 
+      SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> 
+        \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c) \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> ?f1 \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
+          \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
+    | FailureState \<omega>\<^sub>1 \<Rightarrow> 
+        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c) \<and> FailureState \<omega>\<^sub>3 \<in> ?f1 \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
+          \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or> FailureState \<omega>\<^sub>1 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c))" by simp
+
+
+      have "\<omega>\<^sub>1 = ''Foo\<newline>''" by simp
+      with SuccessState show ?thesis by simp
+    next
+      case (FailureState \<omega>\<^sub>1)
+      let ?f5 = "\<lambda>\<nu>. pure\<^sub>d (Name ''returnSelf'' 2, \<nu>)"
+      let ?f4 = "\<lambda>(x, \<nu>).
+                          allocate_mem\<^sub>\<Sigma> \<nu> \<bind>
+                          (\<lambda>\<alpha>. pure\<^sub>d Map.empty \<bind> (\<lambda>\<rho>\<^sub>m. pure\<^sub>d (\<rho>\<^sub>m(id_name x \<mapsto> \<alpha>))))"
+      let ?f3 = "\<lambda>\<rho>\<^sub>m. allocate_mem\<^sub>\<Sigma> (VClass (VCClass ''Foo'' (Suc 0) None \<rho>\<^sub>m)) \<bind>
+                             (\<lambda>\<alpha>. pure\<^sub>d (None, [''Foo'' \<mapsto> \<alpha>]))"
+      let ?f1 = "\<lambda>(\<nu>, \<rho>').
+                          case \<nu> of
+                          None \<Rightarrow>
+                            \<lbrakk> [Statement
+                                (Print
+                                  (Call 7
+                                    (Get (Call 7 (Variable (Name ''Foo'' 7)) [])
+                                      (Name ''returnSelf'' 7))
+                                    []))] \<rbrakk>\<^sub>d\<^sub>s
+                             True (if True then [''clock'' \<mapsto> Addr 0] else [''clock'' \<mapsto> Addr 0] ++ \<rho>')
+                          | Some \<nu>' \<Rightarrow> pure\<^sub>d (Some \<nu>')"
+
+      let ?f2 = "\<lbrakk> Function [] [Statement (Return 3 True (Variable (Name ''Foo'' 3)))] \<rbrakk>\<^sub>f
+                       (Name ''returnSelf'' 2) [''clock'' \<mapsto> Addr 0]"
+
+      from X FailureState have "(\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. (\<exists>\<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<omega>\<^sub>3 \<omega>\<^sub>4. (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2.
+       (\<exists>\<nu>\<^sub>2' \<sigma>\<^sub>2'.
+           SuccessState \<nu>\<^sub>2' \<gamma>\<^sub>2 \<sigma>\<^sub>2' \<omega>\<^sub>2 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c) \<and>
+           \<nu>\<^sub>2 = (Name ''returnSelf'' 2, \<nu>\<^sub>2') \<and> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2') \<and>
+       (\<exists>\<omega>\<^sub>3'. SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<omega>\<^sub>3' \<in> ?f4 \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>3 = \<omega>\<^sub>2 @ \<omega>\<^sub>3')) \<and> 
+        (\<exists>\<nu>\<^sub>2' \<sigma>\<^sub>2'.
+       alloc \<sigma>\<^sub>3 (VClass (VCClass ''Foo'' (Suc 0) None \<nu>\<^sub>3) (next_addr \<sigma>\<^sub>3)) = (\<nu>\<^sub>2', \<sigma>\<^sub>2') \<and>
+       \<nu>\<^sub>2 = (None, [''Foo'' \<mapsto> \<nu>\<^sub>2']) \<and> \<gamma>\<^sub>2 = \<gamma>\<^sub>3 \<and> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2' \<and> \<omega>\<^sub>4 = empty_output) \<and> \<omega>\<^sub>2 = \<omega>\<^sub>3 @ \<omega>\<^sub>4) \<and> 
+        FailureState \<omega>\<^sub>3 \<in> ?f1 \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or> 
+
+        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3 \<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3. SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>3 \<sigma>\<^sub>3 \<omega>\<^sub>2 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c) \<and>
+        \<nu>\<^sub>2 = (Name ''returnSelf'' 2, \<nu>\<^sub>3) \<and> \<gamma>\<^sub>2 = \<gamma>\<^sub>3 \<and> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3 \<and> FailureState \<omega>\<^sub>3 \<in> ?f4 \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
+        \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or> 
+
+      (FailureState \<omega>\<^sub>1 \<in> ?f2 Map.empty (?\<sigma> \<nu>\<^sub>c))" by simp
+
+
+      have "False" by simp
+      with FailureState show ?thesis by simp
+    qed
+  qed
+  hence X: "{x. \<exists>\<nu>\<^sub>c. ?is_clock \<nu>\<^sub>c \<and> (\<exists>\<Sigma> \<in> ?f Map.empty (?\<sigma> \<nu>\<^sub>c). x = state_output \<Sigma>)} \<subseteq>
+    {Inl ''Foo\<newline>''}" by auto
+
+
+  have "?is_clock \<nu>\<^sub>c \<and> \<Sigma> \<in> ?f Map.empty (?\<sigma> \<nu>\<^sub>c) \<and> Inl ''Foo\<newline>'' = state_output \<Sigma>" by simp
+  hence "\<exists>\<nu>\<^sub>c. ?is_clock \<nu>\<^sub>c \<and> (\<exists>\<Sigma> \<in> ?f Map.empty (?\<sigma> \<nu>\<^sub>c). Inl ''Foo\<newline>'' = state_output \<Sigma>)" by blast
+  with X show ?thesis by (auto simp add: empty_mem_def Set.bind_def clock_fun_def)
+qed
 
 end

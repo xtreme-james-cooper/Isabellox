@@ -177,9 +177,9 @@ lemma pure\<^sub>d_elem [simp]: "(\<Sigma> \<in> pure\<^sub>d a \<gamma> \<sigma
   by (simp add: pure\<^sub>d_def)
 
 definition bind_denote :: "'a denotation \<Rightarrow> ('a \<Rightarrow> 'b denotation) \<Rightarrow> 'b denotation" where
-  "bind_denote d f \<gamma> \<sigma> \<equiv> { \<Sigma>. \<exists>\<Sigma>' \<in> d \<gamma> \<sigma>. case \<Sigma>' of 
-      SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<Sigma> \<in> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' 
-    | FailureState \<omega> \<Rightarrow> \<Sigma> = FailureState \<omega> }"
+  "bind_denote d f \<gamma> \<sigma> \<equiv> Set.bind (d \<gamma> \<sigma>) (\<lambda>\<Sigma>'. case \<Sigma>' of 
+      SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' 
+    | FailureState \<omega> \<Rightarrow> { FailureState \<omega> })"
 
 adhoc_overloading Monad_Syntax.bind bind_denote
 
@@ -203,8 +203,6 @@ proof (cases \<Sigma>)
       \<exists>\<omega>\<^sub>3. SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3 | FailureState \<omega> \<Rightarrow> False)" by auto
     then obtain \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> 
       SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by (auto split: state.splits)
-    hence "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-      \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by simp
     thus "\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
       \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by blast
   qed (auto split: state.splits)
@@ -293,6 +291,19 @@ lemma lookup_var_elem [simp]: "(\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<si
     | None \<Rightarrow> \<Sigma> \<in> fail (UndefinedVariable (id_name x), id_line x) \<gamma> \<sigma>)"
   by (induction x) (auto split: option.splits)
 
+lemma lookup_var_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> 
+  \<exists>\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
+proof rule+
+  let ?\<Sigma> = "case (\<gamma> ++ \<rho>) (id_name x) of 
+      Some \<alpha> \<Rightarrow> SuccessState (lookup \<sigma> \<alpha>) \<gamma> \<sigma> empty_output 
+    | None \<Rightarrow> FailureState ('''', UndefinedVariable (id_name x), id_line x)"
+  assume "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma>"
+  thus "\<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> ?\<Sigma>" by (simp add: map_add_def split: option.splits)
+  assume "\<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma>"
+  thus "\<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> ?\<Sigma>" by (simp add: map_add_def split: option.splits)
+  show "?\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>" by (auto simp add: map_add_def split: option.splits)
+qed
+
 definition global_env\<^sub>\<Sigma> :: "env denotation" where
   "global_env\<^sub>\<Sigma> \<gamma> \<sigma> \<equiv> { SuccessState \<gamma> \<gamma> \<sigma> empty_output }"
 
@@ -307,6 +318,10 @@ definition allocate_mem\<^sub>\<Sigma> :: "(addr \<Rightarrow> value) \<Rightarr
     let (\<alpha>, \<sigma>') = alloc \<sigma> (\<nu> (next_addr \<sigma>))
     in { SuccessState \<alpha> \<gamma> \<sigma>' empty_output }"
 
+lemma allocate_mem\<^sub>\<Sigma>_elem [simp]: "(\<Sigma> \<in> allocate_mem\<^sub>\<Sigma> \<nu> \<gamma> \<sigma>) = 
+    (\<exists>\<alpha> \<sigma>'. alloc \<sigma> (\<nu> (next_addr \<sigma>)) = (\<alpha>, \<sigma>') \<and> \<Sigma> = SuccessState \<alpha> \<gamma> \<sigma>' empty_output)"
+  by (simp add: allocate_mem\<^sub>\<Sigma>_def split: prod.splits)
+
 definition allocate_ptr_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> addr denotation" where
   "allocate_ptr_mem\<^sub>\<Sigma> \<alpha> \<gamma> \<sigma> \<equiv> 
     let (\<alpha>', \<sigma>') = alloc_ptr \<sigma> \<alpha>
@@ -314,6 +329,9 @@ definition allocate_ptr_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> addr denotatio
 
 definition output\<^sub>\<Sigma> :: "string \<Rightarrow> unit denotation" where
   "output\<^sub>\<Sigma> s \<gamma> \<sigma> \<equiv> { SuccessState () \<gamma> \<sigma> s }"
+
+lemma output\<^sub>\<Sigma>_elem [simp]: "(\<Sigma> \<in> output\<^sub>\<Sigma> s \<gamma> \<sigma>) = (\<Sigma> = SuccessState () \<gamma> \<sigma> s)"
+  by (simp add: output\<^sub>\<Sigma>_def)
 
 definition update_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> value \<Rightarrow> unit denotation" where
   "update_mem\<^sub>\<Sigma> \<alpha> \<nu> \<gamma> \<sigma> \<equiv> { SuccessState () \<gamma> (update \<sigma> \<alpha> \<nu>) empty_output }"

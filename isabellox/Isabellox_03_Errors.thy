@@ -114,6 +114,9 @@ type_synonym failure = "output \<times> runtime_error \<times> nat"
 definition empty_output :: "output" where 
   "empty_output \<equiv> ''''"
 
+lemma empty_output_append [simp]: "empty_output @ s = s"
+  by (simp add: empty_output_def)
+
 lemma append_empty_output [simp]: "s @ empty_output = s"
   by (simp add: empty_output_def)
 

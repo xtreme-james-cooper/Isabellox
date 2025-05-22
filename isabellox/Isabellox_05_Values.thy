@@ -116,6 +116,18 @@ and lte_function :: "function \<Rightarrow> function \<Rightarrow> bool" (infix 
 
 | "f \<sqsubseteq>\<^sub>f VFFunc n a b = (case f of VFFunc n' a' b' \<Rightarrow> n' = n \<and> a' = a \<and> fset b' \<subseteq> fset b)"
 
+lemma lte_value_nil [simp]: "(VNil \<sqsubseteq>\<^sub>\<nu> v) = (v = VNil)"
+  by (induction v) simp_all
+
+lemma lte_value_bool [simp]: "(VBool b \<sqsubseteq>\<^sub>\<nu> v) = (v = VBool b)"
+  by (induction v) auto
+
+lemma lte_value_num [simp]: "(VNum d \<sqsubseteq>\<^sub>\<nu> v) = (v = VNum d)"
+  by (induction v) auto
+
+lemma lte_value_str [simp]: "(VStr s \<sqsubseteq>\<^sub>\<nu> v) = (v = VStr s)"
+  by (induction v) auto
+
 text \<open>And having defined it, we must prove it really is a partial order; that is, that it is 
 reflexive, transitive, and antisymmetric. Fortunately, this proof is easy.\<close>
 
