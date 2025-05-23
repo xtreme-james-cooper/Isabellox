@@ -53,6 +53,14 @@ fun lift_rel_state :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a
 | "lift_rel_state ord (FailureState \<omega>) (FailureState \<omega>') = (\<omega> = \<omega>')"
 | "lift_rel_state ord _ _ = False"
 
+lemma lift_rel_state_Success [simp]: "lift_rel_state ord \<Sigma> (SuccessState \<nu>' \<gamma>' \<sigma>' \<omega>') = 
+    (\<exists>\<nu> \<gamma> \<sigma> \<omega>. \<Sigma> = SuccessState \<nu> \<gamma> \<sigma> \<omega> \<and> ord \<nu> \<nu>' \<and> \<gamma> = \<gamma>' \<and> \<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<and> \<omega> = \<omega>')"
+  by (induction \<Sigma>) simp_all
+
+lemma lift_rel_state_Failure [simp]: "lift_rel_state ord \<Sigma> (FailureState \<omega>') = 
+    (\<Sigma> = FailureState \<omega>')"
+  by (induction \<Sigma>) simp_all
+
 lemma lift_rel_state_refl [simp]: "(\<And>x. R x x) \<Longrightarrow> lift_rel_state R \<Sigma> \<Sigma>"
   by (induction \<Sigma>) simp_all
 
@@ -165,16 +173,25 @@ updated environments for declarations, and so on.\<close>
 
 type_synonym 'a denotation = "env \<Rightarrow> value memory \<Rightarrow> 'a state set"
 
-text \<open>We define a monadic bind operator for denotations: this is the crucial syntactic helper that 
-makes our equations next section readable. The bind operator, in particular, aborts after the first
-failed state encountered.\<close>
+text \<open>In our denotational equations, we will often need the set of all values no more defined than 
+some particular value - that is, its _downward closure_. We embed this into a full denotation.\<close>
+
+definition pure\<^sub>\<nu> :: "value \<Rightarrow> value denotation" where
+  "pure\<^sub>\<nu> \<nu> \<gamma> \<sigma> \<equiv> { SuccessState \<nu>' \<gamma> \<sigma>' empty_output | \<nu>' \<sigma>'. \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma> }"
 
 definition pure\<^sub>d :: "'a \<Rightarrow> 'a denotation" where
   "pure\<^sub>d a \<gamma> \<sigma> \<equiv> { SuccessState a \<gamma> \<sigma>' empty_output | \<sigma>'. \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma> }"
 
-lemma pure\<^sub>d_elem [simp]: "(\<Sigma> \<in> pure\<^sub>d a \<gamma> \<sigma>) = 
-    (\<exists>\<sigma>'. \<Sigma> = SuccessState a \<gamma> \<sigma>' empty_output \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>)"
+lemma success_in_pure [simp]: "(SuccessState b \<gamma>' \<sigma>' \<omega> \<in> pure\<^sub>d a \<gamma> \<sigma>) = 
+    (b = a \<and> \<gamma>' = \<gamma> \<and> \<omega> = empty_output \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>)"
   by (simp add: pure\<^sub>d_def)
+
+lemma failure_in_pure [simp]: "FailureState \<omega> \<notin> pure\<^sub>d a \<gamma> \<sigma>"
+  by (simp add: pure\<^sub>d_def)
+
+text \<open>We define a monadic bind operator for denotations: this is the crucial syntactic helper that 
+makes our equations next section readable. The bind operator, in particular, aborts after the first
+failed state encountered.\<close>
 
 definition bind_denote :: "'a denotation \<Rightarrow> ('a \<Rightarrow> 'b denotation) \<Rightarrow> 'b denotation" where
   "bind_denote d f \<gamma> \<sigma> \<equiv> Set.bind (d \<gamma> \<sigma>) (\<lambda>\<Sigma>'. case \<Sigma>' of 
@@ -183,84 +200,10 @@ definition bind_denote :: "'a denotation \<Rightarrow> ('a \<Rightarrow> 'b deno
 
 adhoc_overloading Monad_Syntax.bind bind_denote
 
-lemma bind\<^sub>d_elem [simp]: "(\<Sigma> \<in> (d \<bind> f) \<gamma> \<sigma>) = (case \<Sigma> of 
-    SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> 
-      \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-        \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
-  | FailureState \<omega>\<^sub>1 \<Rightarrow> 
-      (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> FailureState \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-        \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or> FailureState \<omega>\<^sub>1 \<in> d \<gamma> \<sigma>)"
-proof (cases \<Sigma>)
-  case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1)
-  have "(\<exists>x \<in> d \<gamma> \<sigma>. case x of SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<Rightarrow> 
-    \<exists>\<omega>\<^sub>3. SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3 | FailureState \<omega> \<Rightarrow> False) = 
-      (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-        \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3)"
-  proof
-    assume "\<exists>x \<in> d \<gamma> \<sigma>. case x of SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<Rightarrow> 
-      \<exists>\<omega>\<^sub>3. SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3 | FailureState \<omega> \<Rightarrow> False"
-    then obtain x where "x \<in> d \<gamma> \<sigma> \<and> (case x of SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<Rightarrow> 
-      \<exists>\<omega>\<^sub>3. SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3 | FailureState \<omega> \<Rightarrow> False)" by auto
-    then obtain \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> 
-      SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by (auto split: state.splits)
-    thus "\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-      \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3" by blast
-  qed (auto split: state.splits)
-  with SuccessState show ?thesis by (simp add: bind_denote_def split: state.splits)
-next
-  case (FailureState \<omega>\<^sub>1)
-  have "(\<exists>x \<in> d \<gamma> \<sigma>. case x of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> 
-    \<exists>\<omega>''. FailureState \<omega>'' \<in> f \<nu> \<gamma>' \<sigma>' \<and> \<omega>\<^sub>1 = \<omega> \<oplus> \<omega>'' | FailureState \<omega> \<Rightarrow> \<omega>\<^sub>1 = \<omega>) =
-      ((\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> 
-      (\<exists>\<omega>. FailureState \<omega> \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>)) \<or> FailureState \<omega>\<^sub>1 \<in> d \<gamma> \<sigma>)" 
-  proof
-    assume "\<exists>x \<in> d \<gamma> \<sigma>. case x of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> 
-      \<exists>\<omega>''. FailureState \<omega>'' \<in> f \<nu> \<gamma>' \<sigma>' \<and> \<omega>\<^sub>1 = \<omega> \<oplus> \<omega>'' | FailureState \<omega> \<Rightarrow> \<omega>\<^sub>1 = \<omega>"
-    then obtain x where X: "x \<in> d \<gamma> \<sigma> \<and> (case x of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> 
-      \<exists>\<omega>''. FailureState \<omega>'' \<in> f \<nu> \<gamma>' \<sigma>' \<and> \<omega>\<^sub>1 = \<omega> \<oplus> \<omega>'' | FailureState \<omega> \<Rightarrow> \<omega>\<^sub>1 = \<omega>)" by auto
-    thus "(\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> (\<exists>\<omega>. FailureState \<omega> \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-      \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>)) \<or> FailureState \<omega>\<^sub>1 \<in> d \<gamma> \<sigma>" 
-    proof (cases x)
-      case (SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2)
-      with X obtain \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> FailureState \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-        \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3" by auto
-      thus ?thesis by blast
-    qed simp_all
-  next
-    assume X: "(\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2. SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> (\<exists>\<omega>. FailureState \<omega> \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> 
-      \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>)) \<or> FailureState \<omega>\<^sub>1 \<in> d \<gamma> \<sigma>"
-    thus "\<exists>x \<in> d \<gamma> \<sigma>. case x of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<exists>\<omega>''. FailureState \<omega>'' \<in> f \<nu> \<gamma>' \<sigma>' \<and> 
-      \<omega>\<^sub>1 = \<omega> \<oplus> \<omega>'' | FailureState \<omega> \<Rightarrow> \<omega>\<^sub>1 = \<omega>" 
-    proof (cases "FailureState \<omega>\<^sub>1 \<in> d \<gamma> \<sigma>")
-      case False
-      with X obtain \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> 
-        FailureState \<omega>\<^sub>3 \<in> f \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and> \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3" by auto
-      hence "SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> d \<gamma> \<sigma> \<and> (case SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 of 
-          SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<exists>\<omega>\<^sub>3. FailureState \<omega>\<^sub>3 \<in> f \<nu> \<gamma>' \<sigma>' \<and> \<omega>\<^sub>1 = \<omega> \<oplus> \<omega>\<^sub>3 
-        | FailureState \<omega> \<Rightarrow> \<omega>\<^sub>1 = \<omega>)" by (cases \<omega>\<^sub>3) simp_all
-      thus ?thesis by blast
-    qed force+
-  qed
-  with FailureState show ?thesis by (simp add: bind_denote_def split: state.splits)
-qed
-
-text \<open>In our denotational equations, we will often need the set of all values no more defined than 
-some particular value - that is, its _downward closure_. We embed this into a full denotation.\<close>
-
-definition downward_closure :: "value \<Rightarrow> value denotation" where
-  "downward_closure \<nu> \<gamma> \<sigma> \<equiv> { SuccessState \<nu>' \<gamma> \<sigma>' empty_output | \<nu>' \<sigma>'. \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma> }"
-
-lemma downward_closure_elem [simp]: "(\<Sigma> \<in> downward_closure \<nu> \<gamma> \<sigma>) = 
-    (\<exists>\<nu>' \<sigma>'. \<Sigma> = SuccessState \<nu>' \<gamma> \<sigma>' empty_output \<and> \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>)"
-  by (simp add: downward_closure_def)
-
 text \<open>We also make a generic failed denotation.\<close>
 
 definition fail :: "runtime_error \<times> nat \<Rightarrow> 'a denotation" where
-  "fail err \<gamma> \<sigma> \<equiv> { FailureState ('''', err) }"
-
-lemma fail_elem [simp]: "(\<Sigma> \<in> fail err \<gamma> \<sigma>) = (\<Sigma> = FailureState ('''', err))"
-  by (simp add: fail_def)
+  "fail err \<gamma> \<sigma> \<equiv> { FailureState (Fail '''' err) }"
 
 text \<open>We also define an argument-binding utility. It of course respects our calling conventions, but
 it doesn't check that the arities match - we save that for the main semantic definitions.\<close>
@@ -283,58 +226,33 @@ primrec lookup_var_addr :: "identifier \<Rightarrow> env \<Rightarrow> addr deno
 
 primrec lookup_var :: "identifier \<Rightarrow> env \<Rightarrow> value denotation" where
   "lookup_var (Name x line) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) x of
-      Some \<alpha> \<Rightarrow> downward_closure (lookup \<sigma> \<alpha>) \<gamma> \<sigma>
+      Some \<alpha> \<Rightarrow> pure\<^sub>\<nu> (lookup \<sigma> \<alpha>) \<gamma> \<sigma>
     | None \<Rightarrow> fail (UndefinedVariable x, line) \<gamma> \<sigma>)"
 
-lemma lookup_var_elem [simp]: "(\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>) = (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> \<Sigma> \<in> downward_closure (lookup \<sigma> \<alpha>) \<gamma> \<sigma>
-    | None \<Rightarrow> \<Sigma> \<in> fail (UndefinedVariable (id_name x), id_line x) \<gamma> \<sigma>)"
-  by (induction x) (auto split: option.splits)
-
-lemma lookup_var_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-proof rule+
-  let ?\<Sigma> = "case (\<gamma> ++ \<rho>) (id_name x) of 
-      Some \<alpha> \<Rightarrow> SuccessState (lookup \<sigma> \<alpha>) \<gamma> \<sigma> empty_output 
-    | None \<Rightarrow> FailureState ('''', UndefinedVariable (id_name x), id_line x)"
-  assume "\<Sigma>\<^sub>1 \<in> lookup_var x \<rho> \<gamma> \<sigma>"
-  thus "\<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> ?\<Sigma>" by (simp add: map_add_def split: option.splits)
-  assume "\<Sigma>\<^sub>2 \<in> lookup_var x \<rho> \<gamma> \<sigma>"
-  thus "\<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> ?\<Sigma>" by (simp add: map_add_def split: option.splits)
-  show "?\<Sigma> \<in> lookup_var x \<rho> \<gamma> \<sigma>" by (auto simp add: map_add_def split: option.splits)
-qed
-
 definition global_env\<^sub>\<Sigma> :: "env denotation" where
-  "global_env\<^sub>\<Sigma> \<gamma> \<sigma> \<equiv> { SuccessState \<gamma> \<gamma> \<sigma> empty_output }"
+  "global_env\<^sub>\<Sigma> \<gamma> \<sigma> \<equiv> pure\<^sub>d \<gamma> \<gamma> \<sigma>"
 
 definition update_env\<^sub>\<Sigma> :: "string \<Rightarrow> addr \<Rightarrow> unit denotation" where
-  "update_env\<^sub>\<Sigma> x \<alpha> \<gamma> \<sigma> \<equiv> { SuccessState () (\<gamma>(x \<mapsto> \<alpha>)) \<sigma> empty_output }"
+  "update_env\<^sub>\<Sigma> x \<alpha> \<gamma> \<sigma> \<equiv> pure\<^sub>d () (\<gamma>(x \<mapsto> \<alpha>)) \<sigma>"
 
 definition lookup_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> value denotation" where
-  "lookup_mem\<^sub>\<Sigma> \<alpha> \<gamma> \<sigma> \<equiv> { SuccessState (lookup \<sigma> \<alpha>) \<gamma> \<sigma> empty_output }"
+  "lookup_mem\<^sub>\<Sigma> \<alpha> \<gamma> \<sigma> \<equiv> pure\<^sub>\<nu> (lookup \<sigma> \<alpha>) \<gamma> \<sigma>"
 
 definition allocate_mem\<^sub>\<Sigma> :: "(addr \<Rightarrow> value) \<Rightarrow> addr denotation" where
   "allocate_mem\<^sub>\<Sigma> \<nu> \<gamma> \<sigma> \<equiv> 
     let (\<alpha>, \<sigma>') = alloc \<sigma> (\<nu> (next_addr \<sigma>))
-    in { SuccessState \<alpha> \<gamma> \<sigma>' empty_output }"
-
-lemma allocate_mem\<^sub>\<Sigma>_elem [simp]: "(\<Sigma> \<in> allocate_mem\<^sub>\<Sigma> \<nu> \<gamma> \<sigma>) = 
-    (\<exists>\<alpha> \<sigma>'. alloc \<sigma> (\<nu> (next_addr \<sigma>)) = (\<alpha>, \<sigma>') \<and> \<Sigma> = SuccessState \<alpha> \<gamma> \<sigma>' empty_output)"
-  by (simp add: allocate_mem\<^sub>\<Sigma>_def split: prod.splits)
+    in pure\<^sub>d \<alpha> \<gamma> \<sigma>'"
 
 definition allocate_ptr_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> addr denotation" where
   "allocate_ptr_mem\<^sub>\<Sigma> \<alpha> \<gamma> \<sigma> \<equiv> 
     let (\<alpha>', \<sigma>') = alloc_ptr \<sigma> \<alpha>
-    in { SuccessState \<alpha>' \<gamma> \<sigma>' empty_output }"
+    in pure\<^sub>d \<alpha>' \<gamma> \<sigma>'"
 
 definition output\<^sub>\<Sigma> :: "string \<Rightarrow> unit denotation" where
   "output\<^sub>\<Sigma> s \<gamma> \<sigma> \<equiv> { SuccessState () \<gamma> \<sigma> s }"
 
-lemma output\<^sub>\<Sigma>_elem [simp]: "(\<Sigma> \<in> output\<^sub>\<Sigma> s \<gamma> \<sigma>) = (\<Sigma> = SuccessState () \<gamma> \<sigma> s)"
-  by (simp add: output\<^sub>\<Sigma>_def)
-
 definition update_mem\<^sub>\<Sigma> :: "addr \<Rightarrow> value \<Rightarrow> unit denotation" where
-  "update_mem\<^sub>\<Sigma> \<alpha> \<nu> \<gamma> \<sigma> \<equiv> { SuccessState () \<gamma> (update \<sigma> \<alpha> \<nu>) empty_output }"
+  "update_mem\<^sub>\<Sigma> \<alpha> \<nu> \<gamma> \<sigma> \<equiv> pure\<^sub>d () \<gamma> (update \<sigma> \<alpha> \<nu>)"
 
 primrec state_output :: "'a state \<Rightarrow> output + failure" where
   "state_output (SuccessState \<nu> \<gamma> \<sigma> \<omega>) = Inl \<omega>"
@@ -347,17 +265,175 @@ function, where "matching" means at least as defined on the input and at _most_ 
 output. In this way, we can ensure that we don't "create information", but also aren't unduly 
 restricted by an underdefined value. (This is covered in more detail in Siek's paper.)\<close>
 
-primrec "apply" :: "function \<Rightarrow> value list \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value state set" where
+fun output_to_state :: "((value \<times> value memory \<times> output) + failure) \<Rightarrow> value denotation" where
+  "output_to_state (Inl (\<nu>, \<sigma>, \<omega>)) \<gamma> \<sigma>' = \<omega> \<Oplus> pure\<^sub>\<nu> \<nu> \<gamma> \<sigma>"
+| "output_to_state (Inr (Fail \<omega> \<epsilon>)) \<gamma> \<sigma>' = \<omega> \<Oplus> fail \<epsilon> \<gamma> \<sigma>'"
+
+primrec "apply" :: "function \<Rightarrow> value list \<Rightarrow> value denotation" where
   "apply (VFFunc x a f) \<nu>s \<gamma> \<sigma> = 
-    { SuccessState \<nu>' \<gamma> \<sigma>' \<omega> | \<nu>' \<sigma>' \<omega> \<sigma>\<^sub>1 \<nu>s' \<nu> \<sigma>\<^sub>2. 
-      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> 
-      list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s' \<nu>s \<and> 
-      ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), Inl (\<nu>, \<sigma>\<^sub>2, \<omega>)) \<in> fset f \<and> 
-      \<nu>' \<sqsubseteq>\<^sub>\<nu> \<nu> \<and> 
-      \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 } \<union> 
-    { FailureState \<omega> | \<omega> \<sigma>\<^sub>1 \<nu>s'. 
-      \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> 
-      list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s' \<nu>s \<and> 
-      ((\<gamma>, \<sigma>\<^sub>1, \<nu>s'), Inr \<omega>) \<in> fset f }"
+    Set.bind { out. \<exists>\<sigma>\<^sub>1 \<nu>s\<^sub>1. \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), out) \<in> fset f } 
+      (\<lambda>ff. output_to_state ff \<gamma> \<sigma>)"
+
+text \<open>There are also two closure properties of denotation sets we need. First, we need to know if a 
+denotation is _downwardly closed_ - if, for every value in the set, all less-defined values are also 
+in the set - and _closed under joins_: if, for any two values in the set, there is a third value 
+more defined than either of them, and it is also in the set. Since non-function values are "flat" - 
+that is, have no nontrivial definedness relation - then if the denotation of, say, a numeric 
+expression that is closed both ways can evaluate to no more than one number. (Nontermination means 
+it could still evaluate to no numbers.) For functions, the closure properties show that the 
+semantics do actually approximate a single function, rather than spinning off in all directions.\<close>
+
+definition downwardly_closed :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a denotation \<Rightarrow> bool" where
+  "downwardly_closed ord d \<equiv> (\<forall>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> d \<gamma> \<sigma> \<longrightarrow> lift_rel_state ord \<Sigma>' \<Sigma> \<longrightarrow> \<Sigma>' \<in> d \<gamma> \<sigma>)"
+
+definition closed_under_joins :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a denotation \<Rightarrow> bool" where
+  "closed_under_joins ord d \<equiv> 
+    (\<forall>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> d \<gamma> \<sigma> \<longrightarrow> \<Sigma>' \<in> d \<gamma> \<sigma> \<longrightarrow> 
+      (\<exists>\<Sigma>'' \<in> d \<gamma> \<sigma>. lift_rel_state ord \<Sigma> \<Sigma>'' \<and> lift_rel_state ord \<Sigma>' \<Sigma>''))"
+
+definition singular :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> bool" where
+  "singular ord a \<equiv> (\<forall>b. (ord a b \<longrightarrow> b = a) \<and> (ord b a \<longrightarrow> b = a))"
+
+text \<open>All of our denotational utility functions have been carefully designed to inherit these 
+closure properties.\<close>
+
+lemma downwardly_closed_pure\<^sub>\<nu> [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (pure\<^sub>\<nu> \<nu>)" 
+  by (auto simp add: downwardly_closed_def pure\<^sub>\<nu>_def) auto
+
+lemma downwardly_closed_pure\<^sub>d [simp]: "singular ord k \<Longrightarrow> downwardly_closed ord (pure\<^sub>d k)"
+  by (auto simp add: downwardly_closed_def pure\<^sub>d_def singular_def) fastforce
+
+lemma downwardly_closed_list_all_nil [simp]: "downwardly_closed (list_all2 ord) (pure\<^sub>d [])"
+  by (auto simp add: downwardly_closed_def pure\<^sub>d_def) auto
+
+lemma downwardly_closed_bind [simp]: "(\<And>\<nu>. downwardly_closed ord (f \<nu>)) \<Longrightarrow> 
+  downwardly_closed ord (d \<bind> f)"
+proof -
+  assume F: "\<And>\<nu>. downwardly_closed ord (f \<nu>)"
+  have "\<And>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> (d \<bind> f) \<gamma> \<sigma> \<Longrightarrow> lift_rel_state ord \<Sigma>' \<Sigma> \<Longrightarrow> \<Sigma>' \<in> (d \<bind> f) \<gamma> \<sigma>" 
+  proof -
+    fix \<gamma> \<sigma> \<Sigma> \<Sigma>'
+    assume R: "lift_rel_state ord \<Sigma>' \<Sigma>"
+    assume "\<Sigma> \<in> (d \<bind> f) \<gamma> \<sigma>"
+    then obtain \<Sigma>\<^sub>1 where S1: "\<Sigma>\<^sub>1 \<in> d \<gamma> \<sigma> \<and> \<Sigma> \<in> (case \<Sigma>\<^sub>1 of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
+      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+    with F R have "\<Sigma>' \<in> (case \<Sigma>\<^sub>1 of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
+      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})"
+      by (cases \<Sigma>\<^sub>1, cases \<Sigma>) (auto simp add: downwardly_closed_def)
+    with S1 show "\<Sigma>' \<in> (d \<bind> f) \<gamma> \<sigma>" by (auto simp add: bind_denote_def)
+  qed
+  thus ?thesis by (simp add: downwardly_closed_def)
+qed
+
+lemma downwardly_closed_cons [simp]: "downwardly_closed ord a \<Longrightarrow> 
+  downwardly_closed (list_all2 ord) as \<Longrightarrow> 
+    downwardly_closed (list_all2 ord) (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as'))))"
+proof -
+  assume DCA: "downwardly_closed ord a"
+  assume DCAS: "downwardly_closed (list_all2 ord) as"
+  have "\<And>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma> \<Longrightarrow> 
+    lift_rel_state (list_all2 ord) \<Sigma>' \<Sigma> \<Longrightarrow> 
+    \<Sigma>' \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma>"
+  proof -
+    fix \<gamma> \<sigma> \<Sigma> \<Sigma>'
+    assume R: "lift_rel_state (list_all2 ord) \<Sigma>' \<Sigma>"
+    assume "\<Sigma> \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma>"
+    then obtain \<Sigma>\<^sub>1 where S1: "\<Sigma>\<^sub>1 \<in> a \<gamma> \<sigma> \<and> \<Sigma> \<in> (case \<Sigma>\<^sub>1 of 
+        SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
+      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+    with R show "\<Sigma>' \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma>" 
+    proof (cases \<Sigma>\<^sub>1)
+      case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1) note SS1 = SuccessState
+      thus ?thesis 
+      proof (cases \<Sigma>)
+        case (SuccessState \<nu>\<^sub>0 \<gamma>\<^sub>0 \<sigma>\<^sub>0 \<omega>\<^sub>0)
+        with S1 SS1 obtain \<omega>\<^sub>2 \<Sigma>\<^sub>2 where S2: "\<Sigma>\<^sub>2 \<in> as \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> SuccessState \<nu>\<^sub>0 \<gamma>\<^sub>0 \<sigma>\<^sub>0 \<omega>\<^sub>2 \<in> (case \<Sigma>\<^sub>2 of 
+            SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> pure\<^sub>d (\<nu>\<^sub>1 # \<nu>) \<gamma>' \<sigma>'
+          | FailureState \<omega> \<Rightarrow> {FailureState \<omega>}) \<and> \<omega>\<^sub>0 = \<omega>\<^sub>1 @ \<omega>\<^sub>2" by (auto simp add: bind_denote_def)
+        then obtain \<nu>\<^sub>2 \<sigma>\<^sub>2 where SS2: "\<Sigma>\<^sub>2 = SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>0 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<and> \<nu>\<^sub>0 = \<nu>\<^sub>1 # \<nu>\<^sub>2 \<and> \<sigma>\<^sub>0 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2" 
+          by (simp split: state.splits) fastforce+
+        with R SuccessState obtain \<nu>' \<sigma>' where S': "\<Sigma>' = SuccessState \<nu>' \<gamma>\<^sub>0 \<sigma>' \<omega>\<^sub>0 \<and> 
+          list_all2 ord \<nu>' (\<nu>\<^sub>1 # \<nu>\<^sub>2) \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>0" by auto
+        then obtain \<nu>\<^sub>1' \<nu>\<^sub>2' where V: "\<nu>' = \<nu>\<^sub>1' # \<nu>\<^sub>2' \<and> ord \<nu>\<^sub>1' \<nu>\<^sub>1 \<and> list_all2 ord \<nu>\<^sub>2' \<nu>\<^sub>2" 
+          by (cases \<nu>') auto
+        define \<Sigma>\<^sub>1' where "\<Sigma>\<^sub>1' \<equiv> SuccessState \<nu>\<^sub>1' \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1"
+        from DCAS S2 SS2 V have "SuccessState \<nu>\<^sub>2' \<gamma>\<^sub>0 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> as \<gamma>\<^sub>1 \<sigma>\<^sub>1" 
+          by (auto simp add: downwardly_closed_def)
+        with DCA S1 SS1 S2 SS2 S' V have "\<Sigma>\<^sub>1' \<in> a \<gamma> \<sigma> \<and> \<Sigma>' \<in> (case \<Sigma>\<^sub>1' of 
+            SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
+          | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
+            by (auto simp add: \<Sigma>\<^sub>1'_def bind_denote_def downwardly_closed_def split: state.splits)
+        thus ?thesis by (auto simp add: bind_denote_def)
+      next
+        case (FailureState \<omega>\<^sub>0)
+        with S1 SS1 obtain \<omega>\<^sub>2 \<Sigma>\<^sub>2 where "\<Sigma>\<^sub>2 \<in> as \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> \<omega>\<^sub>0 = \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2 \<and>
+          FailureState \<omega>\<^sub>2 \<in> (case \<Sigma>\<^sub>2 of 
+              SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> pure\<^sub>d (\<nu>\<^sub>1 # \<nu>) \<gamma>' \<sigma>'
+            | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+        with S1 SS1 have "\<Sigma>\<^sub>1 \<in> a \<gamma> \<sigma> \<and> FailureState \<omega>\<^sub>0 \<in> (case \<Sigma>\<^sub>1 of 
+            SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
+          | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
+            by (auto simp add: bind_denote_def split: state.splits)
+        with R FailureState show ?thesis by (auto simp add: bind_denote_def)
+      qed
+    qed (auto simp add: bind_denote_def split: state.splits)
+  qed
+  thus "downwardly_closed (list_all2 ord) (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as'))))"
+    by (simp add: downwardly_closed_def)
+qed
+
+lemma downwardly_closed_fail [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (fail \<epsilon>)" 
+  by (simp add: downwardly_closed_def fail_def)
+
+lemma downwardly_closed_lookup_var [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (lookup_var x \<rho>)"
+proof (cases x)
+  case (Name x line)
+  moreover have "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (fail (UndefinedVariable x, line))" by simp
+  moreover have "\<And>\<sigma> \<alpha>. downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (pure\<^sub>\<nu> (lookup \<sigma> \<alpha>))" by simp
+  ultimately show ?thesis by (auto simp add: downwardly_closed_def split: option.splits)
+qed
+
+lemma downwardly_closed_lookup_mem [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (lookup_mem\<^sub>\<Sigma> \<alpha>)" 
+proof -
+  have "\<And>\<sigma>. downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (pure\<^sub>\<nu> (lookup \<sigma> \<alpha>))" by simp
+  thus ?thesis by (simp add: downwardly_closed_def lookup_mem\<^sub>\<Sigma>_def)
+qed
+
+lemma downwardly_closed_output_to_state [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (output_to_state out)"
+proof -
+  have "\<And>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> output_to_state out \<gamma> \<sigma> \<Longrightarrow> lift_rel_state (\<sqsubseteq>\<^sub>\<nu>) \<Sigma>' \<Sigma> \<Longrightarrow> 
+    \<Sigma>' \<in> output_to_state out \<gamma> \<sigma>" 
+  proof -
+    fix \<gamma> \<sigma> \<Sigma> \<Sigma>'
+    assume "\<Sigma> \<in> output_to_state out \<gamma> \<sigma>" and "lift_rel_state (\<sqsubseteq>\<^sub>\<nu>) \<Sigma>' \<Sigma>"
+    thus "\<Sigma>' \<in> output_to_state out \<gamma> \<sigma>"
+      by (induction out \<gamma> \<sigma> rule: output_to_state.induct) 
+         (auto simp add: pure\<^sub>\<nu>_def fail_def split: state.splits) 
+  qed
+  thus ?thesis by (simp add: downwardly_closed_def)
+qed
+
+lemma downwardly_closed_apply [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (apply f \<nu>s)"
+proof (cases f)
+  case (VFFunc x a f)
+  have "\<And>\<gamma> \<sigma> \<Sigma> \<Sigma>'. (\<exists>out. (\<exists>\<sigma>\<^sub>1. \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> (\<exists>\<nu>s\<^sub>1. list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> 
+    ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), out) \<in> fset f)) \<and> \<Sigma> \<in> output_to_state out \<gamma> \<sigma>) \<Longrightarrow> 
+    \<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<Longrightarrow> (\<exists>x. (\<exists>\<sigma>\<^sub>1. \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> (\<exists>\<nu>s\<^sub>1. list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), x) \<in> fset f)) \<and>
+    \<Sigma>' \<in> output_to_state x \<gamma> \<sigma>)" 
+  proof -
+    fix \<gamma> \<sigma> \<Sigma> \<Sigma>'
+    assume "\<exists>out. (\<exists>\<sigma>\<^sub>1. \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> (\<exists>\<nu>s\<^sub>1. list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), out) \<in> fset f)) \<and>
+      \<Sigma> \<in> output_to_state out \<gamma> \<sigma>"
+    then obtain out \<sigma>\<^sub>1 \<nu>s\<^sub>1 where "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), out) \<in> fset f \<and>
+      \<Sigma> \<in> output_to_state out \<gamma> \<sigma>" by auto
+    moreover assume "\<Sigma>' \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
+    moreover have "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (output_to_state out)" by simp
+    ultimately have "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), out) \<in> fset f \<and>
+      \<Sigma>' \<in> output_to_state out \<gamma> \<sigma>" by (auto simp add: downwardly_closed_def)
+    thus "\<exists>x. (\<exists>\<sigma>\<^sub>1. \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma> \<and> (\<exists>\<nu>s\<^sub>1. list_all2 (\<sqsubseteq>\<^sub>\<nu>) \<nu>s\<^sub>1 \<nu>s \<and> ((\<gamma>, \<sigma>\<^sub>1, \<nu>s\<^sub>1), x) \<in> fset f)) \<and>
+      \<Sigma>' \<in> output_to_state x \<gamma> \<sigma>" by (auto simp add: downwardly_closed_def)
+  qed
+  with VFFunc show ?thesis by (simp add: downwardly_closed_def)
+qed
 
 end
