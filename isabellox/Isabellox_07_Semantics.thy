@@ -405,17 +405,11 @@ primrec denote\<^sub>p :: "prog \<Rightarrow> (output + failure) set" ("\<lbrakk
 subsection \<open>Semantic Properties\<close>
 
 text \<open>Having built our denotation, we now need to prove that it follows the rules we laid out at the
-beginning. Compositionality is assured by Isabelle, as mentioned above; but we need to prove 
-something else about the denotation sets we return. Specifically, we need to show that they are 
-downwardly closed - for every value in the set, all less-defined values are also in the set - and
-_closed under joins_: that is, that for any two values in the set, there is a third value more 
-defined than either of them, and it is also in the set. Since non-function values are "flat" - that 
-is, have no nontrivial definedness relation - this shows that, say, an expression that evaluates to 
-a number can evaluate to no more than one number under our denotational semantics. (Nontermination 
-means it could still evaluate to no numbers.) For functions, the closure properties show that the 
-semantics do actually approximate a single function, rather than spinning off in all directions. And 
-because outputs are flat - they only contain strings, not elements of the full value domain - a 
-program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> for some specific \<omega>.\<close>
+beginning. Compositionality is assured by Isabelle, as mentioned above; but we need to prove the 
+closure properties defined in the last section. Once we've done this, we have show we have a 
+well-behaved denotation; and in particular, because outputs are flat - they only contain strings, 
+not elements of the full value domain - a program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> 
+for some specific \<omega>.\<close>
 
 lemma denote\<^sub>l_singular [simp]: "singular (\<sqsubseteq>\<^sub>\<nu>) \<lbrakk> l \<rbrakk>\<^sub>l"
   by (induction l) (simp_all add: singular_def)
@@ -431,59 +425,11 @@ and denote\<^sub>e\<^sub>s_downwardly_closed [simp]: "downwardly_closed (list_al
   by (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct) 
      (simp_all del: lookup_var.simps split: sum.splits side.splits value.splits option.splits)
 
-lemma denote\<^sub>e_closed_under_joins [simp]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>"
-and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "\<Sigma>\<^sub>1\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>s \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma> \<Longrightarrow> 
-  \<exists>\<Sigma> \<in> \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma> \<and> \<Sigma>\<^sub>1\<^sub>s \<sqsubseteq>\<^sub>\<Sigma>\<^sub>s \<Sigma>"
-proof (induction e and es arbitrary: \<gamma> \<sigma> and \<gamma> \<sigma> rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-  case (Unop line op e)
-  from Unop have "\<Sigma>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<Longrightarrow> \<exists>\<Sigma>\<in>\<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>. \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>" by simp
-  from Unop have "case \<Sigma>\<^sub>1 of
-    SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
-      \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-         SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-         SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
-         \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-         \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
-    | FailureState \<omega>\<^sub>1 \<Rightarrow>
-        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-            SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-            FailureState \<omega>\<^sub>3
-            \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-            \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
-        FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>" by simp
-  from Unop have "case \<Sigma>\<^sub>2 of
-    SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
-      \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-         SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-         SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
-         \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-         \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
-    | FailureState \<omega>\<^sub>1 \<Rightarrow>
-        (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-            SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-            FailureState \<omega>\<^sub>3
-            \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-            \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
-        FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>" by simp
-
-
-  have "(case \<Sigma> of
-     SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow>
-       \<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-          SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-          SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>3
-          \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-          \<omega>\<^sub>1 = \<omega>\<^sub>2 @ \<omega>\<^sub>3
-     | FailureState \<omega>\<^sub>1 \<Rightarrow>
-         (\<exists>\<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<omega>\<^sub>3.
-             SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma> \<and>
-             FailureState \<omega>\<^sub>3
-             \<in> (case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>\<^sub>2 of Inl x \<Rightarrow> pure\<^sub>d x | Inr x \<Rightarrow> fail x) \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<and>
-             \<omega>\<^sub>1 = \<omega>\<^sub>2 \<oplus> \<omega>\<^sub>3) \<or>
-         FailureState \<omega>\<^sub>1 \<in> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> \<gamma> \<sigma>) \<and>
-    \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma> \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>" by simp
-  then show ?case by auto
+lemma denote\<^sub>e_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
+and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "closed_under_joins (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
+proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
+  case (Unop x1 x2 x3)
+then show ?case by simp
 next
   case (Binop x1 x2 x3 x4)
   then show ?case by simp
@@ -495,23 +441,20 @@ next
   then show ?case by simp
 next
   case (Call x1 x2 x3)
-  then show ?case by simp
+then show ?case by simp
 next
   case (Get x1 x2)
-  then show ?case by simp
+then show ?case by simp
 next
   case (Set x1 x2 x3)
-  then show ?case by simp
-next
-  case (This x)
-  then show ?case by (simp add: map_add_def split: option.splits)
+then show ?case by simp
 next
   case (Super x)
   then show ?case by simp
 next
-  case (Cons_expr x1 x2)
+case (Cons_expr x1 x2)
   then show ?case by simp
-qed force+
+qed (simp_all del: lookup_var.simps)
 
 lemma denote\<^sub>s_downward_closed [elim]: "\<Sigma>\<^sub>1 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma> \<Longrightarrow> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma>\<^sub>o \<Sigma>\<^sub>1 \<Longrightarrow> \<Sigma>\<^sub>2 \<in> \<lbrakk> s \<rbrakk>\<^sub>s \<gamma> \<rho> \<sigma>"
 and denote\<^sub>d_downward_closed [elim]: "\<Sigma>\<^sub>1\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma> \<Longrightarrow> xxxx \<Sigma>\<^sub>2\<^sub>d \<Sigma>\<^sub>1\<^sub>d \<Longrightarrow> \<Sigma>\<^sub>2\<^sub>d \<in> \<lbrakk> d \<rbrakk>\<^sub>d \<gamma> \<rho> \<sigma>"
