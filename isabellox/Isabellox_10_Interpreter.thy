@@ -47,10 +47,10 @@ abstracted over the stored value type, so we can proceed immediately to the inte
 except for the different type of values, are identical.\<close>
 
 primrec interpret\<^sub>l :: "literal \<Rightarrow> value\<^sub>I" where
-  "interpret\<^sub>l literal.NIL = INil"
-| "interpret\<^sub>l (literal.BOOLEAN b) = IBool b"
-| "interpret\<^sub>l (literal.NUMBER d) = INum d"
-| "interpret\<^sub>l (literal.STRING d) = IStr d"
+  "interpret\<^sub>l LNIL = INil"
+| "interpret\<^sub>l (LBOOL b) = IBool b"
+| "interpret\<^sub>l (LNUM d) = INum d"
+| "interpret\<^sub>l (LSTR d) = IStr d"
 
 primrec interpret\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value\<^sub>I \<Rightarrow> value\<^sub>I + runtime_error \<times> nat" where
   "interpret\<^sub>u NEG line v = (case v of
@@ -122,61 +122,6 @@ text \<open>All that said, though, the interpreter is close to a one-to-one tran
 denotation. \<open>Set.bind\<close> is replaced with \<open>Option.bind\<close>, and \<open>{ ... }\<close> is replaced with \<open>Some\<close>, and 
 the rest mostly follows. Variable lookup is simpler, because we don't need to return a 
 downwardly-closed set, but function calls are harder, because we need to evaluate the body again.\<close>
-
-fun interpret\<^sub>e :: "nat \<Rightarrow> expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value\<^sub>I memory \<rightharpoonup> value\<^sub>I \<times> value\<^sub>I memory \<times> output" 
-and interpret\<^sub>e\<^sub>s :: "nat \<Rightarrow> expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value\<^sub>I memory \<rightharpoonup> 
-    value\<^sub>I list \<times> value\<^sub>I memory \<times> output" where
-  "interpret\<^sub>e 0 e \<rho> \<gamma> \<sigma> = None"
-| "interpret\<^sub>e (Suc g) (Literal l) \<rho> \<gamma> \<sigma> = Some (interpret\<^sub>l l, \<sigma>, empty_output)"
-| "interpret\<^sub>e (Suc g) (Variable x) \<rho> \<gamma> \<sigma> = (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> Some (lookup \<sigma> \<alpha>, \<sigma>, empty_output)
-    | None \<Rightarrow> Some (fail (UndefinedVariable (id_name x), id_line x)))"
-| "interpret\<^sub>e (Suc g) (Unop line op e) \<rho> \<gamma> \<sigma> = 
-      Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-        case interpret\<^sub>u op line \<nu> of
-          Inl \<nu>' \<Rightarrow> Some (\<nu>', \<sigma>', \<omega>)
-        | Inr \<epsilon> \<Rightarrow> Some (\<omega> \<Oplus> fail \<epsilon>))"
-| "interpret\<^sub>e (Suc g) (Binop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    Option.bind (interpret\<^sub>e g e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1). 
-      Option.bind (interpret\<^sub>e g e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2). 
-        case interpret\<^sub>b op line \<nu>\<^sub>1 \<nu>\<^sub>2 of
-          Inl \<nu> \<Rightarrow> Some (\<nu>, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)
-        | Inr \<epsilon> \<Rightarrow> Some (\<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> fail \<epsilon>)))"
-| "interpret\<^sub>e (Suc g) (FlowBinop line e\<^sub>1 op e\<^sub>2) \<rho> \<gamma> \<sigma> = 
-    Option.bind (interpret\<^sub>e g e\<^sub>1 \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Option.bind (interpret\<^sub>e g e\<^sub>2 \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        case interpret\<^sub>f op \<nu>\<^sub>1 of
-          Left \<Rightarrow> Some (\<nu>\<^sub>1, \<sigma>\<^sub>1, \<omega>\<^sub>1)
-        | Right \<Rightarrow> Some (\<nu>\<^sub>2, \<sigma>\<^sub>2, \<omega>\<^sub>2)))"
-| "interpret\<^sub>e (Suc g) (Assign x e) \<rho> \<gamma> \<sigma> = 
-    (case (\<gamma> ++ \<rho>) (id_name x) of
-      Some \<alpha> \<Rightarrow> Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>', \<omega>). 
-        Some (\<nu>, update \<sigma>' \<alpha> \<nu>, \<omega>))
-    | None \<Rightarrow> Some (fail (UndefinedVariable (id_name x), id_line x)))"
-| "interpret\<^sub>e (Suc g) (Call line e es) \<rho> \<gamma> \<sigma> = 
-    Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Option.bind (interpret\<^sub>e\<^sub>s g es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        case \<nu> of
-          IFunc f \<alpha> \<Rightarrow> 
-            if iarity f = length \<nu>s 
-            then Option.bind (apply f (\<gamma>(''this'' \<mapsto> \<alpha>'), \<sigma>\<^sub>2, \<nu>s)) (\<lambda>\<Sigma>. 
-              { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
-            else { fail (ArityMismatch (iarity f) (length \<nu>s), line) }
-        | IClass c \<alpha> \<Rightarrow> 
-            let f = as_ifunction (lookup \<sigma>\<^sub>2 (the (methods c ''init'')))
-            in let (\<alpha>', \<sigma>\<^sub>3) = alloc_own_addr \<sigma>\<^sub>2 (VInstance c Map.empty)
-            in if arity f = length \<nu>s 
-               then Set.bind (apply f (\<gamma>, \<sigma>\<^sub>3, \<nu>s)) (\<lambda>\<Sigma>. 
-                  { \<omega>\<^sub>1 \<Oplus> \<omega>\<^sub>2 \<Oplus> \<Sigma> })
-               else { fail (ArityMismatch (iarity f) (length \<nu>s), line) }
-        | _ \<Rightarrow> { fail (CallNotFun, line) }))"
-
-| "interpret\<^sub>e\<^sub>s 0 [] \<rho> \<gamma> \<sigma> = None"
-| "interpret\<^sub>e\<^sub>s (Suc g) [] \<rho> \<gamma> \<sigma> = Some ([], \<sigma>, empty_output)"
-| "interpret\<^sub>e\<^sub>s (Suc g) (e # es) \<rho> \<gamma> \<sigma> = 
-    Option.bind (interpret\<^sub>e g e \<rho> \<gamma> \<sigma>) (\<lambda>(\<nu>, \<sigma>\<^sub>1, \<omega>\<^sub>1).
-      Option.bind (interpret\<^sub>e\<^sub>s g es \<rho> \<gamma> \<sigma>\<^sub>1) (\<lambda>(\<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>2).
-        Some (\<nu> # \<nu>s, \<sigma>\<^sub>2, \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2)))"
 
 
 end

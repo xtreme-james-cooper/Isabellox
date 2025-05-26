@@ -182,4 +182,20 @@ proof (induction R \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lift_rel_memory.induc
   qed
 qed
 
+lemma lookup_lift_rel_memory [simp]: "(\<And>\<nu>. R \<nu> \<nu>) \<Longrightarrow> lift_rel_memory R \<sigma>\<^sub>1 \<sigma>\<^sub>2 \<Longrightarrow> 
+  R (lookup \<sigma>\<^sub>1 x) (lookup \<sigma>\<^sub>2 x)"
+proof (induction R \<sigma>\<^sub>1 \<sigma>\<^sub>2 rule: lift_rel_memory.induct)
+  case (1 R hm mem hm' mem')
+  hence X: "case mem x of Inl \<nu> \<Rightarrow> (case mem' x of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr ba \<Rightarrow> False)
+    | Inr \<alpha>' \<Rightarrow> (case mem' x of Inl a \<Rightarrow> False | Inr x \<Rightarrow> \<alpha>' = x)" by simp
+  thus ?case
+  proof (cases "mem x")
+    case (Inr \<alpha>)
+    from 1 have A: "case mem \<alpha> of Inl \<nu> \<Rightarrow> (case mem' \<alpha> of Inl \<nu>' \<Rightarrow> R \<nu> \<nu>' | Inr ba \<Rightarrow> False)
+      | Inr \<alpha>' \<Rightarrow> (case mem' \<alpha> of Inl a \<Rightarrow> False | Inr x \<Rightarrow> \<alpha>' = x)" by simp
+    from 1 have "\<And>\<nu>. R (projl (Inr \<nu>)) (projl (Inr \<nu>))" by simp
+    with Inr X A show ?thesis by (simp split: sum.splits)
+  qed (simp_all split: sum.splits)
+qed
+
 end

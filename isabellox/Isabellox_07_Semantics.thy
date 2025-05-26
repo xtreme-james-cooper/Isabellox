@@ -11,69 +11,69 @@ ensure our definition is compositional for us.)\<close>
 text \<open>The meaning of a literal is just the obvious associated value.\<close>
 
 primrec denote\<^sub>l :: "literal \<Rightarrow> value" ("\<lbrakk> _ \<rbrakk>\<^sub>l") where
-  "\<lbrakk> NIL \<rbrakk>\<^sub>l = VNil"
-| "\<lbrakk> BOOLEAN b \<rbrakk>\<^sub>l = VBool b"
-| "\<lbrakk> NUMBER d \<rbrakk>\<^sub>l = VNum d"
-| "\<lbrakk> STRING d \<rbrakk>\<^sub>l = VStr d"
+  "\<lbrakk> LNIL \<rbrakk>\<^sub>l = VNil"
+| "\<lbrakk> LBOOL b \<rbrakk>\<^sub>l = VBool b"
+| "\<lbrakk> LNUM d \<rbrakk>\<^sub>l = VNum d"
+| "\<lbrakk> LSTR d \<rbrakk>\<^sub>l = VStr d"
 
 text \<open>The meaning of a unary operation is just the operation applied to a value, or an error if the 
 value is the wrong sort.\<close>
 
-primrec denote\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" ("\<lbrakk> _ \<rbrakk>\<^sub>u") where
+primrec denote\<^sub>u :: "unop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>u") where
   "\<lbrakk> NEG \<rbrakk>\<^sub>u line v = (case v of
-      VNum n \<Rightarrow> Inl (VNum (0\<^sub>d -\<^sub>d n))
-    | _ \<Rightarrow> Inr (BadNumberArg, line))"
-| "\<lbrakk> NOT \<rbrakk>\<^sub>u line v = Inl (VBool (\<not> value_to_bool v))"
+      VNum n \<Rightarrow> pure\<^sub>\<nu> (VNum (0\<^sub>d -\<^sub>d n))
+    | _ \<Rightarrow> fail (BadNumberArg, line))"
+| "\<lbrakk> NOT \<rbrakk>\<^sub>u line v = pure\<^sub>\<nu> (VBool (\<not> value_to_bool v))"
 
 text \<open>The meaning of a binary operation is longer, with many more cases, but is nearly as 
 straightforward. We just must remember to define + for both numbers and strings.\<close>
 
-primrec denote\<^sub>b :: "binop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value \<Rightarrow> value + runtime_error \<times> nat" ("\<lbrakk> _ \<rbrakk>\<^sub>b") where
+primrec denote\<^sub>b :: "binop \<Rightarrow> nat \<Rightarrow> value \<Rightarrow> value \<Rightarrow> value denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>b") where
   "\<lbrakk> Plus \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VNum (n +\<^sub>d m))
-      | _ \<Rightarrow> Inr (BadAddArgs, line))
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VNum (n +\<^sub>d m))
+      | _ \<Rightarrow> fail (BadAddArgs, line))
     | VStr s \<Rightarrow> (case l of
-        VStr t \<Rightarrow> Inl (VStr (s @ t))
-      | _ \<Rightarrow> Inr (BadAddArgs, line))
-    | _ \<Rightarrow> Inr (BadAddArgs, line))"
+        VStr t \<Rightarrow> pure\<^sub>\<nu> (VStr (s @ t))
+      | _ \<Rightarrow> fail (BadAddArgs, line))
+    | _ \<Rightarrow> fail (BadAddArgs, line))"
 | "\<lbrakk> Minus \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VNum (n -\<^sub>d m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VNum (n -\<^sub>d m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> Times \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VNum (n *\<^sub>d m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VNum (n *\<^sub>d m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> Div \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VNum (n div\<^sub>d m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VNum (n div\<^sub>d m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> GT \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VBool (n >\<^sub>d m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VBool (n >\<^sub>d m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> GTE \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VBool (n >\<^sub>d m \<or> n = m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VBool (n >\<^sub>d m \<or> n = m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> LT \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VBool (m >\<^sub>d n))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VBool (m >\<^sub>d n))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
 | "\<lbrakk> LTE \<rbrakk>\<^sub>b line l r = (case l of
       VNum n \<Rightarrow> (case l of
-        VNum m \<Rightarrow> Inl (VBool (m >\<^sub>d n \<or> n = m))
-      | _ \<Rightarrow> Inr (BadNumberArgs, line))
-    | _ \<Rightarrow> Inr (BadNumberArgs, line))"
-| "\<lbrakk> EQ \<rbrakk>\<^sub>b line l r = Inl (VBool (l =\<^sub>v r))"
-| "\<lbrakk> NEQ \<rbrakk>\<^sub>b line l r = Inl (VBool (\<not>(l =\<^sub>v r)))"
+        VNum m \<Rightarrow> pure\<^sub>\<nu> (VBool (m >\<^sub>d n \<or> n = m))
+      | _ \<Rightarrow> fail (BadNumberArgs, line))
+    | _ \<Rightarrow> fail (BadNumberArgs, line))"
+| "\<lbrakk> EQ \<rbrakk>\<^sub>b line l r = pure\<^sub>\<nu> (VBool (l =\<^sub>v r))"
+| "\<lbrakk> NEQ \<rbrakk>\<^sub>b line l r = pure\<^sub>\<nu> (VBool (\<not>(l =\<^sub>v r)))"
 
 text \<open>The two control flow operators be expected to be more complex, but in fact are the simplest 
 yet: we just return a flag indicating whether the left or the right argument should be returned. We 
@@ -120,24 +120,20 @@ it is prioritized below the lexical environment in variable lookup and how it is
 function calls along with the other dynamic state (the argument values and the memory). We also use 
 it to late-bind \<open>this\<close> in method calls. \<open>super\<close> still requires a special lookup.\<close>
 
-primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value state set" ("\<lbrakk> _ \<rbrakk>\<^sub>e")
-and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> env \<Rightarrow> value memory \<Rightarrow> value list state set" ("\<lbrakk> _ \<rbrakk>\<^sub>e\<^sub>s") where
+primrec denote\<^sub>e :: "expr \<Rightarrow> env \<Rightarrow> value denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>e")
+and denote\<^sub>e\<^sub>s :: "expr list \<Rightarrow> env \<Rightarrow> value list denotation" ("\<lbrakk> _ \<rbrakk>\<^sub>e\<^sub>s") where
   "\<lbrakk> Literal l \<rbrakk>\<^sub>e \<rho> = pure\<^sub>d \<lbrakk> l \<rbrakk>\<^sub>l"
 | "\<lbrakk> Variable x \<rbrakk>\<^sub>e \<rho> = lookup_var x \<rho>"
 | "\<lbrakk> Unop line op e \<rbrakk>\<^sub>e \<rho> =
     do {
       \<nu> \<leftarrow> \<lbrakk> e \<rbrakk>\<^sub>e \<rho> ;
-      case \<lbrakk> op \<rbrakk>\<^sub>u line \<nu> of
-        Inl \<nu>' \<Rightarrow> pure\<^sub>\<nu> \<nu>'
-      | Inr \<epsilon> \<Rightarrow> fail \<epsilon>
+      \<lbrakk> op \<rbrakk>\<^sub>u line \<nu>
     }"
 | "\<lbrakk> Binop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> = 
     do {
       \<nu>\<^sub>1 \<leftarrow> \<lbrakk> e\<^sub>1 \<rbrakk>\<^sub>e \<rho> ;
       \<nu>\<^sub>2 \<leftarrow> \<lbrakk> e\<^sub>2 \<rbrakk>\<^sub>e \<rho> ; 
-      case \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2 of
-        Inl \<nu> \<Rightarrow> pure\<^sub>\<nu> \<nu>
-      | Inr \<epsilon> \<Rightarrow> fail \<epsilon>
+      \<lbrakk> op \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2
     }"
 | "\<lbrakk> FlowBinop line e\<^sub>1 op e\<^sub>2 \<rbrakk>\<^sub>e \<rho> = 
     do {
@@ -414,26 +410,69 @@ for some specific \<omega>.\<close>
 lemma denote\<^sub>l_singular [simp]: "singular (\<sqsubseteq>\<^sub>\<nu>) \<lbrakk> l \<rbrakk>\<^sub>l"
   by (induction l) (simp_all add: singular_def)
 
-lemma denote\<^sub>u_singular [simp]: "\<lbrakk> u \<rbrakk>\<^sub>u line \<nu> = Inl \<nu>' \<Longrightarrow> singular (\<sqsubseteq>\<^sub>\<nu>) \<nu>'"
-  by (induction u) (auto simp add: singular_def split: value.splits)
+lemma denote\<^sub>u_downwardly_closed [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> u \<rbrakk>\<^sub>u line \<nu>)"
+  by (induction u) (simp_all split: value.splits)
 
-lemma denote\<^sub>b_singular [simp]: "\<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2 = Inl \<nu>' \<Longrightarrow> singular (\<sqsubseteq>\<^sub>\<nu>) \<nu>'"
-  by (induction b) (auto simp add: singular_def split: value.splits)
+lemma denote\<^sub>u_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> u \<rbrakk>\<^sub>u line \<nu>)"
+  by (induction u) (simp_all split: value.splits) 
+
+lemma denote\<^sub>u_monotonic [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> u \<rbrakk>\<^sub>u line)"
+  by (induction u) (simp_all add: monotonic_def split: value.splits)
+
+lemma denote\<^sub>b_downwardly_closed [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2)"
+  by (induction b) (simp_all split: value.splits)
+
+lemma denote\<^sub>b_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2)"
+  by (induction b) (simp_all split: value.splits) 
+
+lemma denote\<^sub>b_monotonic [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1)"
+  by (induction b) (simp_all add: monotonic_def split: value.splits)
+
+lemma denote\<^sub>b_monotonic2 [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>\<nu>\<^sub>1. \<lbrakk> b \<rbrakk>\<^sub>b line \<nu>\<^sub>1 \<nu>\<^sub>2)"
+  by (induction b) (simp_all add: monotonic_def split: value.splits)
 
 lemma denote\<^sub>e_downwardly_closed [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
 and denote\<^sub>e\<^sub>s_downwardly_closed [simp]: "downwardly_closed (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
   by (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct) 
      (simp_all del: lookup_var.simps split: sum.splits side.splits value.splits option.splits)
 
-lemma denote\<^sub>e_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
-and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "closed_under_joins (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
+lemma denote\<^sub>e_monotonic [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. \<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
+and denote\<^sub>e\<^sub>s_monotonic [simp]: "monotonic (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lambda>_. \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
 proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-  case (Unop x1 x2 x3)
+case (Unop x1 x2 x3)
 then show ?case by simp
 next
   case (Binop x1 x2 x3 x4)
   then show ?case by simp
 next
+  case (FlowBinop x1 x2 x3 x4)
+  then show ?case by simp
+next
+  case (Assign x1 x2)
+  then show ?case by simp
+next
+  case (Call x1 x2 x3)
+  then show ?case by simp
+next
+  case (Get x1 x2)
+  then show ?case by simp
+next
+  case (Set x1 x2 x3)
+  then show ?case by simp
+next
+  case (This x)
+  then show ?case by simp
+next
+  case (Super x)
+  then show ?case by simp
+next
+  case (Cons_expr x1 x2)
+  then show ?case by simp
+qed simp_all
+
+lemma denote\<^sub>e_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
+and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "closed_under_joins (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
+proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
   case (FlowBinop x1 x2 x3 x4)
   then show ?case by simp
 next

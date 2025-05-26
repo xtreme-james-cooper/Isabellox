@@ -54,6 +54,9 @@ primrec value_equals :: "value \<Rightarrow> value \<Rightarrow> bool" (infix "=
 | "VClass _ \<alpha>\<^sub>1 =\<^sub>v v\<^sub>2 = (case v\<^sub>2 of VClass _ \<alpha>\<^sub>2 \<Rightarrow> \<alpha>\<^sub>1 = \<alpha>\<^sub>2 | _ \<Rightarrow> False)"
 | "VInstance _ _ \<alpha>\<^sub>1 =\<^sub>v v\<^sub>2 = (case v\<^sub>2 of VInstance _ _ \<alpha>\<^sub>2 \<Rightarrow> \<alpha>\<^sub>1 = \<alpha>\<^sub>2 | _ \<Rightarrow> False)"
 
+lemma value_equals_func [simp]: "(v\<^sub>1 =\<^sub>v VFunc f\<^sub>2 \<alpha>\<^sub>2) = (\<exists>f\<^sub>1. v\<^sub>1 = VFunc f\<^sub>1 \<alpha>\<^sub>2)"
+  by (induction v\<^sub>1) simp_all
+
 text \<open>Values will also need to be be printed. Since there's no good way to print a function, Lox 
 (like most languages) doesn't bother to try, and our unusual representation doesn't become an 
 issue.\<close>
@@ -160,5 +163,17 @@ lemma lte_memory_antisym [dest, consumes 2]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^s
 
 lemma lte_memory_trans [elim]: "\<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2 \<Longrightarrow> \<sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3 \<Longrightarrow> \<sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>3"
   by auto
+
+text \<open>We also prove some simple relations between the definedness ordering and our 
+utility functions.\<close>
+
+lemma value_equals_unique [simp]: "\<nu>\<^sub>1 \<sqsubseteq>\<^sub>\<nu> \<nu>\<^sub>1' \<Longrightarrow> (\<nu>\<^sub>1 =\<^sub>v \<nu>\<^sub>2) = (\<nu>\<^sub>1' =\<^sub>v \<nu>\<^sub>2)"
+  by (induction \<nu>\<^sub>1') (simp_all split: value.splits)
+
+lemma value_equals_unique2 [simp]: "\<nu>\<^sub>2 \<sqsubseteq>\<^sub>\<nu> \<nu>\<^sub>2' \<Longrightarrow> (\<nu>\<^sub>1 =\<^sub>v \<nu>\<^sub>2) = (\<nu>\<^sub>1 =\<^sub>v \<nu>\<^sub>2')"
+  by (induction \<nu>\<^sub>2') (simp_all split: value.splits)
+
+lemma value_to_bool_unique [simp]: "\<nu> \<sqsubseteq>\<^sub>\<nu> \<nu>' \<Longrightarrow> value_to_bool \<nu> = value_to_bool \<nu>'"
+  by (induction \<nu>') (simp_all split: value.splits)
 
 end

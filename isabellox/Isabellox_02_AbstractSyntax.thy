@@ -11,7 +11,7 @@ tag each identifier with a line number, so we can report errors correctly.\<clos
 
 datatype identifier = Name (id_name: string) (id_line: nat)
 
-datatype literal = NIL | BOOLEAN bool | NUMBER double | STRING string
+datatype literal = LNIL | LBOOL bool | LNUM double | LSTR string
 
 datatype unop = NEG | NOT
 

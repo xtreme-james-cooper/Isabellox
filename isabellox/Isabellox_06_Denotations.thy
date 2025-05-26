@@ -194,6 +194,9 @@ definition pure\<^sub>\<nu> :: "value \<Rightarrow> value denotation" where
 definition pure\<^sub>d :: "'a \<Rightarrow> 'a denotation" where
   "pure\<^sub>d a \<gamma> \<sigma> \<equiv> { SuccessState a \<gamma> \<sigma>' empty_output | \<sigma>'. \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma> }"
 
+lemma pure\<^sub>\<nu>_unique [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<Longrightarrow> \<nu> \<sqsubseteq>\<^sub>\<nu> \<nu>' \<Longrightarrow> pure\<^sub>\<nu> \<nu> \<gamma> \<sigma> \<subseteq> pure\<^sub>\<nu> \<nu>' \<gamma> \<sigma>'"
+  by (auto simp add: pure\<^sub>\<nu>_def)
+
 lemma success_in_pure [simp]: "(SuccessState b \<gamma>' \<sigma>' \<omega> \<in> pure\<^sub>d a \<gamma> \<sigma>) = 
     (b = a \<and> \<gamma>' = \<gamma> \<and> \<omega> = empty_output \<and> \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>)"
   by (simp add: pure\<^sub>d_def)
@@ -215,7 +218,10 @@ adhoc_overloading Monad_Syntax.bind bind_denote
 text \<open>We also make a generic failed denotation.\<close>
 
 definition fail :: "runtime_error \<times> nat \<Rightarrow> 'a denotation" where
-  "fail err \<gamma> \<sigma> \<equiv> { FailureState (Fail '''' err) }"
+  "fail \<epsilon> \<gamma> \<sigma> \<equiv> { FailureState (Fail '''' \<epsilon>) }"
+
+lemma fail_unique [simp]: "fail \<epsilon> \<gamma> \<sigma> \<subseteq> fail \<epsilon> \<gamma> \<sigma>'" 
+  by (simp add: fail_def)
 
 text \<open>We also define an argument-binding utility. It of course respects our calling conventions, but
 it doesn't check that the arities match - we save that for the main semantic definitions.\<close>
@@ -335,6 +341,9 @@ proof (unfold closed_under_joins_def pure\<^sub>\<nu>_def, rule, rule, rule, rul
     \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>'' \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>''" by blast
 qed
 
+lemma monotonic_pure\<^sub>\<nu>_lookup [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<Longrightarrow> pure\<^sub>\<nu> (lookup \<sigma> x) \<gamma> \<sigma> \<subseteq> pure\<^sub>\<nu> (lookup \<sigma>' x) \<gamma> \<sigma>'"
+  by (simp add: pure\<^sub>\<nu>_def) fastforce
+
 lemma downwardly_closed_pure\<^sub>d [simp]: "singular ord k \<Longrightarrow> downwardly_closed ord (pure\<^sub>d k)"
   by (auto simp add: downwardly_closed_def pure\<^sub>d_def singular_def) fastforce
 
@@ -349,6 +358,9 @@ proof (unfold closed_under_joins_def pure\<^sub>d_def, rule, rule, rule, rule, r
   thus "\<exists>\<Sigma>'' \<in> {SuccessState k \<gamma> \<sigma>' empty_output | \<sigma>'. \<sigma>' \<sqsubseteq>\<^sub>\<sigma> \<sigma>}. 
     lift_rel_state ord \<Sigma>\<^sub>1 \<Sigma>'' \<and> lift_rel_state ord \<Sigma>\<^sub>2 \<Sigma>''" by blast
 qed
+
+lemma monotonic_pure\<^sub>d [simp]: "monotonic ord (\<lambda>_. pure\<^sub>d k)"
+  by (auto simp add: monotonic_def pure\<^sub>d_def)
 
 lemma downwardly_closed_list_all_nil [simp]: "downwardly_closed (list_all2 ord) (pure\<^sub>d [])"
   by (auto simp add: downwardly_closed_def pure\<^sub>d_def) auto
@@ -552,6 +564,27 @@ proof -
     by (simp add: downwardly_closed_def)
 qed
 
+lemma monotonic_bind [simp]: "monotonic ord d \<Longrightarrow> (\<And>b. monotonic ord (\<lambda>a. f a b)) \<Longrightarrow> 
+  monotonic ord (\<lambda>a. d a \<bind> f a)"
+proof (unfold monotonic_def bind_denote_def, rule, rule, rule, rule, rule, rule, rule, rule)
+  fix \<gamma> \<sigma> \<sigma>' a a' b
+  assume OA: "ord a a'"
+  assume OS: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>'"
+  assume MD: "\<forall>\<gamma> \<sigma> \<sigma>' a a'. ord a a' \<longrightarrow> \<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<longrightarrow> d a \<gamma> \<sigma> \<subseteq> d a' \<gamma> \<sigma>'"
+  assume "b \<in> d a \<gamma> \<sigma> \<bind> (\<lambda>c. case c of SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> \<omega>\<^sub>1 \<Oplus> f a \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1
+    | FailureState \<omega>\<^sub>1 \<Rightarrow> {FailureState \<omega>\<^sub>1})"
+  then obtain c where C: "c \<in> d a \<gamma> \<sigma> \<and> b \<in> (case c of SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> \<omega>\<^sub>1 \<Oplus> f a \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1
+    | FailureState \<omega>\<^sub>1 \<Rightarrow> {FailureState \<omega>\<^sub>1})" by auto
+  assume "\<And>b. \<forall>\<gamma> \<sigma> \<sigma>' a a'. ord a a' \<longrightarrow> \<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<longrightarrow> f a b \<gamma> \<sigma> \<subseteq> f a' b \<gamma> \<sigma>'"
+  with OA have "\<And>\<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1. f a \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<subseteq> f a' \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1" by simp
+  with C have "b \<in> (case c of SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> \<omega>\<^sub>1 \<Oplus> f a' \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1
+    | FailureState \<omega>\<^sub>1 \<Rightarrow> {FailureState \<omega>\<^sub>1})" by (auto split: state.splits) blast+
+  moreover from OA OS MD C have "c \<in> d a' \<gamma> \<sigma>'" by blast
+  ultimately show "b \<in> d a' \<gamma> \<sigma>' \<bind> (\<lambda>c'. case c' of SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> \<omega>\<^sub>1 \<Oplus> f a' \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1
+    | FailureState \<omega>\<^sub>1 \<Rightarrow> {FailureState \<omega>\<^sub>1})" by auto
+qed
+
+
 lemma downwardly_closed_fail [simp]: "downwardly_closed ord (fail \<epsilon>)" 
   by (simp add: downwardly_closed_def fail_def)
 
@@ -573,6 +606,9 @@ proof (cases x)
   moreover have "\<And>\<sigma> \<alpha>. closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (pure\<^sub>\<nu> (lookup \<sigma> \<alpha>))" by simp
   ultimately show ?thesis by (auto simp add: closed_under_joins_def split: option.splits)
 qed
+
+lemma monotonic_lookup_var [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. lookup_var x \<rho>)"
+  by (cases x) (simp_all add: monotonic_def map_add_def split: option.splits)
 
 lemma downwardly_closed_lookup_mem [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (lookup_mem\<^sub>\<Sigma> \<alpha>)" 
 proof -
