@@ -200,13 +200,14 @@ definition tokenize :: "string \<Rightarrow> token list + (parse_error \<times> 
     | e # es \<Rightarrow> Inr e)"
 
 text \<open>Second, the structure of the parser. We build a small monadic parser-combinator setup to do 
-the parsing, but specialized for our needs. In particular, we have two types of failure: 
-\<open>ParseFail\<close>, to indicate a choice has failed to parse and another needs to be tried, and 
+the parsing, but specialized for our needs. In particular, we have three types of failure: 
+\<open>ParseFail\<close>, to indicate a choice has failed to parse and another needs to be tried, 
 \<open>ParseError\<close>, for when parsing has encountered something that genuinely cannot be parsed as Lox and 
-we need to abort. (Lox has an unambiguous grammar - in particular, every choice is guarded by a 
-specific token - so we never have to worry about an error aborting a choice when another option 
-might have succeeded.) We also import the Isabelle/HOL library's monadic syntax utility again, to 
-make our parser a little easier to read.\<close>
+we need to abort, and \<open>ParserOutOfGas\<close>, for bounding the effort used on some of our recursive 
+parsers. (Lox has an unambiguous grammar - in particular, every choice is guarded by a specific 
+token - so we never have to worry about an error aborting a choice when another option might have 
+succeeded.) We also import the Isabelle/HOL library's monadic syntax utility again, to make our 
+parser a little easier to read.\<close>
 
 text \<open>We prove a few basic properties of our combinators: in particular, we need to be sure that 
 every parser only ever consumes its token input, and never adds or rearranges it. We also define
@@ -218,6 +219,7 @@ datatype 'a parse =
   Parsed 'a "token list" 
   | ParseError nat parse_error
   | ParseFail
+  | ParserOutOfGas
 
 type_synonym 'a parser = "token list \<Rightarrow> 'a parse"
 
@@ -227,11 +229,14 @@ definition valid\<^sub>p :: "'a parser \<Rightarrow> bool" where
 definition guarded\<^sub>p :: "'a parser \<Rightarrow> bool" where
   "guarded\<^sub>p p \<equiv> (\<forall>ts a ts'. p ts = Parsed a ts' \<longrightarrow> length ts' < length ts)"
 
-definition completes\<^sub>p :: "'a parser \<Rightarrow> bool" where
-  "completes\<^sub>p p \<equiv> (\<forall>ts l e. p ts = ParseError l e \<longrightarrow> e \<noteq> ParserOutOfGas)"
-
 definition never_fails\<^sub>p :: "'a parser \<Rightarrow> bool" where
   "never_fails\<^sub>p p \<equiv> (\<forall>ts. p ts \<noteq> ParseFail)"
+
+definition completes\<^sub>p :: "nat \<Rightarrow> 'a parser \<Rightarrow> bool" where
+  "completes\<^sub>p k p \<equiv> (\<forall>ts. length ts < k \<longrightarrow> p ts \<noteq> ParserOutOfGas)"
+
+lemma completes\<^sub>p_0 [simp]: "completes\<^sub>p 0 p"
+  by (simp add: completes\<^sub>p_def)
 
 definition pure\<^sub>p :: "'a \<Rightarrow> 'a parser" where 
   "pure\<^sub>p a ts \<equiv> Parsed a ts"
@@ -239,11 +244,14 @@ definition pure\<^sub>p :: "'a \<Rightarrow> 'a parser" where
 lemma valid_pure\<^sub>p [simp]: "valid\<^sub>p (pure\<^sub>p a)"
   by (simp add: valid\<^sub>p_def pure\<^sub>p_def)
 
-lemma completes_pure\<^sub>p [simp]: "completes\<^sub>p (pure\<^sub>p a)"
-  by (simp add: completes\<^sub>p_def pure\<^sub>p_def)
+lemma never_fails_pure\<^sub>p' [simp]: "pure\<^sub>p a toks \<noteq> ParseFail"
+  by (simp add: pure\<^sub>p_def)
 
 lemma never_fails_pure\<^sub>p [simp]: "never_fails\<^sub>p (pure\<^sub>p a)"
-  by (simp add: never_fails\<^sub>p_def pure\<^sub>p_def)
+  by (simp add: never_fails\<^sub>p_def)
+
+lemma completes_pure\<^sub>p [simp]: "completes\<^sub>p k (pure\<^sub>p a)"
+  by (simp add: pure\<^sub>p_def completes\<^sub>p_def)
 
 definition err\<^sub>p :: "nat \<Rightarrow> parse_error \<Rightarrow> 'a parser" where
   "err\<^sub>p a b ts \<equiv> ParseError a b"
@@ -254,38 +262,69 @@ lemma valid_err\<^sub>p [simp]: "valid\<^sub>p (err\<^sub>p a b)"
 lemma guarded_err\<^sub>p [simp]: "guarded\<^sub>p (err\<^sub>p a b)"
   by (simp add: guarded\<^sub>p_def err\<^sub>p_def)
 
-lemma completes_err\<^sub>p [simp]: "completes\<^sub>p (err\<^sub>p a b) = (b \<noteq> ParserOutOfGas)"
-  by (simp add: completes\<^sub>p_def err\<^sub>p_def)
-
 lemma never_fails_err\<^sub>p [simp]: "never_fails\<^sub>p (err\<^sub>p a b)"
   by (simp add: never_fails\<^sub>p_def err\<^sub>p_def)
+
+definition gas_err\<^sub>p :: "'a parser" where
+  "gas_err\<^sub>p ts \<equiv> ParserOutOfGas"
+
+lemma valid_gas_err\<^sub>p [simp]: "valid\<^sub>p gas_err\<^sub>p"
+  by (simp add: valid\<^sub>p_def gas_err\<^sub>p_def)
+
+lemma guarded_gas_err\<^sub>p [simp]: "guarded\<^sub>p gas_err\<^sub>p"
+  by (simp add: guarded\<^sub>p_def gas_err\<^sub>p_def)
+
+lemma never_fails_gas_err\<^sub>p [simp]: "never_fails\<^sub>p gas_err\<^sub>p"
+  by (simp add: never_fails\<^sub>p_def gas_err\<^sub>p_def)
 
 definition bind\<^sub>p :: "'a parser \<Rightarrow> ('a \<Rightarrow> 'b parser) \<Rightarrow> 'b parser" where
   "bind\<^sub>p a f ts \<equiv> case a ts of
       Parsed a ts' \<Rightarrow> f a ts'
     | ParseError t e \<Rightarrow> ParseError t e
-    | ParseFail \<Rightarrow> ParseFail"
+    | ParseFail \<Rightarrow> ParseFail
+    | ParserOutOfGas \<Rightarrow> ParserOutOfGas"
 
 adhoc_overloading Monad_Syntax.bind bind\<^sub>p
 
 lemma valid_bind\<^sub>p [simp]: "valid\<^sub>p p \<Longrightarrow> (\<And>a. valid\<^sub>p (q a)) \<Longrightarrow> valid\<^sub>p (p \<bind> q)"
   by (simp add: valid\<^sub>p_def bind\<^sub>p_def split: parse.splits) fastforce
 
+lemma valid_bind\<^sub>p2 [simp]: "valid\<^sub>p p \<Longrightarrow> (\<And>a b. valid\<^sub>p (q a b)) \<Longrightarrow> valid\<^sub>p (p \<bind> (\<lambda>(a, b). q a b))"
+  by (simp add: valid\<^sub>p_def bind\<^sub>p_def split: parse.splits) fastforce
+
 lemma guarded_bind\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> (\<And>a. valid\<^sub>p (q a)) \<Longrightarrow> guarded\<^sub>p (p \<bind> q)"
   by (simp add: guarded\<^sub>p_def valid\<^sub>p_def bind\<^sub>p_def split: parse.splits) fastforce
 
-lemma completes_bind\<^sub>p [simp]: "completes\<^sub>p p \<Longrightarrow> (\<And>a. completes\<^sub>p (q a)) \<Longrightarrow> completes\<^sub>p (p \<bind> q)"
-  by (simp add: completes\<^sub>p_def bind\<^sub>p_def split: parse.splits)
+lemma guarded_bind\<^sub>p2 [simp]: "guarded\<^sub>p p \<Longrightarrow> (\<And>a b. valid\<^sub>p (q a b)) \<Longrightarrow> 
+    guarded\<^sub>p (p \<bind> (\<lambda>(a, b). q a b))"
+  by (simp add: guarded\<^sub>p_def valid\<^sub>p_def bind\<^sub>p_def split: parse.splits) fastforce
+
+lemma never_fails_bind\<^sub>p' [simp]: "((p \<bind> q) toks) = ParseFail = 
+    (p toks = ParseFail \<or> (\<exists>a toks'. p toks = Parsed a toks' \<and> q a toks' = ParseFail))"
+  by (simp add: bind\<^sub>p_def split: parse.splits)
 
 lemma never_fails_bind\<^sub>p [simp]: "never_fails\<^sub>p p \<Longrightarrow> (\<And>a. never_fails\<^sub>p (q a)) \<Longrightarrow> 
     never_fails\<^sub>p (p \<bind> q)"
-  by (simp add: never_fails\<^sub>p_def bind\<^sub>p_def split: parse.splits)
+  by (simp add: never_fails\<^sub>p_def)
+
+lemma never_fails_bind\<^sub>p2 [simp]: "never_fails\<^sub>p p \<Longrightarrow> (\<And>a b. never_fails\<^sub>p (q a b)) \<Longrightarrow> 
+    never_fails\<^sub>p (p \<bind> (\<lambda>(a, b). q a b))"
+  by (simp add: never_fails\<^sub>p_def)
+
+lemma completes_bind\<^sub>p [simp]: "valid\<^sub>p p \<Longrightarrow> completes\<^sub>p k p \<Longrightarrow> (\<And>a. completes\<^sub>p k (q a)) \<Longrightarrow> 
+    completes\<^sub>p k (p \<bind> q)"
+  by (auto simp add: completes\<^sub>p_def bind\<^sub>p_def valid\<^sub>p_def split: parse.splits) fastforce
+
+lemma completes_bind\<^sub>p2 [simp]: "valid\<^sub>p p \<Longrightarrow> completes\<^sub>p k p \<Longrightarrow> (\<And>a b. completes\<^sub>p k (q a b)) \<Longrightarrow> 
+    completes\<^sub>p k (p \<bind> (\<lambda>(a, b). q a b))"
+  by (auto simp add: completes\<^sub>p_def bind\<^sub>p_def valid\<^sub>p_def split: parse.splits) fastforce
 
 definition or\<^sub>p :: "'a parser \<Rightarrow> 'a parser \<Rightarrow> 'a parser" (infixr "\<bbar>" 60) where 
   "(a \<bbar> b) ts \<equiv> case a ts of
       Parsed a ts' \<Rightarrow> Parsed a ts'
     | ParseError t e \<Rightarrow> ParseError t e
-    | ParseFail \<Rightarrow> b ts"
+    | ParseFail \<Rightarrow> b ts
+    | ParserOutOfGas \<Rightarrow> ParserOutOfGas"
 
 lemma valid_or\<^sub>p [simp]: "valid\<^sub>p p \<Longrightarrow> valid\<^sub>p q \<Longrightarrow> valid\<^sub>p (p \<bbar> q)"
   by (simp add: valid\<^sub>p_def or\<^sub>p_def split: parse.splits)
@@ -293,33 +332,94 @@ lemma valid_or\<^sub>p [simp]: "valid\<^sub>p p \<Longrightarrow> valid\<^sub>p 
 lemma guarded_or\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> guarded\<^sub>p q \<Longrightarrow> guarded\<^sub>p (p \<bbar> q)"
   by (simp add: guarded\<^sub>p_def or\<^sub>p_def split: parse.splits)
 
-lemma completes_or\<^sub>p [simp]: "completes\<^sub>p p \<Longrightarrow> completes\<^sub>p q \<Longrightarrow> completes\<^sub>p (p \<bbar> q)"
-  by (simp add: completes\<^sub>p_def or\<^sub>p_def split: parse.splits)
-
 lemma never_fails_or\<^sub>p [simp]: "never_fails\<^sub>p q \<Longrightarrow> never_fails\<^sub>p (p \<bbar> q)"
   by (simp add: never_fails\<^sub>p_def or\<^sub>p_def split: parse.splits)
+
+lemma completes_or\<^sub>p [simp]: "completes\<^sub>p k p \<Longrightarrow> completes\<^sub>p k q \<Longrightarrow> completes\<^sub>p k (p \<bbar> q)"
+  by (auto simp add: or\<^sub>p_def completes\<^sub>p_def split: parse.splits)
 
 function many\<^sub>p :: "'a parser \<Rightarrow> 'a list parser" ("\<star>") where 
   "guarded\<^sub>p p \<Longrightarrow> \<star> p ts = (case p ts of  
       Parsed a ts' \<Rightarrow> (case \<star> p ts' of
         Parsed as ts'' \<Rightarrow> Parsed (a # as) ts''
       | ParseError t e \<Rightarrow> ParseError t e
-      | ParseFail \<Rightarrow> Parsed [a] ts)
+      | ParseFail \<Rightarrow> undefined
+      | ParserOutOfGas \<Rightarrow> ParserOutOfGas)
     | ParseError t e \<Rightarrow> ParseError t e
-    | ParseFail \<Rightarrow> Parsed [] ts)" 
+    | ParseFail \<Rightarrow> Parsed [] ts
+    | ParserOutOfGas \<Rightarrow> ParserOutOfGas)" 
 | "\<not>guarded\<^sub>p p \<Longrightarrow> \<star> p ts = undefined"
   by auto
 termination
   by (relation "measure (length \<circ> snd)") (simp_all add: guarded\<^sub>p_def)
 
+declare many\<^sub>p.simps [simp del]
+
+lemma never_fails_many\<^sub>p' [simp]: "guarded\<^sub>p p \<Longrightarrow> \<star> p ts \<noteq> ParseFail"
+proof (induction p ts rule: many\<^sub>p.induct)
+  case (1 p ts)
+  hence "(case p ts of  
+      Parsed a ts' \<Rightarrow> (case \<star> p ts' of
+        Parsed as ts'' \<Rightarrow> Parsed (a # as) ts''
+      | ParseError t e \<Rightarrow> ParseError t e
+      | ParseFail \<Rightarrow> undefined
+      | ParserOutOfGas \<Rightarrow> ParserOutOfGas)
+    | ParseError t e \<Rightarrow> ParseError t e
+    | ParseFail \<Rightarrow> Parsed [] ts
+    | ParserOutOfGas \<Rightarrow> ParserOutOfGas) \<noteq> ParseFail" by (auto split: parse.splits)
+  with 1 show ?case by (simp add: many\<^sub>p.simps)
+qed simp_all
+ 
+lemma never_fails_many\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> never_fails\<^sub>p (\<star> p)"
+  by (simp add: never_fails\<^sub>p_def)
+
 lemma valid_many\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> valid\<^sub>p p \<Longrightarrow> valid\<^sub>p (\<star> p)"
-  by (unfold completes\<^sub>p_def)
+proof (unfold valid\<^sub>p_def, rule, rule, rule, rule)
+  fix ts as ts'
+  assume "guarded\<^sub>p p" and "\<star> p ts = Parsed as ts'" 
+    and "\<forall>ts a ts'. p ts = Parsed a ts' \<longrightarrow> (\<exists>ts''. ts = ts'' @ ts')"
+  thus "\<exists>ts''. ts = ts'' @ ts'" 
+  proof (induction p ts arbitrary: as rule: many\<^sub>p.induct)
+    case (1 p ts)
+    hence X: "(case p ts of  
+        Parsed a ts' \<Rightarrow> (case \<star> p ts' of
+          Parsed as ts'' \<Rightarrow> Parsed (a # as) ts''
+        | ParseError t e \<Rightarrow> ParseError t e
+        | ParseFail \<Rightarrow> undefined
+        | ParserOutOfGas \<Rightarrow> ParserOutOfGas)
+      | ParseError t e \<Rightarrow> ParseError t e
+      | ParseFail \<Rightarrow> Parsed [] ts
+      | ParserOutOfGas \<Rightarrow> ParserOutOfGas) = Parsed as ts'" by (simp add: many\<^sub>p.simps)
+    thus ?case
+    proof (cases "p ts")
+      case (Parsed a ts'')
+      with 1 X obtain as' where "\<star> p ts'' = Parsed as' ts' \<and> as = a # as'" 
+        by (auto split: parse.splits)
+      with 1 Parsed show ?thesis by fastforce
+    qed simp_all
+  qed simp_all
+qed
 
-lemma completes_many\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> completes\<^sub>p p \<Longrightarrow> completes\<^sub>p (\<star> p)"
-  by (unfold completes\<^sub>p_def)
-
-lemma never_fails_many\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> never_fails\<^sub>p p \<Longrightarrow> never_fails\<^sub>p (\<star> p)"
-  by simp
+lemma completes_many\<^sub>p [simp]: "guarded\<^sub>p p \<Longrightarrow> completes\<^sub>p k p \<Longrightarrow> completes\<^sub>p k (\<star> p)"
+proof (unfold completes\<^sub>p_def, rule, rule)
+  fix ts :: "token list"
+  assume "guarded\<^sub>p p" and "\<forall>ts. length ts < k \<longrightarrow> p ts \<noteq> ParserOutOfGas" and "length ts < k"
+  thus "\<star> p ts \<noteq> ParserOutOfGas"
+  proof (induction p ts rule: many\<^sub>p.induct)
+    case (1 p ts)
+    hence "(case p ts of  
+        Parsed a ts' \<Rightarrow> (case \<star> p ts' of
+          Parsed as ts'' \<Rightarrow> Parsed (a # as) ts''
+        | ParseError t e \<Rightarrow> ParseError t e
+        | ParseFail \<Rightarrow> undefined
+        | ParserOutOfGas \<Rightarrow> ParserOutOfGas)
+      | ParseError t e \<Rightarrow> ParseError t e
+      | ParseFail \<Rightarrow> Parsed [] ts
+      | ParserOutOfGas \<Rightarrow> ParserOutOfGas) \<noteq> ParserOutOfGas" 
+        by (auto simp add: guarded\<^sub>p_def split: parse.splits) fastforce
+    with 1 show ?case by (simp add: many\<^sub>p.simps)
+  qed simp_all
+qed
 
 definition opt\<^sub>p :: "'a parser \<Rightarrow> 'a option parser" where
   "opt\<^sub>p p \<equiv> do { a \<leftarrow> p ; pure\<^sub>p (Some a) } \<bbar> pure\<^sub>p None"
@@ -327,10 +427,7 @@ definition opt\<^sub>p :: "'a parser \<Rightarrow> 'a option parser" where
 lemma valid_opt\<^sub>p [simp]: "valid\<^sub>p p \<Longrightarrow> valid\<^sub>p (opt\<^sub>p p)"
   by (simp add: opt\<^sub>p_def)
 
-lemma completes_opt\<^sub>p [simp]: "completes\<^sub>p p \<Longrightarrow> completes\<^sub>p (opt\<^sub>p p)"
-  by (simp add: opt\<^sub>p_def)
-
-lemma never_fails_opt\<^sub>p [simp]: "never_fails\<^sub>p p \<Longrightarrow> never_fails\<^sub>p (opt\<^sub>p p)"
+lemma never_fails_opt\<^sub>p [simp]: "never_fails\<^sub>p (opt\<^sub>p p)"
   by (simp add: opt\<^sub>p_def)
 
 primrec check\<^sub>p :: "token_type \<Rightarrow> nat parser" where
@@ -343,16 +440,19 @@ lemma valid'_check\<^sub>p [simp]: "check\<^sub>p t ts = Parsed a ts' \<Longrigh
 lemma valid_check\<^sub>p [simp]: "valid\<^sub>p (check\<^sub>p t)"
   by (simp add: valid\<^sub>p_def)
 
-lemma guarded'_check\<^sub>p [simp]: "check\<^sub>p t ts = Parsed a ts' \<Longrightarrow> length ts' < length ts"
-  by (induction ts) (simp_all split: if_splits)
+lemma guarded'_check\<^sub>p [simp]: "(check\<^sub>p t ts = Parsed a ts') = (ts = Tok t a # ts')"
+proof (induction ts)
+  case (Cons tok ts)
+  thus ?case by (cases tok) simp_all
+qed simp_all
 
 lemma guarded_check\<^sub>p [simp]: "guarded\<^sub>p (check\<^sub>p t)"
   by (simp add: guarded\<^sub>p_def)
 
-lemma completes'_check\<^sub>p [simp]: "check\<^sub>p t ts \<noteq> ParseError l e"
+lemma completes_check\<^sub>p' [simp]: "check\<^sub>p t ts \<noteq> ParserOutOfGas"
   by (induction ts) simp_all
 
-lemma completes_check\<^sub>p [simp]: "completes\<^sub>p (check\<^sub>p t)"
+lemma completes_check\<^sub>p [simp]: "completes\<^sub>p k (check\<^sub>p t)"
   by (simp add: completes\<^sub>p_def)
 
 primrec check_num\<^sub>p :: "double parser" where
@@ -373,10 +473,10 @@ lemma guarded'_check_num\<^sub>p [simp]: "check_num\<^sub>p ts = Parsed a ts' \<
 lemma guarded_check_num\<^sub>p [simp]: "guarded\<^sub>p check_num\<^sub>p"
   by (simp add: guarded\<^sub>p_def)
 
-lemma completes'_check_num\<^sub>p [simp]: "check_num\<^sub>p ts \<noteq> ParseError l e"
+lemma completes_check_num\<^sub>p' [simp]: "check_num\<^sub>p ts \<noteq> ParserOutOfGas"
   by (induction ts) (simp_all split: token_type.splits)
 
-lemma completes_check_num\<^sub>p [simp]: "completes\<^sub>p check_num\<^sub>p"
+lemma completes_check_num\<^sub>p [simp]: "completes\<^sub>p k (check_num\<^sub>p)"
   by (simp add: completes\<^sub>p_def)
 
 primrec check_str\<^sub>p :: "string parser" where
@@ -397,10 +497,10 @@ lemma guarded'_check_str\<^sub>p [simp]: "check_str\<^sub>p ts = Parsed a ts' \<
 lemma guarded_check_str\<^sub>p [simp]: "guarded\<^sub>p check_str\<^sub>p"
   by (simp add: guarded\<^sub>p_def)
 
-lemma completes'_check_str\<^sub>p [simp]: "check_str\<^sub>p ts \<noteq> ParseError l e"
+lemma completes_check_str\<^sub>p' [simp]: "check_str\<^sub>p ts \<noteq> ParserOutOfGas"
   by (induction ts) (simp_all split: token_type.splits)
 
-lemma completes_check_str\<^sub>p [simp]: "completes\<^sub>p check_str\<^sub>p"
+lemma completes_check_str\<^sub>p [simp]: "completes\<^sub>p k (check_str\<^sub>p)"
   by (simp add: completes\<^sub>p_def)
 
 primrec eat\<^sub>p :: "token_type \<Rightarrow> parse_error \<Rightarrow> nat parser" where
@@ -420,17 +520,17 @@ lemma guarded'_eat\<^sub>p [simp]: "eat\<^sub>p t e ts = Parsed a ts' \<Longrigh
 lemma guarded_eat\<^sub>p [simp]: "guarded\<^sub>p (eat\<^sub>p t e)"
   by (simp add: guarded\<^sub>p_def)
 
-lemma completes'_eat\<^sub>p [dest]: "eat\<^sub>p t e ts = ParseError l e' \<Longrightarrow> e' = e"
-  by (induction ts) (simp_all split: if_splits)
-
-lemma completes_eat\<^sub>p [simp]: "e \<noteq> ParserOutOfGas \<Longrightarrow> completes\<^sub>p (eat\<^sub>p t e)"
-  by (auto simp add: completes\<^sub>p_def)
-
 lemma never_fails'_eat\<^sub>p [simp]: "eat\<^sub>p t e ts \<noteq> ParseFail"
   by (induction ts) simp_all
 
 lemma never_fails_eat\<^sub>p [simp]: "never_fails\<^sub>p (eat\<^sub>p t e)"
   by (simp add: never_fails\<^sub>p_def)
+
+lemma completes_eat\<^sub>p' [simp]: "eat\<^sub>p t e ts \<noteq> ParserOutOfGas"
+  by (induction ts) (simp_all split: token_type.splits)
+
+lemma completes_eat\<^sub>p [simp]: "completes\<^sub>p k (eat\<^sub>p t e)"
+  by (simp add: completes\<^sub>p_def)
 
 primrec eat_id\<^sub>p :: "parse_error \<Rightarrow> identifier parser" where
   "eat_id\<^sub>p s [] = ParseError 0 s"
@@ -450,17 +550,17 @@ lemma guarded'_eat_id\<^sub>p [simp]: "eat_id\<^sub>p e ts = Parsed a ts' \<Long
 lemma guarded_eat_id\<^sub>p [simp]: "guarded\<^sub>p (eat_id\<^sub>p e)"
   by (simp add: guarded\<^sub>p_def)
 
-lemma completes'_eat_id\<^sub>p [dest]: "eat_id\<^sub>p e ts = ParseError l e' \<Longrightarrow> e' = e"
-  by (induction ts) (simp_all split: token_type.splits)
-
-lemma completes_eat_id\<^sub>p [simp]: "e \<noteq> ParserOutOfGas \<Longrightarrow> completes\<^sub>p (eat_id\<^sub>p e)"
-  by (auto simp add: completes\<^sub>p_def)
-
 lemma never_fails'_eat_id\<^sub>p [simp]: "eat_id\<^sub>p e ts \<noteq> ParseFail"
   by (induction ts) (simp_all split: token_type.splits)
 
 lemma never_fails_eat_id\<^sub>p [simp]: "never_fails\<^sub>p (eat_id\<^sub>p e)"
   by (simp add: never_fails\<^sub>p_def)
+
+lemma completes_eat_id\<^sub>p' [simp]: "eat_id\<^sub>p e ts \<noteq> ParserOutOfGas"
+  by (induction ts) (simp_all split: token_type.splits)
+
+lemma completes_eat_id\<^sub>p [simp]: "completes\<^sub>p k (eat_id\<^sub>p e)"
+  by (simp add: completes\<^sub>p_def)
 
 text \<open>Third, the parser itself. In keeping with our intention to get through it quickly, we do no 
 error recovery, allowing any error to stop the parse at once. Isabelle has trouble with our nice 
@@ -641,8 +741,8 @@ and parse_primary :: "nat \<Rightarrow> expr parser" where
     do { s \<leftarrow> check_str\<^sub>p ; pure\<^sub>p (Literal (LSTR s)) } \<bbar>
     do { x \<leftarrow> eat_id\<^sub>p ExpectExpression ; pure\<^sub>p (Variable x) }"
 
-| "parse_expression 0 = err\<^sub>p 0 ParserOutOfGas" 
-| "parse_unary 0 = err\<^sub>p 0 ParserOutOfGas" 
+| "parse_expression 0 = gas_err\<^sub>p" 
+| "parse_unary 0 = gas_err\<^sub>p" 
 
 definition parse_print_statement :: "nat \<Rightarrow> stmt parser" where
   "parse_print_statement k \<equiv> do {
@@ -698,9 +798,8 @@ definition parse_for_initializer :: "nat \<Rightarrow> decl parser" where
       check\<^sub>p SEMICOLON ;
       pure\<^sub>p (Statement (Block []))
     } \<bbar> do {
-      e \<leftarrow> parse_expression k ;
-      eat\<^sub>p SEMICOLON ExpectSemicolonAfterExpr ;
-      pure\<^sub>p (Statement (Expression e))
+      e \<leftarrow> parse_expression_statement k ;
+      pure\<^sub>p (Statement e)
     }"
 
 fun parse_statement :: "nat \<Rightarrow> stmt parser"  
@@ -719,7 +818,8 @@ and parse_methods :: "nat \<Rightarrow> (identifier \<times> func) list parser" 
     do { check\<^sub>p WHILE ; parse_while_statement k } \<bbar>
     do { check\<^sub>p FOR ; parse_for_statement k } \<bbar>
     do { tok \<leftarrow> check\<^sub>p RETURN ; parse_return_statement k tok } \<bbar>
-    do { check\<^sub>p LEFT_BRACE ; ds \<leftarrow> parse_block k ; pure\<^sub>p (Block ds) } 
+    do { check\<^sub>p LEFT_BRACE ; ds \<leftarrow> parse_block k ; pure\<^sub>p (Block ds) } \<bbar>
+    parse_expression_statement k
   }"
 
 | "parse_if_statement k = do {
@@ -803,9 +903,9 @@ and parse_methods :: "nat \<Rightarrow> (identifier \<times> func) list parser" 
       pure\<^sub>p (m # ms)
   }"
 
-| "parse_statement 0 = err\<^sub>p 0 ParserOutOfGas" 
-| "parse_block_decls 0 = err\<^sub>p 0 ParserOutOfGas" 
-| "parse_methods 0 = err\<^sub>p 0 ParserOutOfGas" 
+| "parse_statement 0 = gas_err\<^sub>p" 
+| "parse_block_decls 0 = gas_err\<^sub>p" 
+| "parse_methods 0 = gas_err\<^sub>p" 
 
 fun parse_program :: "nat \<Rightarrow> decl list parser" where
   "parse_program (Suc k) =
@@ -815,205 +915,222 @@ fun parse_program :: "nat \<Rightarrow> decl list parser" where
       ds \<leftarrow> parse_program k ;
       pure\<^sub>p (decl # ds)
   }"
-| "parse_program 0 = err\<^sub>p 0 ParserOutOfGas"
+| "parse_program 0 = gas_err\<^sub>p"
+
+text \<open>We won't prove much about our parser, but we do need the three simple facts mentioned above: 
+that all our parsers are valid ones, that no custom parser we've built ever lets a ParseFail escape, 
+and that the gas required by each parser is always bounded by the length of the input token list.\<close>
+
+lemma valid\<^sub>p_parse_eq_op [simp]: "valid\<^sub>p parse_eq_op"
+  by (simp add: parse_eq_op_def)
+
+lemma guarded\<^sub>p_parse_eq_op [simp]: "guarded\<^sub>p parse_eq_op"
+  by (simp add: parse_eq_op_def)
+
+lemma valid\<^sub>p_parse_cmp_op [simp]: "valid\<^sub>p parse_cmp_op"
+  by (simp add: parse_cmp_op_def)
+
+lemma guarded\<^sub>p_parse_cmp_op [simp]: "guarded\<^sub>p parse_cmp_op"
+  by (simp add: parse_cmp_op_def)
+
+lemma valid\<^sub>p_parse_term_op [simp]: "valid\<^sub>p parse_term_op"
+  by (simp add: parse_term_op_def)
+
+lemma guarded\<^sub>p_parse_term_op [simp]: "guarded\<^sub>p parse_term_op"
+  by (simp add: parse_term_op_def)
+
+lemma valid\<^sub>p_parse_factor_op [simp]: "valid\<^sub>p parse_factor_op"
+  by (simp add: parse_factor_op_def)
+
+lemma guarded\<^sub>p_parse_factor_op [simp]: "guarded\<^sub>p parse_factor_op"
+  by (simp add: parse_factor_op_def)
+
+lemma valid\<^sub>p_parse_unary_op [simp]: "valid\<^sub>p parse_unary_op"
+  by (simp add: parse_unary_op_def)
+
+lemma guarded\<^sub>p_parse_unary_op [simp]: "guarded\<^sub>p parse_unary_op"
+  by (simp add: parse_unary_op_def)
+
+lemma completes_parse_unary_op [simp]: "completes\<^sub>p k parse_unary_op"
+  by (simp add: parse_unary_op_def)
+
+lemma valid\<^sub>p_assignment_lvalue [simp]: "valid\<^sub>p (assignment_lvalue line e)"
+  by (induction e) simp_all
+
+lemma valid_parse_expression [simp]: "valid\<^sub>p (parse_expression k) \<and> guarded\<^sub>p (parse_expression k)"
+and valid_parse_or [simp]: "valid\<^sub>p (parse_or k) \<and> guarded\<^sub>p (parse_or k)"
+and valid_parse_and [simp]: "valid\<^sub>p (parse_and k) \<and> guarded\<^sub>p (parse_and k)"
+and valid_parse_equality [simp]: "valid\<^sub>p (parse_equality k) \<and> guarded\<^sub>p (parse_equality k)"
+and valid_parse_comparison [simp]: "valid\<^sub>p (parse_comparison k) \<and> guarded\<^sub>p (parse_comparison k)"
+and valid_parse_term [simp]: "valid\<^sub>p (parse_term k) \<and> guarded\<^sub>p (parse_term k)"
+and valid_parse_factor [simp]: "valid\<^sub>p (parse_factor k) \<and> guarded\<^sub>p (parse_factor k)"
+and valid_parse_unary [simp]: "valid\<^sub>p (parse_unary k) \<and> guarded\<^sub>p (parse_unary k)"
+and valid_parse_call [simp]: "valid\<^sub>p (parse_call k) \<and> guarded\<^sub>p (parse_call k)"
+and valid_parse_call_args [simp]: "valid\<^sub>p (parse_call_args k) \<and> guarded\<^sub>p (parse_call_args k)"
+and valid_parse_primary [simp]: "valid\<^sub>p (parse_primary k) \<and> guarded\<^sub>p (parse_primary k)"
+  by (induction k and k and k and k and k and k and k and k and k and k and k 
+      rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
+     simp_all
+
+lemma never_fails_parse_expression [simp]: "never_fails\<^sub>p (parse_expression k)"
+and never_fails_parse_or [simp]: "never_fails\<^sub>p (parse_or k)"
+and never_fails_parse_and [simp]: "never_fails\<^sub>p (parse_and k)"
+and never_fails_parse_equality [simp]: "never_fails\<^sub>p (parse_equality k)"
+and never_fails_parse_comparison [simp]: "never_fails\<^sub>p (parse_comparison k)"
+and never_fails_parse_term [simp]: "never_fails\<^sub>p (parse_term k)"
+and never_fails_parse_factor [simp]: "never_fails\<^sub>p (parse_factor k)"
+and never_fails_parse_unary [simp]: "never_fails\<^sub>p (parse_unary k)"
+and never_fails_parse_call [simp]: "never_fails\<^sub>p (parse_call k)"
+and never_fails_parse_call_args [simp]: "never_fails\<^sub>p (parse_call_args k)"
+and never_fails_parse_primary [simp]: "never_fails\<^sub>p (parse_primary k)"
+  by (induction k and k and k and k and k and k and k and k and k and k and k 
+       rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
+      simp_all
+
+lemma completes_parse_expression [simp]: "completes\<^sub>p k (parse_expression k)"
+and completes_parse_or [simp]: "completes\<^sub>p k (parse_or k)"
+and completes_parse_and [simp]: "completes\<^sub>p k (parse_and k)"
+and completes_parse_equality [simp]: "completes\<^sub>p k (parse_equality k)"
+and completes_parse_comparison [simp]: "completes\<^sub>p k (parse_comparison k)"
+and completes_parse_term [simp]: "completes\<^sub>p k (parse_term k)"
+and completes_parse_factor [simp]: "completes\<^sub>p k (parse_factor k)"
+and completes_parse_unary [simp]: "completes\<^sub>p k (parse_unary k)"
+and completes_parse_call [simp]: "completes\<^sub>p k (parse_call k)"
+and completes_parse_call_args [simp]: "completes\<^sub>p k (parse_call_args k)"
+and completes_parse_primary [simp]: "completes\<^sub>p k (parse_primary k)"
+proof (induction k and k and k and k and k and k and k and k and k and k and k 
+       rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
+case (1 k)
+  then show ?case by (auto simp del: parse_or.simps)
+next
+case (4 k)
+  then show ?case by (auto simp del: parse_comparison.simps)
+next
+  case (5 k)
+  then show ?case by auto
+next
+  case (6 k)
+  then show ?case by (auto simp del: parse_factor.simps)
+next
+  case (7 k)
+  then show ?case by auto
+next
+  case (8 k)
+  then show ?case by (auto simp del: parse_call.simps)
+next
+  case (10 k)
+  then show ?case by auto
+qed auto
+
+lemma valid_parse_print_statement [simp]: "valid\<^sub>p (parse_print_statement k)"
+  by (simp add: parse_print_statement_def)
+
+lemma guarded_parse_print_statement [simp]: "guarded\<^sub>p (parse_print_statement k)"
+  by (simp add: parse_print_statement_def)
+
+lemma valid_parse_return_statement [simp]: "valid\<^sub>p (parse_return_statement k e)"
+  by (simp add: parse_return_statement_def)
+
+lemma guarded_parse_return_statement [simp]: "guarded\<^sub>p (parse_return_statement k e)"
+  by (simp add: parse_return_statement_def)
+
+lemma valid_parse_var_declaration [simp]: "valid\<^sub>p (parse_var_declaration k)"
+  by (auto simp add: parse_var_declaration_def)
+
+lemma guarded_parse_var_declaration [simp]: "guarded\<^sub>p (parse_var_declaration k)"
+  by (auto simp add: parse_var_declaration_def)
+
+lemma valid_parse_parameters [simp]: "valid\<^sub>p parse_parameters"
+  by (auto simp add: parse_parameters_def)
+
+lemma guarded_parse_parameters [simp]: "guarded\<^sub>p parse_parameters"
+  by (auto simp add: parse_parameters_def)
+
+lemma never_fails_parse_parameters [simp]: "never_fails\<^sub>p parse_parameters"
+  by (auto simp add: parse_parameters_def)
+
+lemma valid_parse_expression_statement [simp]: "valid\<^sub>p (parse_expression_statement k)"
+  by (auto simp add: parse_expression_statement_def)
+
+lemma guarded_parse_expression_statement [simp]: "guarded\<^sub>p (parse_expression_statement k)"
+  by (auto simp add: parse_expression_statement_def)
+
+lemma never_fails_parse_expression_statement [simp]: "never_fails\<^sub>p (parse_expression_statement k)"
+  by (auto simp add: parse_expression_statement_def)
+
+lemma valid_parse_for_initializer [simp]: "valid\<^sub>p (parse_for_initializer k)"
+  by (auto simp add: parse_for_initializer_def)
+
+lemma guarded_parse_for_initializer [simp]: "guarded\<^sub>p (parse_for_initializer k)"
+  by (auto simp add: parse_for_initializer_def)
+
+lemma never_fails_parse_for_initializer [simp]: "never_fails\<^sub>p (parse_for_initializer k)"
+  by (auto simp add: parse_for_initializer_def)
+
+lemma valid_parse_statement [simp]: "valid\<^sub>p (parse_statement k) \<and> guarded\<^sub>p (parse_statement k)"
+and valid_parse_if_statement [simp]: 
+  "valid\<^sub>p (parse_if_statement k) \<and> guarded\<^sub>p (parse_if_statement k)"
+and valid_parse_while_statement [simp]: 
+  "valid\<^sub>p (parse_while_statement k) \<and> guarded\<^sub>p (parse_while_statement k)"
+and valid_parse_for_statement [simp]: 
+  "valid\<^sub>p (parse_for_statement k) \<and> guarded\<^sub>p (parse_for_statement k)"
+and valid_parse_block [simp]: "valid\<^sub>p (parse_block k) \<and> guarded\<^sub>p (parse_block k)"
+and valid_parse_block_decls [simp]: "valid\<^sub>p (parse_block_decls k) \<and> guarded\<^sub>p (parse_block_decls k)"
+and valid_parse_declaration [simp]: "valid\<^sub>p (parse_declaration k) \<and> guarded\<^sub>p (parse_declaration k)"
+and valid_parse_function [simp]: "valid\<^sub>p (parse_function k s) \<and> guarded\<^sub>p (parse_function k s)"
+and valid_parse_class_declaration [simp]: 
+  "valid\<^sub>p (parse_class_declaration k) \<and> guarded\<^sub>p (parse_class_declaration k)"
+and valid_parse_methods [simp]: "valid\<^sub>p (parse_methods k) \<and> guarded\<^sub>p (parse_methods k)"
+  by (induction k and k and k and k and k and k and k and k s and k and k
+      rule: parse_statement_parse_if_statement_parse_while_statement_parse_for_statement_parse_block_parse_block_decls_parse_declaration_parse_function_parse_class_declaration_parse_methods.induct)
+     simp_all
+
+lemma never_fails_parse_statement [simp]: "never_fails\<^sub>p (parse_statement k)"
+and never_fails_parse_if_statement [simp]: "never_fails\<^sub>p (parse_if_statement k)"
+and never_fails_parse_while_statement [simp]: "never_fails\<^sub>p (parse_while_statement k)"
+and never_fails_parse_for_statement [simp]: "never_fails\<^sub>p (parse_for_statement k)"
+and never_fails_parse_block [simp]: "never_fails\<^sub>p (parse_block k)"
+and never_fails_parse_block_decls [simp]: "never_fails\<^sub>p (parse_block_decls k)"
+and never_fails_parse_declaration [simp]: "never_fails\<^sub>p (parse_declaration k)"
+and never_fails_parse_function [simp]: "never_fails\<^sub>p (parse_function k s)"
+and never_fails_parse_class_declaration [simp]: "never_fails\<^sub>p (parse_class_declaration k)"
+and never_fails_parse_methods [simp]: "never_fails\<^sub>p (parse_methods k)"
+proof (induction k and k and k and k and k and k and k and k s and k and k
+      rule: parse_statement_parse_if_statement_parse_while_statement_parse_for_statement_parse_block_parse_block_decls_parse_declaration_parse_function_parse_class_declaration_parse_methods.induct)
+  case (8 k kind)
+  hence "\<And>name. never_fails\<^sub>p (eat\<^sub>p LEFT_PAREN (ExpectLParenAfterKind kind) \<bind>
+    (\<lambda>_. parse_parameters \<bind> (\<lambda>params. eat\<^sub>p LEFT_BRACE (ExpectRBraceBeforeKind kind) \<bind>
+      (\<lambda>_. parse_block k \<bind> (\<lambda>body. pure\<^sub>p (name, Function params body))))))" by simp
+  moreover have "never_fails\<^sub>p (eat_id\<^sub>p (ExpectKindName kind))" by simp
+  ultimately have "never_fails\<^sub>p (eat_id\<^sub>p (ExpectKindName kind) \<bind> 
+    (\<lambda>name. eat\<^sub>p LEFT_PAREN (ExpectLParenAfterKind kind) \<bind> (\<lambda>_. parse_parameters \<bind> 
+      (\<lambda>params. eat\<^sub>p LEFT_BRACE (ExpectRBraceBeforeKind kind) \<bind> (\<lambda>_. parse_block k \<bind> 
+        (\<lambda>body. pure\<^sub>p (name, Function params body)))))))" 
+    using never_fails_bind\<^sub>p by fastforce
+  then show ?case by simp
+qed simp_all
+
+lemma valid_parse_program [simp]: "valid\<^sub>p (parse_program k) \<and> guarded\<^sub>p (parse_program k)"
+  by (induction k) simp_all
+
+lemma never_fails_parse_program [simp]: "never_fails\<^sub>p (parse_program k)"
+  by (induction k) simp_all
+
+lemma completes_parse_program [simp]: "completes\<^sub>p k (parse_program k)"
+  apply (cases k)
+   apply simp_all
+  by simp
+
+text \<open>Thanks to these properties, we can define our full parser, without any extra error cases that 
+the reference implementation doesn't have.\<close>
 
 definition parse :: "string \<Rightarrow> prog + string" where
   "parse s \<equiv> (case tokenize s of
       Inl toks \<Rightarrow> (case parse_program (length toks) toks of
         Parsed a ts' \<Rightarrow> Inl (Program a)
       | ParseError l e \<Rightarrow> Inr (parse_error l e)
-      | ParseFail \<Rightarrow> Inr (parse_error 0 ParserUncaughtFail))
+      | ParseFail \<Rightarrow> undefined
+      | ParserOutOfGas \<Rightarrow> undefined)
     | Inr (e, l) \<Rightarrow> Inr (parse_error l e))"
-
-text \<open>We won't prove much about our parser, but we do need three simple facts mentioned above: that 
-that all our parsers are valid ones, that no custom parser we've built ever lets a ParseFail escape, 
-and that the gas required by each parser is always bounded by the length of the input token list.\<close>
-
-lemma valid_parse_expression [simp]: "valid\<^sub>p (parse_expression k)"
-and valid_parse_or [simp]: "valid\<^sub>p (parse_or k)"
-and valid_parse_and [simp]: "valid\<^sub>p (parse_and k)"
-and valid_parse_equality [simp]: "valid\<^sub>p (parse_equality k)"
-and valid_parse_comparison [simp]: "valid\<^sub>p (parse_comparison k)"
-and valid_parse_term [simp]: "valid\<^sub>p (parse_term k)"
-and valid_parse_factor [simp]: "valid\<^sub>p (parse_factor k)"
-and valid_parse_unary [simp]: "valid\<^sub>p (parse_unary k)"
-and valid_parse_call [simp]: "valid\<^sub>p (parse_call k)"
-and valid_parse_call_args [simp]: "valid\<^sub>p (parse_call_args k)"
-and valid_parse_primary [simp]: "valid\<^sub>p (parse_primary k)"
-proof (induction k and k and k and k and k and k and k and k and k and k and k 
-       rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
-  case (1 k)
-  then show ?case by (simp del: parse_or.simps)
-next
-  case (4 k)
-  then show ?case by simp
-next
-  case (5 k)
-  then show ?case by simp
-next
-  case (6 k)
-  then show ?case by simp
-next
-  case (7 k)
-  then show ?case by simp
-next
-case (8 k)
-  then show ?case by simp
-next
-  case (9 k)
-  then show ?case by simp
-qed simp_all
-
-lemma failed_parse_expression [simp]: "never_fails\<^sub>p (parse_expression k)"
-and failed_parse_or [simp]: "never_fails\<^sub>p (parse_or k)"
-and failed_parse_and [simp]: "never_fails\<^sub>p (parse_and k)"
-and failed_parse_equality [simp]: "never_fails\<^sub>p (parse_equality k)"
-and failed_parse_comparison [simp]: "never_fails\<^sub>p (parse_comparison k)"
-and failed_parse_term [simp]: "never_fails\<^sub>p (parse_term k)"
-and failed_parse_factor [simp]: "never_fails\<^sub>p (parse_factor k)"
-and failed_parse_unary [simp]: "never_fails\<^sub>p (parse_unary k)"
-and failed_parse_call [simp]: "never_fails\<^sub>p (parse_call k)"
-and failed_parse_call_args [simp]: "never_fails\<^sub>p (parse_call_args k)"
-and failed_parse_primary [simp]: "never_fails\<^sub>p (parse_primary k)"
-proof (induction k and k and k and k and k and k and k and k and k and k and k 
-       rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
-  case (2 k)
-
-
-
-  have "never_fails\<^sub>p p \<Longrightarrow> (\<And>a. never_fails\<^sub>p (q a)) \<Longrightarrow> 
-    never_fails\<^sub>p (p \<bind> q)" by simp
-
-
-
-  have Y: "guarded\<^sub>p (check\<^sub>p OR)" by simp
-
-
-  have "valid\<^sub>p (parse_and k)" by simp 
-  hence "\<And>line. valid\<^sub>p (parse_and k \<bind> (\<lambda>e\<^sub>2. pure\<^sub>p (line, e\<^sub>2)))" by simp
-  with Y have X: "guarded\<^sub>p (check\<^sub>p OR \<bind> (\<lambda>line. parse_and k \<bind> (\<lambda>e\<^sub>2. pure\<^sub>p (line, e\<^sub>2))))" 
-    by (metis guarded_bind\<^sub>p)
-
-
-  have "never_fails\<^sub>p (check\<^sub>p OR \<bind> (\<lambda>line. parse_and k \<bind> (\<lambda>e\<^sub>2. pure\<^sub>p (line, e\<^sub>2))))" 
-    by (simp del: parse_and.simps)
-  with 2 X show ?case by simp
-next
-  case (3 k)
-  then show ?case by simp
-next
-  case (4 k)
-  then show ?case by simp
-next
-  case (5 k)
-  then show ?case by simp
-next
-  case (6 k)
-  then show ?case by simp
-next
-  case (7 k)
-  then show ?case by simp
-next
-  case (9 k)
-  then show ?case by simp
-qed simp_all
-
-primrec successful_parse :: "'a parse \<Rightarrow> bool" where
-  "successful_parse (Parsed a ts) = True"
-| "successful_parse (ParseError l e) = (e \<noteq> ParserOutOfGas)"
-| "successful_parse ParseFail = True"
-
-
-lemma successful_parse_err\<^sub>p [simp]: "successful_parse (err\<^sub>p l e toks) = (e \<noteq> ParserOutOfGas)"
-  by (simp add: err\<^sub>p_def)
-
-lemma successful_parse_bind\<^sub>p [simp]: "successful_parse ((p\<^sub>1 \<bind> p\<^sub>2) toks) = 
-  (successful_parse (p\<^sub>1 toks) \<and> 
-    (\<forall>a toks'. p\<^sub>1 toks = Parsed a toks' \<longrightarrow> successful_parse (p\<^sub>2 a toks')))"
-  by (simp add: bind\<^sub>p_def split: parse.splits)
-
-lemma successful_parse_or\<^sub>p [simp]: "successful_parse ((p\<^sub>1 \<bbar> p\<^sub>2) toks) = 
-    (successful_parse (p\<^sub>1 toks) \<and> (p\<^sub>1 toks = ParseFail \<longrightarrow> successful_parse (p\<^sub>2 toks)))"
-  by (simp add: or\<^sub>p_def split: parse.splits)
-
-lemma successful_parse_opt\<^sub>p [simp]: "successful_parse (opt\<^sub>p p toks) = successful_parse (p toks)"
-  by (simp add: opt\<^sub>p_def)
-
-lemma successful_parse_check\<^sub>p [simp]: "successful_parse (check\<^sub>p t toks)"
-  by (induction toks) simp_all
-
-lemma successful_parse_eat\<^sub>p [simp]: "e \<noteq> ParserOutOfGas \<Longrightarrow> successful_parse (eat\<^sub>p t e toks)"
-  by (induction toks) simp_all
-
-lemma successful_parse_eat_id\<^sub>p [simp]: "e \<noteq> ParserOutOfGas \<Longrightarrow> successful_parse (eat_id\<^sub>p e toks)"
-  by (induction toks) (simp_all split: token_type.splits)
-
-lemma parsed_parse_eat_id\<^sub>p [simp]: "(eat_id\<^sub>p e toks = Parsed a toks') = 
-  (\<exists>x l. toks = Tok (IDENTIFIER x) l # toks' \<and> a = Name x l)"
-proof (cases toks)
-  case (Cons tok toks'')
-  thus ?thesis by (cases tok) (auto split: token_type.splits)
-qed simp_all
-
-lemma successful_parse_expression [simp]: "k > length toks \<Longrightarrow> 
-  successful_parse (parse_expression k toks)"
-and successful_parse_or [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_or k toks)"
-and successful_parse_and [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_and k toks)"
-and successful_parse_equality [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_equality k toks)"
-and successful_parse_comparison [simp]: "k > length toks \<Longrightarrow> 
-  successful_parse (parse_comparison k toks)"
-and successful_parse_term [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_term k toks)"
-and successful_parse_factor [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_factor k toks)"
-and successful_parse_unary [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_unary k toks)"
-and successful_parse_call [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_call k toks)"
-and successful_parse_call_args [simp]: "k > length toks \<Longrightarrow> 
-  successful_parse (parse_call_args k toks)"
-and successful_parse_primary [simp]: "k > length toks \<Longrightarrow> successful_parse (parse_primary k toks)"
-proof (induction k and k and k and k and k and k and k and k and k and k and k 
-       arbitrary: toks and toks and toks and toks and toks and toks and toks and toks and toks 
-       and toks and toks 
-       rule: parse_expression_parse_or_parse_and_parse_equality_parse_comparison_parse_term_parse_factor_parse_unary_parse_call_parse_call_args_parse_primary.induct)
-  case (1 k)
-  then show ?case by (simp del: parse_or.simps)
-next
-  case (2 k)
-  then show ?case by simp
-next
-  case (3 k)
-then show ?case by simp
-next
-  case (4 k)
-  then show ?case by simp
-next
-case (5 k)
-  then show ?case by simp
-next
-  case (6 k)
-  then show ?case by simp
-next
-  case (7 k)
-  then show ?case by simp
-next
-  case (8 k)
-  then show ?case by simp
-next
-  case (9 k)
-  then show ?case by simp
-next
-  case (10 k)
-  then show ?case by simp
-next
-  case (11 k)
-  then show ?case by simp
-qed simp_all
-
-lemma successful_parse_parse_var_declaration [simp]: "k > length toks \<Longrightarrow> 
-    successful_parse (parse_var_declaration k toks)"
-  by (auto simp add: parse_var_declaration_def)
-
-lemma successful_parse_parse_program [simp]: "k > length toks \<Longrightarrow> 
-    successful_parse (parse_program k toks)"
-  apply (cases k)
-  apply simp_all
 
 end

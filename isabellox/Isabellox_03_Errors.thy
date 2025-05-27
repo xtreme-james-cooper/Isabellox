@@ -19,7 +19,7 @@ datatype parse_error =
   | ExpectLParenAfterWhile | ExpectRParenAfterWhile | ExpectLParenAfterFor | ExpectSemicolonAfterFor
   | ExpectRParenAfterFor | ExpectRBraceAfterBlock  | ExpectRParenAfterParams | ExpectClassName
   | ExpectLParenAfterKind string | ExpectRBraceBeforeKind string | ExpectSuperclassName
-  | ExpectLBraceBeforeClass | ExpectRBraceAfterClass | ParserOutOfGas | ParserUncaughtFail
+  | ExpectLBraceBeforeClass | ExpectRBraceAfterClass
 
 primrec parse_error_message :: "parse_error \<Rightarrow> string" where
   "parse_error_message UnterminatedString = ''Unterminated string.''"
@@ -38,9 +38,7 @@ primrec parse_error_message :: "parse_error \<Rightarrow> string" where
 | "parse_error_message ExpectSemicolonAfterExpr = ''Expect ';' after expression.''"
 | "parse_error_message ExpectSemicolonAfterReturn = ''Expect ';' after return value.''"
 | "parse_error_message ExpectParamName = ''Expect parameter name.''"
-| "parse_error_message ParserOutOfGas = ''Parser out of gas.''"
 | "parse_error_message TooManyParams = ''Can't have more than 255 parameters.''"
-| "parse_error_message ParserUncaughtFail = ''Parser choice failed.''"
 | "parse_error_message ExpectLParenAfterIf = ''Expect '(' after 'if'.''"
 | "parse_error_message ExpectRParenAfterIf = ''Expect ')' after if condition.''"
 | "parse_error_message ExpectLParenAfterWhile = ''Expect '(' after 'while'.''"
