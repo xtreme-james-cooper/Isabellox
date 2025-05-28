@@ -123,5 +123,40 @@ denotation. \<open>Set.bind\<close> is replaced with \<open>Option.bind\<close>,
 the rest mostly follows. Variable lookup is simpler, because we don't need to return a 
 downwardly-closed set, but function calls are harder, because we need to evaluate the body again.\<close>
 
+definition interpret\<^sub>p :: "nat \<Rightarrow> prog \<rightharpoonup> string + failure" where
+  "interpret\<^sub>p k p \<equiv> undefined"
+
+text \<open>Unlike the parser, where we successfully bounded the amount of work done, the interpreter 
+cannot be made terminating without losing some possible computations. We therefor break up our 
+correctness proof into two cases: if the program terminates, then there is _some_ amount of gas that
+will see the interpreter complete its evaluation; and if the program does not terminate, then no 
+amount of gas will suffice.\<close>
+
+lemma interpreter_single_outcome [dest]: "interpret\<^sub>p k p = Some \<omega> \<Longrightarrow> interpret\<^sub>p m p = Some \<omega>' \<Longrightarrow> 
+    \<omega> = \<omega>'"
+  by simp
+
+lemma interpreter_correct_success [simp]: "\<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>} \<Longrightarrow> \<exists>k. interpret\<^sub>p k p = Some \<omega>"
+  by simp
+
+lemma interpreter_correct_nontermination [simp]: "\<lbrakk> p \<rbrakk>\<^sub>p = {} \<Longrightarrow> interpret\<^sub>p k p = None"
+  by simp
+
+text \<open>This allows us to prove the overall correctness of the interpreter: if it gets any answer at 
+all, it got the correct answer.\<close>
+
+theorem interpreter_correct [dest]: "interpret\<^sub>p k p = Some \<omega> \<Longrightarrow> \<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>}"
+proof (cases "\<lbrakk> p \<rbrakk>\<^sub>p = {}")
+  case True
+  hence "interpret\<^sub>p k p = None" by simp
+  moreover assume "interpret\<^sub>p k p = Some \<omega>" 
+  ultimately show "\<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>}" by simp
+next
+  case False
+  then obtain \<omega>' where "\<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>'}" by force
+  moreover then obtain k' where "interpret\<^sub>p k' p = Some \<omega>'" by fastforce 
+  moreover assume "interpret\<^sub>p k p = Some \<omega>" 
+  ultimately show "\<lbrakk> p \<rbrakk>\<^sub>p = {\<omega>}" by auto
+qed
 
 end

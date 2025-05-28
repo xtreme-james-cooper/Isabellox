@@ -208,12 +208,12 @@ text \<open>We define a monadic bind operator for denotations: this is the cruci
 makes our equations next section readable. The bind operator, in particular, aborts after the first
 failed state encountered.\<close>
 
-definition bind_denote :: "'a denotation \<Rightarrow> ('a \<Rightarrow> 'b denotation) \<Rightarrow> 'b denotation" where
-  "bind_denote d f \<gamma> \<sigma> \<equiv> Set.bind (d \<gamma> \<sigma>) (\<lambda>\<Sigma>'. case \<Sigma>' of 
+definition bind\<^sub>d :: "'a denotation \<Rightarrow> ('a \<Rightarrow> 'b denotation) \<Rightarrow> 'b denotation" where
+  "bind\<^sub>d d f \<gamma> \<sigma> \<equiv> Set.bind (d \<gamma> \<sigma>) (\<lambda>\<Sigma>'. case \<Sigma>' of 
       SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' 
     | FailureState \<omega> \<Rightarrow> { FailureState \<omega> })"
 
-adhoc_overloading Monad_Syntax.bind bind_denote
+adhoc_overloading Monad_Syntax.bind bind\<^sub>d
 
 text \<open>We also make a generic failed denotation.\<close>
 
@@ -341,6 +341,9 @@ proof (unfold closed_under_joins_def pure\<^sub>\<nu>_def, rule, rule, rule, rul
     \<Sigma>\<^sub>1 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>'' \<and> \<Sigma>\<^sub>2 \<sqsubseteq>\<^sub>\<Sigma> \<Sigma>''" by blast
 qed
 
+lemma monotonic_pure\<^sub>\<nu> [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) pure\<^sub>\<nu>"
+  by (auto simp add: monotonic_def pure\<^sub>\<nu>_def)
+
 lemma monotonic_pure\<^sub>\<nu>_lookup [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<Longrightarrow> pure\<^sub>\<nu> (lookup \<sigma> x) \<gamma> \<sigma> \<subseteq> pure\<^sub>\<nu> (lookup \<sigma>' x) \<gamma> \<sigma>'"
   by (simp add: pure\<^sub>\<nu>_def) fastforce
 
@@ -375,11 +378,11 @@ proof -
     assume R: "lift_rel_state ord \<Sigma>' \<Sigma>"
     assume "\<Sigma> \<in> (d \<bind> f) \<gamma> \<sigma>"
     then obtain \<Sigma>\<^sub>1 where S1: "\<Sigma>\<^sub>1 \<in> d \<gamma> \<sigma> \<and> \<Sigma> \<in> (case \<Sigma>\<^sub>1 of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
-      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind\<^sub>d_def)
     with F R have "\<Sigma>' \<in> (case \<Sigma>\<^sub>1 of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
       | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
         by (auto simp add: downwardly_closed_def split: state.splits)
-    with S1 show "\<Sigma>' \<in> (d \<bind> f) \<gamma> \<sigma>" by (auto simp add: bind_denote_def)
+    with S1 show "\<Sigma>' \<in> (d \<bind> f) \<gamma> \<sigma>" by (auto simp add: bind\<^sub>d_def)
   qed
   thus ?thesis by (simp add: downwardly_closed_def)
 qed
@@ -397,11 +400,11 @@ proof -
     assume "\<Sigma>\<^sub>1 \<in> (d \<bind> f) \<gamma> \<sigma>"
     then obtain \<Sigma>\<^sub>1' where S1: "\<Sigma>\<^sub>1' \<in> d \<gamma> \<sigma> \<and> \<Sigma>\<^sub>1 \<in> (case \<Sigma>\<^sub>1' of 
       SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
-        by (auto simp add: bind_denote_def)
+        by (auto simp add: bind\<^sub>d_def)
     assume "\<Sigma>\<^sub>2 \<in> (d \<bind> f) \<gamma> \<sigma>"
     then obtain \<Sigma>\<^sub>2' where S2: "\<Sigma>\<^sub>2' \<in> d \<gamma> \<sigma> \<and> \<Sigma>\<^sub>2 \<in> (case \<Sigma>\<^sub>2' of 
       SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
-        by (auto simp add: bind_denote_def)
+        by (auto simp add: bind\<^sub>d_def)
     thus "\<exists>\<Sigma>\<^sub>3 \<in> (d \<bind> f) \<gamma> \<sigma>. lift_rel_state ord \<Sigma>\<^sub>1 \<Sigma>\<^sub>3 \<and> lift_rel_state ord \<Sigma>\<^sub>2 \<Sigma>\<^sub>3"  
     proof (cases \<Sigma>\<^sub>1)
       case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1) note SS1 = SuccessState
@@ -433,7 +436,7 @@ proof -
         hence "SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1 \<in> (d \<bind> f) \<gamma> \<sigma> \<and> 
           lift_rel_state ord (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1) (SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1) \<and> 
           lift_rel_state ord (SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>2 \<sigma>\<^sub>2 \<omega>\<^sub>2) (SuccessState \<nu>\<^sub>3 \<gamma>\<^sub>1 \<sigma>\<^sub>3 \<omega>\<^sub>1)" 
-            by (auto simp add: bind_denote_def)
+            by (auto simp add: bind\<^sub>d_def)
         with SS1 SuccessState show ?thesis by blast
       next
         case (FailureState \<omega>\<^sub>2)
@@ -488,7 +491,7 @@ proof -
             hence "(FailureState \<omega>\<^sub>1) \<in> (d \<bind> f) \<gamma> \<sigma> \<and> 
               lift_rel_state ord (FailureState \<omega>\<^sub>1) (FailureState \<omega>\<^sub>1) \<and> 
               lift_rel_state ord (FailureState \<omega>\<^sub>2) (FailureState \<omega>\<^sub>1)" 
-                by (auto simp add: bind_denote_def)
+                by (auto simp add: bind\<^sub>d_def)
             with FS1 FailureState show ?thesis by blast
           qed
         qed auto
@@ -499,12 +502,38 @@ proof -
         with CJD S1 FS1 FailureState have "(FailureState \<omega>\<^sub>1) \<in> (d \<bind> f) \<gamma> \<sigma> \<and> 
           lift_rel_state ord (FailureState \<omega>\<^sub>1) (FailureState \<omega>\<^sub>1) \<and> 
           lift_rel_state ord (FailureState \<omega>\<^sub>1) (FailureState \<omega>\<^sub>1)" 
-            by (auto simp add: bind_denote_def)
+            by (auto simp add: bind\<^sub>d_def)
         with FS1 FS2 show ?thesis by blast
       qed
     qed
   qed
   thus ?thesis by (simp add: closed_under_joins_def)
+qed
+
+lemma monotonic_bind1 [simp]: "monotonic ord a \<Longrightarrow> monotonic ord (\<lambda>v. bind\<^sub>d (a v) f)"
+proof (unfold monotonic_def bind\<^sub>d_def, rule, rule, rule, rule, rule, rule, rule, rule)
+  fix \<gamma> \<sigma> \<sigma>' v v' x
+  assume A: "\<forall>\<gamma> \<sigma> \<sigma>' aa a'. ord aa a' \<longrightarrow> \<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<longrightarrow> a aa \<gamma> \<sigma> \<subseteq> a a' \<gamma> \<sigma>'"
+  assume V: "ord v v'"
+  assume S: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>'"
+  assume "x \<in> a v \<gamma> \<sigma> \<bind> (\<lambda>\<Sigma>'. case \<Sigma>' of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' 
+    | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})"
+  then obtain b where B: "b \<in> a v \<gamma> \<sigma> \<and> x \<in> (case b of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
+    | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by auto
+  with A V S show "x \<in> a v' \<gamma> \<sigma>' \<bind> (\<lambda>\<Sigma>'. case \<Sigma>' of SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>'
+    | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
+  proof (cases b)
+    case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1) 
+    with A V S B show ?thesis 
+    proof (cases x)
+      case (FailureState \<omega>\<^sub>2)
+      moreover with B SuccessState obtain \<omega>\<^sub>3 where "SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<in> a v \<gamma> \<sigma> \<and> 
+        FailureState \<omega>\<^sub>3 \<in> f \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> \<omega>\<^sub>2 = \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>3" by auto
+      moreover with A V S have "\<exists>xx. xx \<in> a v' \<gamma> \<sigma>' \<and> FailureState (\<omega>\<^sub>1 \<oplus> \<omega>\<^sub>3) \<in> (case xx of 
+        SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> f \<nu> \<gamma>' \<sigma>' | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by force
+      ultimately show ?thesis by auto
+    qed force+
+  qed force+
 qed
 
 lemma downwardly_closed_cons [simp]: "downwardly_closed ord a \<Longrightarrow> 
@@ -522,7 +551,7 @@ proof -
     assume "\<Sigma> \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma>"
     then obtain \<Sigma>\<^sub>1 where S1: "\<Sigma>\<^sub>1 \<in> a \<gamma> \<sigma> \<and> \<Sigma> \<in> (case \<Sigma>\<^sub>1 of 
         SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
-      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+      | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind\<^sub>d_def)
     with R show "\<Sigma>' \<in> (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as')))) \<gamma> \<sigma>" 
     proof (cases \<Sigma>\<^sub>1)
       case (SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1) note SS1 = SuccessState
@@ -531,7 +560,7 @@ proof -
         case (SuccessState \<nu>\<^sub>0 \<gamma>\<^sub>0 \<sigma>\<^sub>0 \<omega>\<^sub>0)
         with S1 SS1 obtain \<omega>\<^sub>2 \<Sigma>\<^sub>2 where S2: "\<Sigma>\<^sub>2 \<in> as \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> SuccessState \<nu>\<^sub>0 \<gamma>\<^sub>0 \<sigma>\<^sub>0 \<omega>\<^sub>2 \<in> (case \<Sigma>\<^sub>2 of 
             SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> pure\<^sub>d (\<nu>\<^sub>1 # \<nu>) \<gamma>' \<sigma>'
-          | FailureState \<omega> \<Rightarrow> {FailureState \<omega>}) \<and> \<omega>\<^sub>0 = \<omega>\<^sub>1 @ \<omega>\<^sub>2" by (auto simp add: bind_denote_def)
+          | FailureState \<omega> \<Rightarrow> {FailureState \<omega>}) \<and> \<omega>\<^sub>0 = \<omega>\<^sub>1 @ \<omega>\<^sub>2" by (auto simp add: bind\<^sub>d_def)
         then obtain \<nu>\<^sub>2 \<sigma>\<^sub>2 where SS2: "\<Sigma>\<^sub>2 = SuccessState \<nu>\<^sub>2 \<gamma>\<^sub>0 \<sigma>\<^sub>2 \<omega>\<^sub>2 \<and> \<nu>\<^sub>0 = \<nu>\<^sub>1 # \<nu>\<^sub>2 \<and> \<sigma>\<^sub>0 \<sqsubseteq>\<^sub>\<sigma> \<sigma>\<^sub>2" 
           by (simp split: state.splits) fastforce+
         with R SuccessState obtain \<nu>' \<sigma>' where S': "\<Sigma>' = SuccessState \<nu>' \<gamma>\<^sub>0 \<sigma>' \<omega>\<^sub>0 \<and> 
@@ -544,21 +573,21 @@ proof -
         with DCA S1 SS1 S2 SS2 S' V have "\<Sigma>\<^sub>1' \<in> a \<gamma> \<sigma> \<and> \<Sigma>' \<in> (case \<Sigma>\<^sub>1' of 
             SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
           | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
-            by (auto simp add: \<Sigma>\<^sub>1'_def bind_denote_def downwardly_closed_def split: state.splits)
-        thus ?thesis by (auto simp add: bind_denote_def)
+            by (auto simp add: \<Sigma>\<^sub>1'_def bind\<^sub>d_def downwardly_closed_def split: state.splits)
+        thus ?thesis by (auto simp add: bind\<^sub>d_def)
       next
         case (FailureState \<omega>\<^sub>0)
         with S1 SS1 obtain \<omega>\<^sub>2 \<Sigma>\<^sub>2 where "\<Sigma>\<^sub>2 \<in> as \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<and> \<omega>\<^sub>0 = \<omega>\<^sub>1 \<oplus> \<omega>\<^sub>2 \<and>
           FailureState \<omega>\<^sub>2 \<in> (case \<Sigma>\<^sub>2 of 
               SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> pure\<^sub>d (\<nu>\<^sub>1 # \<nu>) \<gamma>' \<sigma>'
-            | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind_denote_def)
+            | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" by (auto simp add: bind\<^sub>d_def)
         with S1 SS1 have "\<Sigma>\<^sub>1 \<in> a \<gamma> \<sigma> \<and> FailureState \<omega>\<^sub>0 \<in> (case \<Sigma>\<^sub>1 of 
             SuccessState \<nu> \<gamma>' \<sigma>' \<omega> \<Rightarrow> \<omega> \<Oplus> (as \<bind> (\<lambda>as'. pure\<^sub>d (\<nu> # as'))) \<gamma>' \<sigma>'
           | FailureState \<omega> \<Rightarrow> {FailureState \<omega>})" 
-            by (auto simp add: bind_denote_def split: state.splits)
-        with R FailureState show ?thesis by (auto simp add: bind_denote_def)
+            by (auto simp add: bind\<^sub>d_def split: state.splits)
+        with R FailureState show ?thesis by (auto simp add: bind\<^sub>d_def)
       qed
-    qed (auto simp add: bind_denote_def split: state.splits)
+    qed (auto simp add: bind\<^sub>d_def split: state.splits)
   qed
   thus "downwardly_closed (list_all2 ord) (a \<bind> (\<lambda>a'. as \<bind> (\<lambda>as'. pure\<^sub>d (a' # as'))))"
     by (simp add: downwardly_closed_def)
@@ -566,7 +595,7 @@ qed
 
 lemma monotonic_bind [simp]: "monotonic ord d \<Longrightarrow> (\<And>b. monotonic ord (\<lambda>a. f a b)) \<Longrightarrow> 
   monotonic ord (\<lambda>a. d a \<bind> f a)"
-proof (unfold monotonic_def bind_denote_def, rule, rule, rule, rule, rule, rule, rule, rule)
+proof (unfold monotonic_def bind\<^sub>d_def, rule, rule, rule, rule, rule, rule, rule, rule)
   fix \<gamma> \<sigma> \<sigma>' a a' b
   assume OA: "ord a a'"
   assume OS: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>'"
@@ -583,7 +612,6 @@ proof (unfold monotonic_def bind_denote_def, rule, rule, rule, rule, rule, rule,
   ultimately show "b \<in> d a' \<gamma> \<sigma>' \<bind> (\<lambda>c'. case c' of SuccessState \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1 \<omega>\<^sub>1 \<Rightarrow> \<omega>\<^sub>1 \<Oplus> f a' \<nu>\<^sub>1 \<gamma>\<^sub>1 \<sigma>\<^sub>1
     | FailureState \<omega>\<^sub>1 \<Rightarrow> {FailureState \<omega>\<^sub>1})" by auto
 qed
-
 
 lemma downwardly_closed_fail [simp]: "downwardly_closed ord (fail \<epsilon>)" 
   by (simp add: downwardly_closed_def fail_def)

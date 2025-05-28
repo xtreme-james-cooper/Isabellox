@@ -19,6 +19,14 @@ consts
   double_div :: "double \<Rightarrow> double \<Rightarrow> double" (infix "div\<^sub>d" 50)
   double_gt :: "double \<Rightarrow> double \<Rightarrow> bool" (infix ">\<^sub>d" 50)
 
+instantiation double :: equal
+begin
+definition equal_double :: "double \<Rightarrow> double \<Rightarrow> bool" where 
+  "equal_double \<equiv> (=)"
+instance
+  by standard (simp add: equal_double_def)
+end
+
 text \<open>While we're setting up, we'll predefine some printing/parsing functions too.\<close>
 
 consts 
@@ -30,5 +38,24 @@ consts
   char_is_digit :: "char \<Rightarrow> bool"
   char_is_alphanumeric :: "char \<Rightarrow> bool"
   char_is_whitespace :: "char \<Rightarrow> bool"
+
+lemma [code]: "0\<^sub>d = undefined"
+  by simp
+
+lemma [code]: "char_is_alphanumeric ch = False"
+  by simp
+
+lemma [code]: "char_is_digit ch = False"
+  by simp
+
+lemma [code]: "nat_to_string n = ''''"
+  by simp
+
+lemma [code]: "double_to_string d = ''''"
+  by simp
+
+lemma [code]: "string_to_double s = 0\<^sub>d"
+  by simp
+
 
 end

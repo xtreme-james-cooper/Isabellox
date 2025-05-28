@@ -402,7 +402,7 @@ subsection \<open>Semantic Properties\<close>
 
 text \<open>Having built our denotation, we now need to prove that it follows the rules we laid out at the
 beginning. Compositionality is assured by Isabelle, as mentioned above; but we need to prove the 
-closure properties defined in the last section. Once we've done this, we have show we have a 
+closure properties defined in the last section. Once we've done this, we have to show we have a 
 well-behaved denotation; and in particular, because outputs are flat - they only contain strings, 
 not elements of the full value domain - a program can have only two possible outcomes: \<emptyset>, or \<open>{\<omega>}\<close> 
 for some specific \<omega>.\<close>
@@ -439,36 +439,12 @@ and denote\<^sub>e\<^sub>s_downwardly_closed [simp]: "downwardly_closed (list_al
 lemma denote\<^sub>e_monotonic [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. \<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
 and denote\<^sub>e\<^sub>s_monotonic [simp]: "monotonic (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lambda>_. \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
 proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-case (Unop x1 x2 x3)
-then show ?case by simp
-next
-  case (Binop x1 x2 x3 x4)
-  then show ?case by simp
-next
-  case (FlowBinop x1 x2 x3 x4)
-  then show ?case by simp
-next
   case (Assign x1 x2)
-  then show ?case by simp
-next
-  case (Call x1 x2 x3)
-  then show ?case by simp
-next
-  case (Get x1 x2)
-  then show ?case by simp
-next
-  case (Set x1 x2 x3)
-  then show ?case by simp
-next
-  case (This x)
-  then show ?case by simp
-next
-  case (Super x)
   then show ?case by simp
 next
   case (Cons_expr x1 x2)
   then show ?case by simp
-qed simp_all
+qed (simp_all del: lookup_var.simps)
 
 lemma denote\<^sub>e_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
 and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "closed_under_joins (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
