@@ -11,12 +11,23 @@ zero and five operations on doubles anyways.\<close>
 
 typedecl double
 
-consts 
-  double_zero :: double ("0\<^sub>d")
+axiomatization 
+  double_zero :: double ("0\<^sub>d") where
+  double_zero_def [code]: "0\<^sub>d = undefined"
+
+axiomatization 
   double_plus :: "double \<Rightarrow> double \<Rightarrow> double" (infix "+\<^sub>d" 50)
+
+axiomatization
   double_minus :: "double \<Rightarrow> double \<Rightarrow> double" (infix "-\<^sub>d" 50)
+
+axiomatization
   double_times :: "double \<Rightarrow> double \<Rightarrow> double" (infix "*\<^sub>d" 50)
+
+axiomatization
   double_div :: "double \<Rightarrow> double \<Rightarrow> double" (infix "div\<^sub>d" 50)
+
+axiomatization
   double_gt :: "double \<Rightarrow> double \<Rightarrow> bool" (infix ">\<^sub>d" 50)
 
 instantiation double :: equal
@@ -29,33 +40,27 @@ end
 
 text \<open>While we're setting up, we'll predefine some printing/parsing functions too.\<close>
 
-consts 
-  double_to_string :: "double \<Rightarrow> string"
-  string_to_double :: "string \<Rightarrow> double"
+axiomatization 
+  double_to_string :: "double \<Rightarrow> string" where
+  double_to_string_def [code]: "double_to_string d = ''''"
 
-  nat_to_string :: "nat \<Rightarrow> string"
+axiomatization
+  string_to_double :: "string \<Rightarrow> double" where
+  string_to_double_def [code]: "string_to_double s = 0\<^sub>d"
 
-  char_is_digit :: "char \<Rightarrow> bool"
-  char_is_alphanumeric :: "char \<Rightarrow> bool"
+axiomatization
+  nat_to_string :: "nat \<Rightarrow> string" where
+  nat_to_string_def [code]: "nat_to_string n = ''''"
+
+axiomatization
+  char_is_digit :: "char \<Rightarrow> bool" where
+  char_is_digit_def [code]: "char_is_digit ch = False"
+
+axiomatization
+  char_is_alphanumeric :: "char \<Rightarrow> bool" where
+  char_is_alphanumeric_def [code]: "char_is_alphanumeric ch = False"
+
+axiomatization
   char_is_whitespace :: "char \<Rightarrow> bool"
-
-lemma [code]: "0\<^sub>d = undefined"
-  by simp
-
-lemma [code]: "char_is_alphanumeric ch = False"
-  by simp
-
-lemma [code]: "char_is_digit ch = False"
-  by simp
-
-lemma [code]: "nat_to_string n = ''''"
-  by simp
-
-lemma [code]: "double_to_string d = ''''"
-  by simp
-
-lemma [code]: "string_to_double s = 0\<^sub>d"
-  by simp
-
 
 end
