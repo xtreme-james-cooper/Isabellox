@@ -4,9 +4,9 @@ begin
 
 section \<open>Semantics\<close>
 
-text \<open>And now, finally, the meaning of a Lox program. (It is not greatly important, but cute, that 
-by using \<open>primrec\<close> everywhere in our denotational definition, Isabelle's termination checker will 
-ensure our definition is compositional for us.)\<close>
+text \<open>And now, finally, the meaning of a Lox program. (It is not greatly important, but it _is_ 
+convenient, that by using \<open>primrec\<close> everywhere in our denotational definition, Isabelle's 
+termination checker will ensure our definition is compositional for us.)\<close>
 
 text \<open>The meaning of a literal is just the obvious associated value.\<close>
 
@@ -75,12 +75,12 @@ primrec denote\<^sub>b :: "binop \<Rightarrow> nat \<Rightarrow> value \<Rightar
 | "\<lbrakk> EQ \<rbrakk>\<^sub>b line l r = pure\<^sub>\<nu> (VBool (l =\<^sub>v r))"
 | "\<lbrakk> NEQ \<rbrakk>\<^sub>b line l r = pure\<^sub>\<nu> (VBool (\<not>(l =\<^sub>v r)))"
 
-text \<open>The two control flow operators be expected to be more complex, but in fact are the simplest 
-yet: we just return a flag indicating whether the left or the right argument should be returned. We 
-take advantage of the mathematical nature of our denotation here: jlox or clox, implemented by 
-"updating the world in place", must be careful not to evaluate the right side unless necessary for 
-fear of triggering unnecessary observable effects. We can immediately evaluate both arguments and 
-then throw away the right's side effects if so indicated.\<close>
+text \<open>The two control flow operators might be expected to be more complex, but in fact are the 
+simplest yet: we just return a flag indicating whether the left or the right argument should be 
+returned. We take advantage of the mathematical nature of our denotation here: jlox or clox, 
+implemented by "updating the world in place", must be careful not to evaluate the right side unless 
+necessary for fear of triggering unnecessary observable effects. We can immediately evaluate both 
+arguments and then throw away the right's side effects if so indicated.\<close>
 
 datatype side = Left | Right
 
@@ -100,14 +100,14 @@ flat domains, though, so eventually the program will have a denotation that is e
 (nonterminating) or a singleton (_the_ single possible result). (We will prove this result below.) 
 So it's not a worry in practice.\<close>
 
-text \<open>From here, the exact meaning of an expression is complicated but reads mostly as one would 
-expect it to. The fact that we're drawing members from a set rather than simply using a 
-subexpression is a bit notationally awkward, but not unmanageably so. We make use of Isabelle's 
-monadic do-syntax to keep our code flowing - using set-builders explicitly quickly becomes 
-unreadable. We evaluate operator arguments and then apply them, always making sure to thread the 
-state from one subexpression to the next and to combine the outputs afterwards (except in the case 
-of the short-circuiting operators). We evaluate the callee of a function before the arguments, but 
-the arguments before we check that the callee really is a function or class constructor. Class 
+text \<open>Granted that increased complexity, the exact meaning of an expression is complicated but reads 
+mostly as one would expect it to. The fact that we're drawing members from a set rather than simply 
+using a subexpression is a bit notationally awkward, but not unmanageably so. We make use of 
+Isabelle's monadic do-syntax to keep our code flowing - using set-builders explicitly quickly 
+becomes unreadable. We evaluate operator arguments and then apply them, always making sure to thread 
+the state from one subexpression to the next and to combine the outputs afterwards (except in the 
+case of the short-circuiting operators). We evaluate the callee of a function before the arguments, 
+but the arguments before we check that the callee really is a function or class constructor. Class 
 constructors allocate an instance; field gets and sets and method calls are treated much like 
 variables and function calls.\<close>
 

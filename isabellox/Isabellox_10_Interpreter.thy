@@ -115,8 +115,8 @@ interpret the body stored in the value each time; so not only must \<open>interp
 with \<open>interpret\<^sub>s\<close> and \<open>interpret\<^sub>d\<close>, but none of them can any longer be guaranteed to terminate. We 
 solve this in the same way as the parser: adding a gas counter and decreasing it every evaluation 
 step. When we finally extract this to code we will initialize the counter to \<open>max_int\<close> in the secure 
-knowledge that no test program will ever exhaust that, and storage and operations at 2^64 are as 
-cheap as at 1 on real hardware.\<close>
+knowledge that no test program will ever exhaust that, and that on real hardware, storage and 
+operations at 2^64 are as cheap as at 1.\<close>
 
 text \<open>All that said, though, the interpreter is close to a one-to-one translation of the 
 denotation. \<open>Set.bind\<close> is replaced with \<open>Option.bind\<close>, and \<open>{ ... }\<close> is replaced with \<open>Some\<close>, and 

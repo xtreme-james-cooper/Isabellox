@@ -204,7 +204,7 @@ lemma success_in_pure [simp]: "(SuccessState b \<gamma>' \<sigma>' \<omega> \<in
 lemma failure_in_pure [simp]: "FailureState \<omega> \<notin> pure\<^sub>d a \<gamma> \<sigma>"
   by (simp add: pure\<^sub>d_def)
 
-text \<open>We define a monadic bind operator for denotations: this is the crucial syntactic helper that 
+text \<open>We define a monadic bind operator for denotations: this is the crucial syntactic sugar that 
 makes our equations next section readable. The bind operator, in particular, aborts after the first
 failed state encountered.\<close>
 
@@ -296,10 +296,10 @@ text \<open>There are also two closure properties of denotation sets we need. Fi
 denotation is _downwardly closed_ - if, for every value in the set, all less-defined values are also 
 in the set - and _closed under joins_: if, for any two values in the set, there is a third value 
 more defined than either of them, and it is also in the set. Since non-function values are "flat" - 
-that is, have no nontrivial definedness relation - then if the denotation of, say, a numeric 
-expression that is closed both ways can evaluate to no more than one number. (Nontermination means 
-it could still evaluate to no numbers.) For functions, the closure properties show that the 
-semantics do actually approximate a single function, rather than spinning off in all directions.\<close>
+that is, have no nontrivial definedness relation - then the denotation of, say, a numeric expression 
+that is closed in both directions can evaluate to no more than one number. (Nontermination means it 
+could still evaluate to _no_ numbers.) For functions, the closure properties show that the semantics 
+do actually approximate a single function, rather than spinning off in all directions.\<close>
 
 definition downwardly_closed :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a denotation \<Rightarrow> bool" where
   "downwardly_closed ord d \<equiv> (\<forall>\<gamma> \<sigma> \<Sigma> \<Sigma>'. \<Sigma> \<in> d \<gamma> \<sigma> \<longrightarrow> lift_rel_state ord \<Sigma>' \<Sigma> \<longrightarrow> \<Sigma>' \<in> d \<gamma> \<sigma>)"

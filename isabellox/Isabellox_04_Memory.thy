@@ -9,7 +9,7 @@ is an imperative language, with variables that can change their value over the c
 and objects assigned and passed as arguments with by-reference semantics. Thus, when we build our 
 semantics for Lox, we will need not just an environment mapping names to values, like a 
 purely-functional language might have, but two separate parts: an environment mapping names to 
-addresses, and a memory, a map from addresses to values. The environment can (and will) be 
+addresses, and a memory mapping addresses to values. The environment can (and will) be 
 represented just by a simple function; the memory has some fairly sophisticated behaviours attached
 and needs a proper definition, which we now provide.\<close>
 
@@ -36,7 +36,7 @@ definition empty_mem :: "'v memory" where
 
 text \<open>We provide the three basic memory operations: allocate a new value into the memory, returning 
 the allocated address and an updated memory; update the value associated with a particular address 
-and again return the altered memory; and lookup the value at an address. The first two are quite 
+and again return the altered memory; and look up the value at an address. The first two are quite 
 simple.\<close>
 
 primrec alloc :: "'v memory \<Rightarrow> 'v \<Rightarrow> addr \<times> 'v memory" where
@@ -46,7 +46,7 @@ primrec update :: "'v memory \<Rightarrow> addr \<Rightarrow> 'v \<Rightarrow> '
   "update (Mem hm mem) \<alpha> \<nu> = Mem hm (mem(\<alpha> := Inl \<nu>))"
 
 text \<open>The existence of pointers makes \<open>lookup\<close> nontrivial. We must chase the pointers down to the 
-root value; but in general this process may not ever ever end. (Consider the memory 
+root value; but in general this process may not ever end. (Consider the memory 
 \<open>Mem 2 [0 \<mapsto> Inr (Addr 1), 1 \<mapsto> Inr (Addr 0)]\<close>, for instance.) Rather, we must make sure that we 
 have constructed our memories so that the process terminates automatically. Fortunately, since the 
 Lox language provides no way for a program to manipulate the underlying pointers directly, we can 

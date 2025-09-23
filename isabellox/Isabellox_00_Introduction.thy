@@ -18,8 +18,9 @@ text \<open>The code in the paper is written in the Isabelle proof assistant, wh
 readers unfamiliar with Isabelle but who know ML, OCaml, or even other functional languages like 
 Haskell should have no trouble with the code definitions. It also allows one to define and prove 
 theorems about the definitions; all readers are encouraged to read the _statement_ of each theorem 
-or lemma and understand what it is stating about the code, but only worry about the details of the 
-Isabelle _proof_ if that interests them.\<close>
+and understand what it is stating about the code, but only worry about the details of the Isabelle 
+_proof_ if that interests them. Less important intermediate lemmas are marked as such; only the 
+interested reader needs to worry about those either.\<close>
 
 subsection \<open>Why Lox?\<close>
 
@@ -40,9 +41,10 @@ programming language research is done using operational semantics (_Types and Pr
 Languages_, for instance, or any number of Simon Peyton-Jones' papers on Haskell TODO). But as 
 theoretical construct, an operational semantics looks a lot like an interpreter, which the book 
 already provides; so there's less to be gained there. (Indeed, later in this paper we will build an 
-interpreter in Isabelle for testing purposes; with very few exceptions, it looks just like defining 
-the operational semantics in Isabelle would.) Providing an elementary tutorial in denotational 
-demantics is not an unserved market (https://archive.org/details/denotationalsema0000schm and 
+interpreter in Isabelle for testing purposes; with the exception of its handling of nontermination, 
+it looks just like defining the operational semantics in Isabelle would.) Providing an elementary 
+tutorial in denotational demantics is not an unserved market (
+https://archive.org/details/denotationalsema0000schm and 
 https://archive.org/details/Hanne_Riis_Nielson_Flemming_Nielson__Semantics_with_Applications, for 
 instance), but the author thought something shorter than a textbook but larger than a blogpost might 
 be of interest, and wanted to try his hand at it. And Lox doesn't have concurrency, so that's not a 
@@ -91,8 +93,8 @@ possible to prove anything, since we have a contradictory definition. Isabelle s
 define a datatype like this. You can define this datatype in ML or Haskell or even Java (for a 
 Java-ish understanding of "datatype") because, as logics, most prgramming languages are 
 inconsistent and don't care; and the cardinality problem doesn't arise because in eg ML, \<open>->\<close> isn't 
-the type of all functions but rather the type of _computable_ functions, and there's a whole lot 
-less of those.\<close>
+the type of _all_ functions but rather the type of all _computable_ functions, and there's a whole 
+lot less of those.\<close>
 
 text \<open>*The word domain here is standard, but a little awkward, since the denotation function takes 
 _ASTs_ as its domain (in the function sense) and domains (in the semantics sense) as its range. We 

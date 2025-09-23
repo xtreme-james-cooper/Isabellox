@@ -17,8 +17,10 @@ simply \<open>value \<Rightarrow> value\<close>s, but the behaviour of a Lox fun
 \<open>(value \<times> value) fset\<close> or even a \<open>(value list \<times> value) fset\<close>. We need to take in and pass out a 
 memory to indicate state modifications, we need to log any prints or error messages coming out of 
 the body, and it will turn out that there's even a special dynamic environment we need to pass in. 
-So the actual behavior will be much messier, as indicated by the actual argument type below. We will 
-explain it in full when we reach the main semantics in the next section.\<close>
+So the actual behavior will be much messier: a 
+  \<open>(env \<times> value memory \<times> value list) \<Rightarrow> ((value \<times> value memory \<times> output) + failure)\<close> function (or 
+rather, an \<open>fset\<close>). We will explain it in full when we reach the main semantics in the next 
+section.\<close>
 
 datatype "class" = 
   VCClass (class_name: string) (class_line: nat) (superclass: "class option") 
@@ -89,8 +91,8 @@ fun find_method :: "class \<Rightarrow> string \<rightharpoonup> addr" where
       Some f \<Rightarrow> Some f
     | None \<Rightarrow> Option.bind c (\<lambda>c'. find_method c' x))"
 
-text \<open>Finally, we need calling conventions. Functions, classes, and instances are passed 
-by-reference; primitive types are passed by value.\<close>
+text \<open>Finally, we need calling conventions. Primitive types are passed by value; functions, classes, 
+and instances are passed by-reference.\<close>
 
 datatype calling_convention = ByValue | ByReference addr
 
