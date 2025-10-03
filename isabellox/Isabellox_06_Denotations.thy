@@ -344,6 +344,9 @@ qed
 lemma monotonic_pure\<^sub>\<nu> [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) pure\<^sub>\<nu>"
   by (auto simp add: monotonic_def pure\<^sub>\<nu>_def)
 
+lemma monotonic_pure\<^sub>\<nu>k [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. pure\<^sub>\<nu> \<nu>)"
+  by (auto simp add: monotonic_def pure\<^sub>\<nu>_def)
+
 lemma monotonic_pure\<^sub>\<nu>_lookup [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<Longrightarrow> pure\<^sub>\<nu> (lookup \<sigma> x) \<gamma> \<sigma> \<subseteq> pure\<^sub>\<nu> (lookup \<sigma>' x) \<gamma> \<sigma>'"
   by (simp add: pure\<^sub>\<nu>_def) fastforce
 
@@ -638,11 +641,20 @@ qed
 lemma monotonic_lookup_var [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. lookup_var x \<rho>)"
   by (cases x) (simp_all add: monotonic_def map_add_def split: option.splits)
 
+lemma monotonic_lookup_var_addr [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. lookup_var_addr x \<rho>)"
+  by (cases x) (auto simp add: monotonic_def pure\<^sub>d_def split: option.splits)
+
 lemma downwardly_closed_lookup_mem [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (lookup_mem\<^sub>\<Sigma> \<alpha>)" 
 proof -
   have "\<And>\<sigma>. downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (pure\<^sub>\<nu> (lookup \<sigma> \<alpha>))" by simp
   thus ?thesis by (simp add: downwardly_closed_def lookup_mem\<^sub>\<Sigma>_def)
 qed
+
+lemma monotonic_update_mem\<^sub>\<Sigma> [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. update_mem\<^sub>\<Sigma> \<alpha> \<nu>)"
+  by (auto simp add: monotonic_def update_mem\<^sub>\<Sigma>_def pure\<^sub>d_def) auto
+
+lemma monotonic_list_all [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. f) \<Longrightarrow> monotonic (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lambda>_. f)"
+  by (auto simp add: monotonic_def) (metis lte_value_refl)
 
 lemma downwardly_closed_output_to_state [simp]: "downwardly_closed (\<sqsubseteq>\<^sub>\<nu>) (output_to_state out)"
 proof -

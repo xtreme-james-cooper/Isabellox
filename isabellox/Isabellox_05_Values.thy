@@ -178,4 +178,7 @@ lemma value_equals_unique2 [simp]: "\<nu>\<^sub>2 \<sqsubseteq>\<^sub>\<nu> \<nu
 lemma value_to_bool_unique [simp]: "\<nu> \<sqsubseteq>\<^sub>\<nu> \<nu>' \<Longrightarrow> value_to_bool \<nu> = value_to_bool \<nu>'"
   by (induction \<nu>') (simp_all split: value.splits)
 
+lemma update_trans [simp]: "\<sigma> \<sqsubseteq>\<^sub>\<sigma> \<sigma>' \<Longrightarrow> update \<sigma> \<alpha> \<nu>  \<sqsubseteq>\<^sub>\<sigma> update \<sigma>' \<alpha> \<nu>"
+  by (induction \<sigma>, induction \<sigma>') simp_all
+
 end

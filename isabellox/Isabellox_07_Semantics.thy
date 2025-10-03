@@ -438,13 +438,7 @@ and denote\<^sub>e\<^sub>s_downwardly_closed [simp]: "downwardly_closed (list_al
 
 lemma denote\<^sub>e_monotonic [simp]: "monotonic (\<sqsubseteq>\<^sub>\<nu>) (\<lambda>_. \<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
 and denote\<^sub>e\<^sub>s_monotonic [simp]: "monotonic (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lambda>_. \<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
-proof (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct)
-  case (Assign x e)
-  then show ?case by simp
-next
-  case (Cons_expr e es)
-  then show ?case by simp
-qed (simp_all del: lookup_var.simps)
+  by (induction e and es rule: denote\<^sub>e.induct denote\<^sub>e\<^sub>s.induct) (simp_all del: lookup_var.simps)
 
 lemma denote\<^sub>e_closed_under_joins [simp]: "closed_under_joins (\<sqsubseteq>\<^sub>\<nu>) (\<lbrakk> e \<rbrakk>\<^sub>e \<rho>)"
 and denote\<^sub>e\<^sub>s_closed_under_joins [simp]: "closed_under_joins (list_all2 (\<sqsubseteq>\<^sub>\<nu>)) (\<lbrakk> es \<rbrakk>\<^sub>e\<^sub>s \<rho>)"
